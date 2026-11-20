@@ -1,127 +1,132 @@
 <template>
-  <div class="line-chart" :style="{height:height,width:width}" />
+  <div class="line-chart" :style="{ height: height, width: width }" />
 </template>
 
 <script>
-  import echarts from 'echarts'
+import echarts from 'echarts/lib/echarts'
+import 'echarts/lib/chart/line'
+import 'echarts/lib/component/title'
+import 'echarts/lib/component/tooltip'
+import 'echarts/lib/component/legend'
+import 'echarts/lib/component/grid'
 
-  export default {
-    name: 'LineChart',
-    props: {
-      width: {
-        type: String,
-        default: '100%'
+export default {
+  name: 'LineChart',
+  props: {
+    width: {
+      type: String,
+      default: '100%'
+    },
+    height: {
+      type: String,
+      default: '240px'
+    },
+    // title,xAxis,series
+    chartData: {
+      type: Object,
+      required: true
+    }
+  },
+  data() {
+    return {
+      chart: null
+    }
+  },
+  mounted() {
+    this.initChart()
+    window.addEventListener('resize', this.listenerResize)
+  },
+  beforeDestroy() {
+    window.removeEventListener('resize', this.listenerResize)
+    if (this.chart) {
+      this.chart.dispose()
+      this.chart = null
+    }
+  },
+  watch: {
+    chartData: {
+      handler() {
+        this.initChart()
       },
-      height: {
-        type: String,
-        default: '240px'
-      },
-      // title,xAxis,series
-      chartData: {
-        type: Object,
-        required: true
+      deep: true
+    }
+  },
+  methods: {
+    listenerResize() {
+      this.chart.resize()
+    },
+    initChart() {
+      // 缓存实例，避免 watch 每次数据更新都重新 init 造成内存泄漏与控制台告警
+      if (!this.chart) {
+        this.chart = echarts.init(this.$el)
       }
-    },
-    data() {
-      return {
-        chart:null
-      }
-    },
-    mounted() {
-      this.initChart()
-      window.addEventListener('resize', this.listenerResize)
-    },
-    beforeDestroy() {
-      window.removeEventListener('resize', this.listenerResize)
-      if (this.chart) {
-        this.chart.dispose()
-        this.chart = null
-      }
-    },
-    watch: {
-        chartData:{
-            handler(){
-                this.initChart()
+
+      let option = {
+        color: ['#2D5CF6', '#50B142'],
+        title: {
+          text: this.chartData.title || '折线图',
+          textStyle: { fontWeight: 'normal', fontSize: 16, color: 'var(--text-secondary)' }
+        },
+        tooltip: {
+          trigger: 'axis'
+        },
+        legend: {
+          bottom: 0,
+        },
+        grid: {
+          left: '3%',
+          right: '4%',
+          bottom: '10%',
+          containLabel: true
+        },
+        // toolbox: {
+        //   feature: {
+        //     saveAsImage: {}
+        //   }
+        // },
+        xAxis: {
+          type: 'category',
+          boundaryGap: false,
+          data: this.chartData.xname,
+          splitLine: {
+            show: false
+          }
+        },
+        yAxis: {
+          type: 'value',
+          minInterval: undefined,
+          name: this.chartData.yname,
+          splitLine: {
+            lineStyle: {
+              color: "var(--border-color-light)",
             },
-            deep:true
-        }
-    },
-    methods: {
-      listenerResize() {
-        this.chart.resize()
-      },
-      initChart() {
-        // 缓存实例，避免 watch 每次数据更新都重新 init 造成内存泄漏与控制台告警
-        if (!this.chart) {
-          this.chart = echarts.init(this.$el)
-        }
-
-        let option = {
-          color: ['#2D5CF6','#50B142'],
-          title: {
-            text: this.chartData.title || '折线图',
-            textStyle:{fontWeight:'normal',fontSize:16, color:'var(--text-secondary)'}
           },
-          tooltip: {
-            trigger: 'axis'
-          },
-          legend: {
-            bottom: 0,
-          },
-          grid: {
-            left: '3%',
-            right: '4%',
-            bottom: '10%',
-            containLabel: true
-          },
-          // toolbox: {
-          //   feature: {
-          //     saveAsImage: {}
-          //   }
-          // },
-          xAxis: {
-            type: 'category',
-            boundaryGap: false,
-            data: this.chartData.xname, 
-            splitLine: {
-                show: false
-            }                                                     
-          },
-          yAxis: {
-            type: 'value',
-            minInterval: undefined,
-            name: this.chartData.yname,
-            splitLine: {
-                lineStyle: {
-                    color: "var(--border-color-light)",
-                },
-            },            
-            axisLabel: {
-                // formatter: (value) => {
-                //     value = value + " MB"
-                //     return value
-                // }
-            }            
-          },
-          series: [],
+          axisLabel: {
+            // formatter: (value) => {
+            //     value = value + " MB"
+            //     return value
+            // }
+          }
+        },
+        series: [],
+      };
+      if (this.chartData.yminInterval != undefined) {
+        option.yAxis.minInterval = this.chartData.yminInterval
+      }
+      let xdata = this.chartData.xdata
+      for (let key in xdata) {
+        let a = {
+          name: key,
+          type: 'line',
+          showSymbol: false,
+          data: xdata[key]
         };
-        if (this.chartData.yminInterval != undefined) {
-            option.yAxis.minInterval = this.chartData.yminInterval
-        }
-        let xdata = this.chartData.xdata
-        for (let key in xdata) {
-          let a = {
-            name: key,
-            type: 'line',
-            showSymbol: false,
-            data: xdata[key]
-          };
-          option.series.push(a)
-        }
+        option.series.push(a)
+      }
 
 
-        this.chart.setOption(option)
-      },
-    }    
-  } 
+      this.chart.setOption(option)
+    },
+  }
+} 
 </script>
