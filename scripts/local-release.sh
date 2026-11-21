@@ -1,128 +1,179 @@
 #!/bin/bash
-# 本地发布脚本：绕过 GitHub Actions，直接在构建机上构建并发布到 GitHub Releases。
+# 本机一键发布：构建前端 + 推 Docker 镜像 + 发 GitHub Release + 同步 Gitee 镜像
 #
-# 前置依赖（构建机需具备）：
-#   - docker（已 docker login，或设置环境变量 DOCKERHUB_TOKEN）
-#   - gh CLI（已 gh auth login，或设置环境变量 GH_TOKEN/GITHUB_TOKEN
-#   - Gitee token（可选）：同步 Release 到 Gitee 镜像，
-#     供在线升级在 GitHub 不可达时回退下载；不配则跳过。
-#     示例：git config --global gitee.token <PAT>
+# 依赖：docker（已登录或 DOCKERHUB_TOKEN）、gh（已登录或 GH_TOKEN）、jq
+# 可选：GITEE_TOKEN 或 git config gitee.token（不配则跳过 Gitee 同步）
 #
 # 用法：
-#   ./scripts/local-release.sh [-l]   # 需 gh 已登录 + docker 已登录（或分别用 GH_TOKEN / DOCKERHUB_TOKEN 环境变量覆盖）
-#   ARCH="linux/amd64" ./scripts/local-release.sh          # 仅 amd64
-#   ./scripts/local-release.sh -l                          # 同时打 latest 镜像标签
+#   ./scripts/local-release.sh [-l]        # -l 同时打 latest 镜像标签
+#   ARCH="linux/amd64" ./scripts/local-release.sh
+
 set -euo pipefail
 
-REPO_PUBLIC=wsczx/RemLink
-VER=$(cat version)
-COMMIT=$(git rev-parse HEAD)
-# Docker 构建架构，逗号分隔
+REPO_PUBLIC="wsczx/RemLink"
+GITEE_REMOTE="${GITEE_REMOTE:-gitee}"
 ARCH="${ARCH:-linux/amd64,linux/arm64}"
-# 是否启用国内源加速（容器内切 ustc apk 源 + goproxy.cn）：默认 yes（本地构建机在国内，加速 go mod/apk）；
-# CI（release.yml 不走本脚本、不带 CN）由 Dockerfile 的 ARG CN="no" 兜底，国外 runner 不受影响。
-# 如需强制关闭可显式 CN=no 覆盖。
 CN="${CN:-yes}"
-
-# 是否额外打 latest 镜像标签：-l / --latest / latest 均可
 LATEST_TAG=0
+
+c_red()    { printf '\033[31m%s\033[0m\n' "$*"; }
+c_green()  { printf '\033[32m%s\033[0m\n' "$*"; }
+c_yellow() { printf '\033[33m%s\033[0m\n' "$*"; }
+c_blue()   { printf '\033[34m==> %s\033[0m\n' "$*"; }
+
+log()  { printf '    %s\n' "$*"; }
+die()  { c_red "错误：$*" >&2; exit 1; }
+warn() { c_yellow "警告：$*"; }
+
+curl_api() {
+  curl -sS --connect-timeout 10 --max-time 60 --retry 3 "$@"
+}
+
+# 从 CHANGELOG.md 提取指定版本的段落
+extract_changelog() {
+  awk -v ver="$1" '
+    $0 == "## " ver { f=1; next }
+    /^## / && f     { exit }
+    f               { print }
+  ' CHANGELOG.md
+}
+
 for _arg in "$@"; do
   case "$_arg" in
     -l|--latest|latest) LATEST_TAG=1 ;;
+    -h|--help)
+      awk '!/^#!/ && /^#/ { sub(/^# ?/, ""); print; next } !/^#/ && NR>1 { exit }' "$0"
+      exit 0
+      ;;
+    *) die "未知参数：$_arg（用 -h 查看用法）" ;;
   esac
 done
 
-echo "==> 构建版本 v${VER} commit ${COMMIT}"
-echo "==> Docker 架构: ${ARCH}"
+VER="$(tr -d '[:space:]' < version)"
+[ -n "$VER" ] || die "version 文件为空"
+COMMIT="$(git rev-parse HEAD)"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 
-# 环境检测
-command -v gh >/dev/null 2>&1 || { echo "错误：未安装 gh，请先 'apt install gh' 并 'gh auth login'"; exit 1; }
-gh auth status >/dev/null 2>&1 || { echo "错误：gh 未登录，请先 'gh auth login'"; exit 1; }
-command -v docker >/dev/null 2>&1 || { echo "错误：未安装 docker"; exit 1; }
+c_blue "发布 v${VER} (${BRANCH}@${COMMIT:0:8})  架构: ${ARCH}"
+
+command -v gh     >/dev/null || die "未安装 gh（apt install gh）"
+command -v docker >/dev/null || die "未安装 docker"
+command -v jq     >/dev/null || die "未安装 jq（apt install jq）"
+
+gh auth token >/dev/null 2>&1 || die "gh 未登录，请先 'gh auth login' 或设置 GH_TOKEN"
+docker info >/dev/null 2>&1   || die "docker daemon 未运行"
+
+if [ -n "$(git status --porcelain)" ]; then
+  warn "工作区存在未提交改动，构建内容可能与版本号不一致"
+  if [ -t 0 ]; then
+    _ans=""
+    read -r -p "继续？[y/N] " _ans || die "已取消"
+    [ "$_ans" = "y" ] || [ "$_ans" = "Y" ] || die "已取消"
+  else
+    die "非交互环境，请先提交改动再发布"
+  fi
+fi
+
 if [ -n "${DOCKERHUB_TOKEN:-}" ]; then
-  echo "$DOCKERHUB_TOKEN" | docker login -u wsczx --password-stdin
+  echo "$DOCKERHUB_TOKEN" | docker login -u wsczx --password-stdin \
+    || die "Docker Hub 登录失败"
 fi
 
-# 前端构建
-bash scripts/build_web.sh
+log "构建前端..."
+bash scripts/build_web.sh || die "前端构建失败"
 
-# 提取当前版本 changelog 作为 Release 正文
-ver="${VER#v}"
-body=$(awk -v ver="v$ver" '
-  BEGIN { f=0 }
-  /^## / { f=0 }
-  $0 == "## " ver { f=1; next }
-  /^## / && f { exit }
-  f { print }
-' CHANGELOG.md)
-if [ -z "$body" ]; then
-  body=$(awk -v ver="$ver" '
-    BEGIN { f=0 }
-    /^## / { f=0 }
-    $0 == "## " ver { f=1; next }
-    /^## / && f { exit }
-    f { print }
-  ' CHANGELOG.md)
-fi
-body=$(printf "%s\n" "$body" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | sed '/./,$!d')
-[ -z "$body" ] && body="RemLink v${ver} 发布"
+body=$(extract_changelog "v${VER#v}")
+[ -z "$body" ] && body=$(extract_changelog "${VER#v}")
+body=$(printf '%s\n' "$body" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | sed '/./,$!d')
+[ -z "$body" ] && body="RemLink v${VER} 发布"
 
-# 多架构 Docker 镜像构建并推送
+c_blue "构建并推送 Docker 镜像"
 docker buildx build --push \
   --platform "$ARCH" \
   --build-arg "appVer=${VER}" \
   --build-arg "commitId=${COMMIT}" \
   --build-arg "CN=${CN}" \
   -f docker/Dockerfile \
-  -t "wsczx/remlink:${VER}" .
+  -t "wsczx/remlink:${VER}" . \
+  || die "Docker 镜像推送失败"
+log "Docker: wsczx/remlink:${VER}"
+
 if [ "$LATEST_TAG" = "1" ]; then
-  docker buildx imagetools create -t "wsczx/remlink:latest" "wsczx/remlink:${VER}"
+  docker buildx imagetools create \
+    -t "wsczx/remlink:latest" "wsczx/remlink:${VER}" \
+    || die "latest 标签创建失败"
+  log "Docker: wsczx/remlink:latest"
 fi
 
-# 提取二进制
-RELEASE_ARCHES=$(echo "$ARCH" | tr ',' ' ') bash scripts/release.sh
+c_blue "提取各架构二进制"
+export RELEASE_ARCHES="$(echo "$ARCH" | tr ',' ' ')"
+bash scripts/release.sh || die "二进制提取失败"
+ls artifact-dist/* >/dev/null 2>&1 || die "artifact-dist 为空，无产物可发布"
 
-# 发布到公共仓库（二进制）
-gh release delete "v${VER}" -R "$REPO_PUBLIC" 2>/dev/null || true
+c_blue "发布到 GitHub Release"
+# 重发同版本时先删旧 release 并清理 tag
+if gh release view "v${VER}" -R "$REPO_PUBLIC" >/dev/null 2>&1; then
+  gh release delete "v${VER}" -R "$REPO_PUBLIC" -y --cleanup-tag \
+    || die "删除已存在的 GitHub Release 失败（网络问题），请稍后重试"
+fi
+
+git tag "v${VER}" "${COMMIT}" 2>/dev/null || git tag -f "v${VER}" "${COMMIT}" 2>/dev/null || true
 gh release create "v${VER}" -R "$REPO_PUBLIC" \
-  -t "RemLink v${VER}" -n "$body" artifact-dist/*
+  --target "v${VER}" \
+  -t "RemLink v${VER}" -n "$body" artifact-dist/* \
+  || die "GitHub Release 创建失败"
+log "GitHub: https://github.com/${REPO_PUBLIC}/releases/tag/v${VER}"
 
-# 同步 Release 到 Gitee 镜像（可选，供在线升级在 GitHub 不可达时回退下载）
+# Gitee 镜像同步
 GITEE_TOKEN="${GITEE_TOKEN:-$(git config --get gitee.token 2>/dev/null || true)}"
-if [ -n "${GITEE_TOKEN:-}" ]; then
-  echo "==> 同步 Release 到 Gitee 镜像"
-  gitee_api="https://gitee.com/api/v5/repos/${REPO_PUBLIC}"
+gitee_api="https://gitee.com/api/v5/repos/${REPO_PUBLIC}"
+
+sync_gitee() {
+  git push "$GITEE_REMOTE" "refs/tags/v${VER}" 2>/dev/null \
+    || git push -f "$GITEE_REMOTE" "${COMMIT}:refs/tags/v${VER}" 2>/dev/null \
+    || warn "Gitee tag 推送失败，继续尝试创建 Release"
 
   # 删除同名旧 release
-  old_id=$(curl -s "${gitee_api}/releases/tags/v${VER}?access_token=${GITEE_TOKEN}" \
-    | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)
+  old_id=$(curl_api "${gitee_api}/releases/tags/v${VER}?access_token=${GITEE_TOKEN}" \
+    | jq -r '.id // empty' 2>/dev/null || true)
   if [ -n "$old_id" ]; then
-    curl -s -X DELETE "${gitee_api}/releases/${old_id}?access_token=${GITEE_TOKEN}" >/dev/null || true
+    curl_api -X DELETE \
+      "${gitee_api}/releases/${old_id}?access_token=${GITEE_TOKEN}" >/dev/null \
+      || warn "Gitee 旧 release 删除失败"
   fi
 
-  # 建 release（tag 不存在时 Gitee 会基于 target_commitish 自动打 tag）
-  resp=$(curl -s -X POST "${gitee_api}/releases" \
+  # 创建新 release
+  resp=$(curl_api -X POST "${gitee_api}/releases" \
     -d "access_token=${GITEE_TOKEN}" \
-    -d "target_commitish=main" \
+    -d "target_commitish=${COMMIT}" \
     --data-urlencode "tag_name=v${VER}" \
     --data-urlencode "name=RemLink v${VER}" \
     --data-urlencode "body=${body}")
-  release_id=$(echo "$resp" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)
 
+  release_id=$(echo "$resp" | jq -r '.id // empty' 2>/dev/null || true)
   if [ -z "$release_id" ]; then
-    echo "警告：Gitee release 创建失败，跳过镜像同步。响应: $resp"
-  else
-    shopt -s nullglob
-    for f in artifact-dist/*; do
-      echo "    上传 $(basename "$f") 到 Gitee..."
-      curl -sf -X POST "${gitee_api}/releases/${release_id}/attach_files?access_token=${GITEE_TOKEN}" \
-        -F "file=@${f}" >/dev/null || echo "警告：$(basename "$f") 上传 Gitee 失败"
-    done
-    echo "    Gitee: https://gitee.com/${REPO_PUBLIC}/releases/tag/v${VER}"
+    warn "Gitee release 创建失败，跳过。响应: $resp"
+    return 0
   fi
+
+  # 上传附件
+  shopt -s nullglob
+  for f in artifact-dist/*; do
+    curl_api -sf -X POST \
+      "${gitee_api}/releases/${release_id}/attach_files?access_token=${GITEE_TOKEN}" \
+      -F "file=@${f}" >/dev/null \
+      || warn "$(basename "$f") 上传 Gitee 失败"
+  done
+  log "Gitee: https://gitee.com/${REPO_PUBLIC}/releases/tag/v${VER}"
+}
+
+if [ -z "${GITEE_TOKEN:-}" ]; then
+  c_yellow "提示：未配置 Gitee token，跳过 Gitee 同步"
+elif ! git remote get-url "$GITEE_REMOTE" >/dev/null 2>&1; then
+  c_yellow "提示：无 ${GITEE_REMOTE} remote，跳过 Gitee 同步"
 else
-  echo "提示：未配置 Gitee token（git config gitee.token 或 GITEE_TOKEN），跳过 Gitee 镜像同步（国内升级回退源将无此版本）"
+  c_blue "同步 Gitee 镜像"
+  sync_gitee
 fi
 
-echo "==> 发布完成："
-echo "    公共: https://github.com/${REPO_PUBLIC}/releases/tag/v${VER}"
+c_green "==> 发布完成 v${VER}"
