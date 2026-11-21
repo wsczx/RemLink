@@ -32,7 +32,7 @@ jobs:
           cd server
           mkdir ui
           touch ui/index.html
-          go build -v -o remlink -trimpath -ldflags "-X main.appVer=$(cat ../version) -X main.commitId=$(git rev-parse HEAD) -X main.buildDate=$(date -Iseconds)"
+          go build -v -o remlink -trimpath -ldflags "-s -w -X main.appVer=$(cat ../version) -X main.commitId=$(git rev-parse HEAD) -X main.buildDate=$(date -Iseconds)"
           ./remlink tool -v | tee /tmp/remlink-version.txt
           grep -F "$(cat ../version)" /tmp/remlink-version.txt
 

@@ -32,7 +32,7 @@ test:
 
 ## 构建 Go 后端（不依赖 Docker，需先 make web）
 go:
-	cd server && go build -o remlink -trimpath
+	cd server && go build -o remlink -trimpath -ldflags "-s -w"
 
 ## 清理构建产物
 clean:
