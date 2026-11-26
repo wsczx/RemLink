@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/wsczx/remlink/auth/authsrv" // 触发认证器 init 注册
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
@@ -17,13 +17,21 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-// 测试共享实例
-var testManager = NewManager()
+var testAuthSvc *auth.Service
+var testManager *WebVPNManager
 
 func setupDB(t *testing.T) {
 	t.Helper()
 	dbtest.SetupDB(t)
 	// 每个用例使用独立库：重置 manager 缓存，避免读到上一个库的会话
+	sources := &auth.Sources{
+		Users:        &dbdata.AuthUsersAdapter{},
+		Groups:       &dbdata.AuthGroupsAdapter{},
+		Providers:    &dbdata.AuthProvidersAdapter{},
+		Certificates: &dbdata.AuthCertificatesAdapter{},
+	}
+	testAuthSvc = auth.NewService(sources)
+	testManager = NewManager()
 	testManager.Session().ResetCache()
 	testManager.Apps().Invalidate()
 	t.Cleanup(func() {
@@ -288,4 +296,27 @@ func TestExchangeGrantConsumes(t *testing.T) {
 	cleared := findCookie(t, w, grantCookieName)
 	require.NotNil(t, cleared, "兑换成功后应清除 grant cookie")
 	assert.Equal(t, -1, cleared.MaxAge, "清除指令应立即使 grant 过期")
+}
+
+func TestExpiredUserCannotExchangeGrant(t *testing.T) {
+	setupDB(t)
+
+	m := testManager
+	expired := time.Now().Add(-time.Hour)
+	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{
+		Username: "expired-user", Status: 1, LimitTime: &expired,
+	}))
+
+	grantResp := httptest.NewRecorder()
+	grantReq := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)
+	_, err := m.Session().IssueGrant(grantResp, grantReq, &dbdata.User{Username: "expired-user"}, "expired-jti")
+	require.NoError(t, err)
+	grant := findCookie(t, grantResp, grantCookieName)
+	require.NotNil(t, grant)
+
+	r := httptest.NewRequest(http.MethodGet, "https://app.wv.example.com/", nil)
+	r.AddCookie(grant)
+	_, user, ok := m.Session().ExchangeGrant(httptest.NewRecorder(), r)
+	assert.False(t, ok, "已过期用户不得兑换 grant")
+	assert.Nil(t, user)
 }

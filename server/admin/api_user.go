@@ -62,7 +62,7 @@ func UserList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if group != "" {
-		wheres = append(wheres, "groups LIKE ? ESCAPE '\\'")
+		wheres = append(wheres, dbdata.QuoteIdent("groups")+" LIKE ? ESCAPE '\\'")
 		args = append(args, "%\""+utils.EscapeLike(group)+"\"%")
 	}
 

@@ -93,7 +93,7 @@ func (m *SessionManager) GetOnlineSess(search_cate string, search_text string, s
 				}
 				quotaStr, usedStr, resetStr := "", "", ""
 				u := &dbdata.User{}
-				dbdata.Users.GetByUsername(v.Username, u)
+				_ = dbdata.Users.GetByUsername(v.Username, u)
 				if cSess.Policy != nil && cSess.Policy.TrafficQuota > 0 {
 					quotaStr = utils.HumanByte(uint64(cSess.Policy.TrafficQuota))
 					usedStr = utils.HumanByte(uint64(u.TrafficUsed))

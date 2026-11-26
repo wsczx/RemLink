@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/sessdata"
@@ -18,10 +17,11 @@ type LinkAuthService struct {
 	authSessions *AuthSessionManager
 	locks        *auth.LockManager
 	webAuth      *WebAuthService
+	authSvc      *auth.Service
 }
 
-func NewLinkAuthService(sessions *sessdata.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webAuth *WebAuthService) *LinkAuthService {
-	return &LinkAuthService{sessions: sessions, authSessions: authSessions, locks: locks, webAuth: webAuth}
+func NewLinkAuthService(sessions *sessdata.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webAuth *WebAuthService, authSvc *auth.Service) *LinkAuthService {
+	return &LinkAuthService{sessions: sessions, authSessions: authSessions, locks: locks, webAuth: webAuth, authSvc: authSvc}
 }
 
 // 返回主证书 SHA1 指纹（随证书更换实时更新）
@@ -43,8 +43,10 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 
 	sessionData := &AuthSession{
 		UserActLog: ua,
-		Ctx:        newAuthContext(cr, r),
+		Conn:       newAuthConn(cr, r),
 	}
+	sessionData.Username = sessionData.Conn.Username
+	sessionData.GroupName = sessionData.Conn.GroupName
 
 	// 空组处理
 	if cr.GroupSelect == "" {
@@ -90,7 +92,7 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if checkUnsupported(w, r, cr, ua) {
+	if checkUnsupported(w, r, cr, ua, s.authSvc) {
 		return
 	}
 
@@ -100,7 +102,7 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 首次认证：通过认证服务加载组配置并执行管道
-	result := authsrv.Authenticate(sessionData.Ctx)
+	result := s.authSvc.Authenticate("", &sessionData.Conn)
 	s.handlePipelineResult(w, r, result, sessionData)
 }
 
@@ -112,27 +114,25 @@ func (s *LinkAuthService) handleCertAutoAuth(w http.ResponseWriter, r *http.Requ
 	}
 
 	clientCert := r.TLS.PeerCertificates[0]
-	username := clientCert.Subject.CommonName
-	if len(clientCert.Subject.OrganizationalUnit) == 0 {
-		return false
-	}
-	groupname := clientCert.Subject.OrganizationalUnit[0]
-	if username == "" || groupname == "" {
+	username, groupname, ok := s.authSvc.CertIdentity(clientCert)
+	if !ok {
 		return false
 	}
 
-	if !authsrv.CertAutoAuth(groupname) {
+	if !s.authSvc.CertAutoAuth(groupname) {
 		return false
 	}
 
-	sessionData.Ctx.Conn.Username = username
-	sessionData.Ctx.Conn.GroupName = groupname
+	sessionData.Conn.Username = username
+	sessionData.Conn.GroupName = groupname
+	sessionData.Username = username
+	sessionData.GroupName = groupname
 	sessionData.UserActLog.Username = username
 	sessionData.UserActLog.GroupName = groupname
 
 	base.Info("证书自动认证：用户", username, "组", groupname)
 
-	result := authsrv.Authenticate(sessionData.Ctx)
+	result := s.authSvc.Authenticate("", &sessionData.Conn)
 	if result.Result == auth.StepFail {
 		// 证书自动认证失败：回退到组选择流程，不强制留在证书组
 		certErr := authFailMessage(result.Err)
@@ -162,8 +162,8 @@ func (s *LinkAuthService) handleInit(w http.ResponseWriter, r *http.Request, cr 
 	}
 
 	// SSO 组：返回 SAML 模板让客户端弹扫码窗口
-	if ssoType := authsrv.GetSSOType(cr.GroupSelect); ssoType != "" {
-		browserMode := samlBrowserMode(r, ssoType, cr.GroupSelect)
+	if ssoType := s.authSvc.SSOType(cr.GroupSelect); ssoType != "" {
+		browserMode := samlBrowserMode(r, ssoType, cr.GroupSelect, s.authSvc)
 		data := RequestData{
 			Group:       cr.GroupSelect,
 			Groups:      dbdata.Groups.GetGroupNamesNormal(),
@@ -224,11 +224,13 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 	}
 
 	// WebAuth完成直接创建会话（要求会话确为 WebAuth 流程完成，防止管道会话冒用）
-	if samlSession.Kind == AuthKindWebAuth && samlSession.Ctx != nil &&
-		samlSession.Ctx.SSO != nil && samlSession.Ctx.SSO.WebAuthCompleted {
-		username := samlSession.Ctx.SSO.WebAuthUsername
-		groupName := samlSession.Ctx.SSO.WebAuthGroup
-		nickname := samlSession.Ctx.SSO.WebAuthNickname
+	if samlSession.Kind == AuthKindWebAuth {
+		username, nickname, groupName, done := s.authSvc.WebAuthDone(sessionKey)
+		if !done {
+			base.Error("[handleSSOToken] WebAuth 会话尚未完成认证")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		base.Info("WebAuth认证已完成", dbdata.Users.Label(username, nickname), "group:", groupName)
 
 		if username == "" || groupName == "" {
@@ -236,18 +238,17 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		// 将用户信息写入会话
-		if samlSession.Ctx.UserInfo != nil {
-			sessionData.Ctx.SetUserInfo(samlSession.Ctx.UserInfo)
-		}
 
-		sessionData.Ctx.Conn.Username = username
-		sessionData.Ctx.Conn.GroupName = groupName
+		sessionData.Conn.Username = username
+		sessionData.Conn.GroupName = groupName
+		sessionData.Conn.Nickname = nickname
+		sessionData.Username = username
+		sessionData.GroupName = groupName
 		sessionData.UserActLog.Username = username
 		sessionData.UserActLog.GroupName = groupName
 		sessionData.UserActLog.Info = "WebAuth 认证成功"
 		sessionData.UserActLog.Status = dbdata.UserAuthSuccess
-		dbdata.UserActLogIns.Add(*sessionData.UserActLog, sessionData.Ctx.Conn.UserAgent)
+		dbdata.UserActLogIns.Add(*sessionData.UserActLog, sessionData.Conn.UserAgent)
 
 		s.locks.Success(username, r.RemoteAddr)
 		s.CreateSession(w, sessionData)
@@ -255,37 +256,38 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	ssoCtx := samlSession.Ctx
-	var userID string
-	if ssoCtx != nil && ssoCtx.SSO != nil {
-		if ssoCtx.SSO.Authenticated {
-			userID = ssoCtx.SSO.UserID
-		}
+	userID, groupName, ssoType, ssoOK := s.authSvc.SSOIdentity(sessionKey)
+	if !ssoOK {
+		base.Error("[handleSSOToken] SSO 会话未通过回调验证")
+		w.WriteHeader(http.StatusUnauthorized)
+		return
 	}
 
 	// 将已验证身份写回会话，供后续 OTP 等步骤使用
-	sessionData.Ctx.Conn.Username = userID
-	sessionData.Ctx.Conn.GroupName = samlSession.Ctx.Conn.GroupName
+	sessionData.Conn.Username = userID
+	sessionData.Conn.GroupName = groupName
+	sessionData.Username = userID
+	sessionData.GroupName = groupName
 	sessionData.UserActLog.Username = userID
-	sessionData.UserActLog.GroupName = samlSession.Ctx.Conn.GroupName
+	sessionData.UserActLog.GroupName = groupName
 
 	// 执行认证管道：优先从已保存管道会话恢复，跳过已通过的步骤
 	if sessionID, cerr := GetCookie(r, "auth-session-id"); cerr == nil && sessionID != "" {
 		if sess, serr := s.authSessions.Get(sessionID); serr == nil {
-			// 将 SSO 已验证身份注入已保存会话
-			sess.Ctx.Conn.Username = userID
-			sess.Ctx.Conn.GroupName = samlSession.Ctx.Conn.GroupName
-			// 合并 SSO 状态
-			if ssoCtx != nil && ssoCtx.SSO != nil {
-				sess.Ctx.SSO = ssoCtx.SSO
-			}
-			sess.Ctx.Conn.TLS = r.TLS
-			sess.Ctx.Conn.RemoteAddr = r.RemoteAddr
+			sess.Conn.Username = userID
+			sess.Conn.GroupName = groupName
+			sess.Username = userID
+			sess.GroupName = groupName
 			sess.UserActLog = sessionData.UserActLog
 			// 清除旧管道会话
 			s.authSessions.Delete(sessionID)
-			sess.SessionID = ""
-			s.resumeAuthSession(w, r, sess)
+			input := auth.ChallengeInput{
+				Username:   userID,
+				RemoteAddr: r.RemoteAddr,
+				TLS:        r.TLS,
+			}
+			result := s.authSvc.Resume(sessionID, input, &auth.SSOIdentity{UserID: userID, Type: ssoType})
+			s.handlePipelineResult(w, r, result, sess)
 			s.authSessions.Delete(sessionKey)
 			return
 		}
@@ -293,12 +295,7 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 	}
 
 	// 回退：无管道会话时从头执行管道
-	if ssoCtx != nil && ssoCtx.SSO != nil {
-		sessionData.Ctx.SSO = ssoCtx.SSO
-	}
-	authsrv.LoadUserInfo(sessionData.Ctx)
-
-	result := authsrv.Authenticate(sessionData.Ctx)
+	result := s.authSvc.AuthenticateSSO("", &sessionData.Conn, &auth.SSOIdentity{UserID: userID, Type: ssoType})
 	s.handlePipelineResult(w, r, result, sessionData)
 
 	// 清理 SSO 临时会话

@@ -2,7 +2,7 @@ package handler
 
 import (
 	"encoding/json"
-	"github.com/wsczx/remlink/auth/authsrv"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
@@ -30,7 +30,7 @@ func (p *PortalService) SendSMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := authsrv.SendSmsCode(req.Phone, r.RemoteAddr)
+	_, err := auth.SendSmsCode(req.Phone, r.RemoteAddr)
 	if err != nil {
 		base.Warn("Portal短信登录发送失败:", err)
 		portalError(w, "验证码发送失败，请稍后重试")
@@ -65,7 +65,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := authsrv.VerifySmsCode(req.Phone, req.Code)
+	_, err := auth.VerifySmsCode(req.Phone, req.Code)
 	if err != nil {
 		p.locks.Fail(req.Phone, r.RemoteAddr)
 		portalError(w, err.Error())

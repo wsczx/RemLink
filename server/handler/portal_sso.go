@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -37,10 +36,11 @@ func portalSSOGroup(ssoType string) (string, error) {
 }
 
 func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool {
-	if pending == nil || pending.Ctx == nil {
+	if pending == nil {
 		return false
 	}
-	if pending.Ctx.SSO == nil || pending.Ctx.SSO.From != "portal" {
+	ssoInfo, found := p.authSvc.SSOPending(pending.SessionID)
+	if !found || ssoInfo.From != "portal" {
 		return false
 	}
 	if pending.SessionID != "" {
@@ -61,7 +61,7 @@ func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, p
 		SAMLError(w, fmt.Errorf("用户不存在或已停用"))
 		return true
 	}
-	group := pending.Ctx.Conn.GroupName
+	group := ssoInfo.Group
 	if group == "" {
 		SAMLError(w, fmt.Errorf("认证会话数据异常"))
 		return true
@@ -70,34 +70,25 @@ func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, p
 	if !slices.Contains(user.Groups, group) {
 		user.Groups = append(user.Groups, group)
 	}
-	ctx := &auth.Context{
-		Conn: auth.ConnInfo{
-			Username:   username,
-			GroupName:  group,
-			RemoteAddr: r.RemoteAddr,
-			UserAgent:  r.UserAgent(),
-		},
-		PortalLogin: true,
-		SSO: &auth.SSOState{
-			Type:          ssoType,
-			Authenticated: true,
-			UserID:        username,
-		},
+	conn := auth.ConnInfo{
+		Username:   username,
+		GroupName:  group,
+		RemoteAddr: r.RemoteAddr,
+		UserAgent:  r.UserAgent(),
 	}
-	authsrv.LoadUserInfo(ctx)
-	result := authsrv.Authenticate(ctx)
+	result := p.authSvc.AuthenticateSSO("", &conn, &auth.SSOIdentity{UserID: username, Type: ssoType})
 	switch result.Result {
 	case auth.StepPass:
-		_ = p.portalIssueLoginResponse(w, r, user, ctx.LogInfo())
+		_ = p.portalIssueLoginResponse(w, r, user, result.Info)
 		// 子域名第三方登录：认证成功后回跳原 WebVPN 子域名；否则回门户首页
 		// redirect 只允许本站注册域（.WebVpnDomain 后缀）内的 https URL，杜绝开放重定向
-		if rp := pending.Ctx.SSO.Redirect; isSafeRedirect(rp) {
+		if rp := ssoInfo.Redirect; isSafeRedirect(rp) {
 			http.Redirect(w, r, rp, http.StatusFound)
 		} else {
 			http.Redirect(w, r, "/ui/#/portal", http.StatusFound)
 		}
 	case auth.StepPending:
-		sessionID := p.portalSaveChallengeSession(result, ctx)
+		sessionID := p.portalSaveChallengeSession(result)
 		http.Redirect(w, r, "/ui/#/portal?session_id="+url.QueryEscape(sessionID)+"&challenge=otp", http.StatusFound)
 	default:
 		if result.Err != nil {

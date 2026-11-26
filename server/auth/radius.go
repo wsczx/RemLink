@@ -1,4 +1,4 @@
-package authsrv
+package auth
 
 import (
 	"context"
@@ -6,21 +6,20 @@ import (
 	"net"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"layeh.com/radius"
 	"layeh.com/radius/rfc2865"
 )
 
 type RADIUSAuth struct {
-	auth.RADIUSConfig
+	RADIUSConfig
 }
 
 func (a *RADIUSAuth) Name() string { return "radius" }
 
-func (a *RADIUSAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
+func (a *RADIUSAuth) Authenticate(ctx *Context) (StepResult, error) {
 	if ctx.Conn.Username == "" {
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
 	// Access-Challenge 恢复时必须带回服务端下发的 State
@@ -35,39 +34,39 @@ func (a *RADIUSAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 	if isResume {
 		code := ctx.RADIUS.ChallengeCode
 		if code == "" {
-			return auth.StepPending, nil // 等待用户输入验证码
+			return StepPending, nil // 等待用户输入验证码
 		}
 		password = code
 	} else if len(password) < 1 {
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
 	packet := radius.New(radius.CodeAccessRequest, []byte(a.Secret))
 
 	if err := rfc2865.UserName_SetString(packet, ctx.Conn.Username); err != nil {
-		return auth.StepFail, fmt.Errorf("RADIUS 设置用户名失败: %w", err)
+		return StepFail, fmt.Errorf("RADIUS 设置用户名失败: %w", err)
 	}
 	if err := rfc2865.UserPassword_SetString(packet, password); err != nil {
-		return auth.StepFail, fmt.Errorf("RADIUS 设置密码失败: %w", err)
+		return StepFail, fmt.Errorf("RADIUS 设置密码失败: %w", err)
 	}
 
 	if isResume && len(prevState) > 0 {
 		if err := rfc2865.State_Set(packet, prevState); err != nil {
-			return auth.StepFail, fmt.Errorf("RADIUS 设置 State 失败: %w", err)
+			return StepFail, fmt.Errorf("RADIUS 设置 State 失败: %w", err)
 		}
 	}
 
 	if a.NasIP != "" {
 		nasIP := net.ParseIP(a.NasIP)
 		if err := rfc2865.NASIPAddress_Set(packet, nasIP); err != nil {
-			return auth.StepFail, fmt.Errorf("RADIUS 设置 NAS IP 失败: %w", err)
+			return StepFail, fmt.Errorf("RADIUS 设置 NAS IP 失败: %w", err)
 		}
 	}
 
 	if ctx.Conn.MacAddr != "" {
 		base.Trace("RADIUS MAC:", ctx.Conn.MacAddr)
 		if err := rfc2865.CallingStationID_AddString(packet, ctx.Conn.MacAddr); err != nil {
-			return auth.StepFail, fmt.Errorf("RADIUS 设置 MAC 失败: %w", err)
+			return StepFail, fmt.Errorf("RADIUS 设置 MAC 失败: %w", err)
 		}
 	}
 
@@ -76,12 +75,12 @@ func (a *RADIUSAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 
 	response, err := radius.Exchange(reqCtx, packet, a.Addr)
 	if err != nil {
-		return auth.StepFail, fmt.Errorf("RADIUS 服务器连接异常: %w", err)
+		return StepFail, fmt.Errorf("RADIUS 服务器连接异常: %w", err)
 	}
 
 	if response.Code == radius.CodeAccessAccept {
 		ctx.SetInfo("RADIUS 认证通过")
-		return auth.StepPass, nil
+		return StepPass, nil
 	}
 
 	if response.Code == radius.CodeAccessChallenge {
@@ -93,15 +92,15 @@ func (a *RADIUSAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 		rs.ChallengeMsg = replyMsg
 
 		ctx.SetInfo("RADIUS 需要二次验证")
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
-	return auth.StepFail, fmt.Errorf("RADIUS 用户名或密码错误")
+	return StepFail, fmt.Errorf("RADIUS 用户名或密码错误")
 }
 
-func (a *RADIUSAuth) Challenge() *auth.ChallengeInfo {
-	return &auth.ChallengeInfo{
-		Type:     auth.ChallengeRADIUS,
+func (a *RADIUSAuth) Challenge() *ChallengeInfo {
+	return &ChallengeInfo{
+		Type:     ChallengeRADIUS,
 		Template: "radius_challenge",
 	}
 }

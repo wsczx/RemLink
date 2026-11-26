@@ -13,7 +13,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/skip2/go-qrcode"
-	"github.com/wsczx/remlink/auth/authsrv"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
@@ -43,7 +43,7 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 先验证基础密码
-	if err := authsrv.CheckAdminPassword(adminUser, adminPass); err != nil {
+	if err := auth.CheckAdminPassword(adminUser, adminPass); err != nil {
 		lm.Fail(adminUser, r.RemoteAddr)
 		RespError(w, RespUserOrPassErr)
 		base.Error(adminUser, "管理员用户名或密码错误")
@@ -112,7 +112,7 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 验证 OTP
-	if err := authsrv.VerifyAdminOTP(req.OtpCode); err != nil {
+	if err := auth.VerifyAdminOTP(req.OtpCode); err != nil {
 		lm.ChallengeFail(adminUser, r.RemoteAddr)
 		RespError(w, RespParamErr, "OTP 验证码错误")
 		base.Error(adminUser, "管理员 OTP 验证失败")
@@ -146,7 +146,7 @@ func ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 验证旧密码
-	if err := authsrv.CheckAdminPassword(base.GetCfg().AdminUser, req.OldPassword); err != nil {
+	if err := auth.CheckAdminPassword(base.GetCfg().AdminUser, req.OldPassword); err != nil {
 		RespError(w, RespUserOrPassErr, "旧密码错误")
 		return
 	}
@@ -216,11 +216,11 @@ func AdminOtpQr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := authsrv.CheckAdminPassword(cfg.AdminUser, req.Password); err != nil {
+	if err := auth.CheckAdminPassword(cfg.AdminUser, req.Password); err != nil {
 		RespError(w, RespUserOrPassErr)
 		return
 	}
-	if err := authsrv.VerifyAdminOTP(req.OtpCode); err != nil {
+	if err := auth.VerifyAdminOTP(req.OtpCode); err != nil {
 		RespError(w, RespParamErr, "验证码错误")
 		return
 	}
@@ -299,11 +299,11 @@ func AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 			RespError(w, RespParamErr, "重新绑定两步验证需要输入管理员密码和当前动态验证码")
 			return
 		}
-		if err := authsrv.CheckAdminPassword(cfg.AdminUser, req.Password); err != nil {
+		if err := auth.CheckAdminPassword(cfg.AdminUser, req.Password); err != nil {
 			RespError(w, RespUserOrPassErr, "管理员密码错误")
 			return
 		}
-		if err := authsrv.VerifyAdminOTP(req.CurrentOtpCode); err != nil {
+		if err := auth.VerifyAdminOTP(req.CurrentOtpCode); err != nil {
 			RespError(w, RespParamErr, "当前动态验证码错误")
 			return
 		}
@@ -368,7 +368,7 @@ func AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "请输入当前动态验证码")
 		return
 	}
-	if err := authsrv.VerifyAdminOTP(req.OtpCode); err != nil {
+	if err := auth.VerifyAdminOTP(req.OtpCode); err != nil {
 		RespError(w, RespParamErr, "验证码错误")
 		return
 	}

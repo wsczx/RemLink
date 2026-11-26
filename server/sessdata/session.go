@@ -263,7 +263,7 @@ func (s *Session) NewConn() *ConnSession {
 		return nil
 	}
 
-	// 查询group信息
+	// 查询group信息（IP 池与策略需要完整 dbdata.Group，会话域保留）
 	group, err := dbdata.Groups.ByName(s.Group)
 	if err != nil {
 		base.Error(err)
@@ -286,10 +286,9 @@ func (s *Session) NewConn() *ConnSession {
 			base.Warn("IPv6 地址池分配失败，客户端将以纯 v4 接入:", username)
 		}
 	}
-	// 查询user信息
+	// 查询user信息（外部用户可能不存在于本地 DB）
 	user := &dbdata.User{}
-	dbdata.Users.GetByUsername(username, user) // 外部用户可能不存在于本地 DB
-	// 不判断错误
+	_ = dbdata.Users.GetByUsername(username, user)
 
 	cSess := &ConnSession{
 		Sess:           s,

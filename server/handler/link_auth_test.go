@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
@@ -27,6 +26,8 @@ var (
 	testAuthSession *AuthSessionManager
 	testLocks       *auth.LockManager
 	testWebvpn      *webvpn.WebVPNManager
+	testSources     *auth.Sources
+	testAuthSvc     *auth.Service
 	testSSO         *SSOHandler
 	testWebAuth     *WebAuthService
 	testLinkAuth    *LinkAuthService
@@ -36,17 +37,24 @@ var (
 
 func TestMain(m *testing.M) {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	authsrv.RegisterProviders(auth.Registry)
+	auth.RegisterProviders(auth.Registry)
 	sessdata.SetPayloads(sessdata.NewBufferPool())
 
+	testSources = &auth.Sources{
+		Users:        &dbdata.AuthUsersAdapter{},
+		Groups:       &dbdata.AuthGroupsAdapter{},
+		Providers:    &dbdata.AuthProvidersAdapter{},
+		Certificates: &dbdata.AuthCertificatesAdapter{},
+	}
+	testAuthSvc = auth.NewService(testSources)
 	testSessions = sessdata.NewSessionManager()
 	testAuthSession = NewAuthSessionManager()
 	testLocks = auth.NewLockManager()
 	testWebvpn = webvpn.NewManager()
-	testSSO = NewSSOHandler(testAuthSession)
-	testWebAuth = NewWebAuthService(testAuthSession, testLocks, testWebvpn, testSSO)
-	testLinkAuth = NewLinkAuthService(testSessions, testAuthSession, testLocks, testWebAuth)
-	testPortal = NewPortalService(testSessions, testAuthSession, testLocks, testWebvpn, testSSO)
+	testSSO = NewSSOHandler(testAuthSession, testAuthSvc)
+	testWebAuth = NewWebAuthService(testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc)
+	testLinkAuth = NewLinkAuthService(testSessions, testAuthSession, testLocks, testWebAuth, testAuthSvc)
+	testPortal = NewPortalService(testSessions, testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc)
 	testSSO.UsePortal(testPortal)
 	testServices = Services{
 		SyslogHub:    NewSyslogHub(),

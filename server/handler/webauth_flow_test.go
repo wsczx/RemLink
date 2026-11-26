@@ -21,7 +21,7 @@ func TestWebAuthSamlAcLoginE2E(t *testing.T) {
 	state := createWebAuthSession(t, "default")
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	pending.Ctx.GetSSO().WebAuthCompleted = true
+	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
 	pending.Kind = AuthKindWebAuth
 	testAuthSession.Save(state, pending)
 
@@ -60,7 +60,7 @@ func TestWebAuthSamlAcLoginInternalBrowser(t *testing.T) {
 	state := createWebAuthSession(t, "default")
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	pending.Ctx.GetSSO().WebAuthCompleted = true
+	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
 	pending.Kind = AuthKindWebAuth
 	testAuthSession.Save(state, pending)
 
@@ -80,7 +80,7 @@ func TestWebAuthSessionAllowedForSSOToken(t *testing.T) {
 	state := createWebAuthSession(t, "default")
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	pending.Ctx.GetSSO().WebAuthCompleted = true
+	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
 	pending.Kind = AuthKindWebAuth
 	assert.True(t, isSSOTokenSessionAllowed(pending))
 }

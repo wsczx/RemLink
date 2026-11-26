@@ -14,9 +14,7 @@ func TestFlowUsername_LockSemantics(t *testing.T) {
 	const reparsedUser = "alice-ldap" // 续跑时管道可能解析出的不同身份
 
 	fl := &Flow{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{Username: firstUser},
-		},
+		Conn:     auth.ConnInfo{Username: firstUser},
 		Username: firstUser,
 		Result: &auth.PipelineResult{
 			Username:  reparsedUser, // 续跑解析身份不等于首认证身份
@@ -40,24 +38,23 @@ func TestFlowUsername_LockSemantics(t *testing.T) {
 	}
 }
 
-// 验证断点写回与可选持久化的行为：
-// 当 Flow.Session 注入且持有 SessionID 时，savePendingState 写回 StepIdx 后
-// 自动持久化；否则仅写回不持久化（调用方自行负责存储）
-func TestSavePendingState_WritesBack(t *testing.T) {
-	ctx := &auth.Context{}
+// 验证断点持久化：管道断点由 auth 域保管，handler 侧只持久化会话元信息
+func TestSavePendingState_PersistsSession(t *testing.T) {
 	pending := &auth.PipelineResult{
 		Result: auth.StepPending,
 		State:  auth.PipelineState{StepIdx: 2, PassedSteps: []string{"0", "1"}},
 	}
 
-	fl := &Flow{Ctx: ctx, Result: pending}
+	sess := &AuthSession{SessionID: "sess-1"}
+	fl := &Flow{Result: pending, Session: sess, authSessions: testAuthSession}
 	fl.savePendingState()
 
-	if ctx.StepIdx() != 2 {
-		t.Fatalf("StepIdx 未写回，实际 %d", ctx.StepIdx())
+	got, err := testAuthSession.Get("sess-1")
+	if err != nil {
+		t.Fatalf("会话未持久化: %v", err)
 	}
-	if len(ctx.PassedSteps()) != 2 {
-		t.Fatalf("PassedSteps 未写回，实际 %v", ctx.PassedSteps())
+	if got.SessionID != "sess-1" {
+		t.Fatalf("会话 ID 不匹配: %q", got.SessionID)
 	}
 }
 

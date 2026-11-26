@@ -3,7 +3,6 @@ package dbdata_test
 import (
 	"testing"
 
-	_ "github.com/wsczx/remlink/auth/authsrv" // 触发认证器注册
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 

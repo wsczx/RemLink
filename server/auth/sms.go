@@ -1,4 +1,4 @@
-package authsrv
+package auth
 
 import (
 	"context"
@@ -9,11 +9,21 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
 )
+
+// 记录某个来源 IP 在一个时间窗口内的短信发送次数
+type ipSmsWindow struct {
+	count int
+	reset time.Time
+}
+
+type smsLimiterT struct {
+	mu    sync.Mutex
+	next  map[string]time.Time    // phone → 下次允许发送时间
+	ipWin map[string]*ipSmsWindow // 来源IP → 发送计数窗口
+}
 
 // smsCode 验证码缓存
 type smsCode struct {
@@ -26,18 +36,11 @@ type smsCode struct {
 var (
 	smsCodes   = make(map[string]*smsCode)
 	smsCodeMu  sync.Mutex
-	smsLimiter = struct {
-		mu    sync.Mutex
-		next  map[string]time.Time    // phone → 下次允许发送时间
-		ipWin map[string]*ipSmsWindow // 来源IP → 发送计数窗口（防多目标短信轰炸）
-	}{next: make(map[string]time.Time), ipWin: make(map[string]*ipSmsWindow)}
+	smsLimiter = smsLimiterT{
+		next:  make(map[string]time.Time),
+		ipWin: make(map[string]*ipSmsWindow),
+	}
 )
-
-// 记录某个来源 IP 在一个时间窗口内的短信发送次数
-type ipSmsWindow struct {
-	count int
-	reset time.Time
-}
 
 const (
 	smsCodeLength     = 6
@@ -169,25 +172,25 @@ func VerifySmsCode(phone, code string) (string, error) {
 // 短信验证码认证器，作为管道中的一步
 // 首次进入发送验证码并返回 StepPending；恢复时校验用户输入的验证码
 type SmsAuth struct {
-	auth.NopChallenger
+	NopChallenger
 }
 
 func (a *SmsAuth) Name() string { return "sms" }
 
-func (a *SmsAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
+func (a *SmsAuth) Authenticate(ctx *Context) (StepResult, error) {
 	sms := ctx.GetSMS()
 	if sms.Phone == "" {
-		// 优先从已加载的 UserInfo 读取手机号；未加载时通过 LoadUserInfo 加载一次并缓存
+		// 优先从已加载的 UserInfo 读取手机号；未加载时通过 usersGet 加载一次并缓存
 		if ub := ctx.UserInfoLoaded(); ub != nil && ub.Phone != "" {
 			sms.Phone = ub.Phone
 		} else if ctx.Conn.Username != "" {
-			LoadUserInfo(ctx)
-			if ub := ctx.UserInfoLoaded(); ub != nil && ub.Phone != "" {
-				sms.Phone = ub.Phone
+			u, err := ctx.Sources.Users.Get(ctx.Conn.Username)
+			if err == nil && u.Phone != "" {
+				sms.Phone = u.Phone
 			}
 		}
 		if sms.Phone == "" {
-			return auth.StepFail, fmt.Errorf("未找到用户手机号，无法发送短信验证码")
+			return StepFail, fmt.Errorf("未找到用户手机号，无法发送短信验证码")
 		}
 		sms.Sent = false
 	}
@@ -196,7 +199,7 @@ func (a *SmsAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 		if !sms.Sent {
 			code, err := SendSmsCode(sms.Phone)
 			if err != nil {
-				return auth.StepFail, fmt.Errorf("短信验证码发送失败: %w", err)
+				return StepFail, fmt.Errorf("短信验证码发送失败: %w", err)
 			}
 			smsCodeMu.Lock()
 			if c, ok := smsCodes[sms.Phone]; ok {
@@ -207,21 +210,21 @@ func (a *SmsAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 			_ = code // 不暴露到日志
 			base.Info("SMS认证: 验证码已发送到 ", sms.Phone)
 		}
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
 	_, err := VerifySmsCode(sms.Phone, sms.Code)
 	if err != nil {
 		sms.Code = "" // 清除旧码，允许重试
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
-	base.Info("SMS认证成功: user=", dbdata.Users.Label(ctx.Conn.Username, ctx.Conn.Nickname))
-	return auth.StepPass, nil
+	base.Info("SMS认证成功: user=", ctx.Conn.Username)
+	return StepPass, nil
 }
 
-func (a *SmsAuth) Challenge() *auth.ChallengeInfo {
-	return &auth.ChallengeInfo{
-		Type:     auth.ChallengeSMS,
+func (a *SmsAuth) Challenge() *ChallengeInfo {
+	return &ChallengeInfo{
+		Type:     ChallengeSMS,
 		Template: "sms",
 		Data:     map[string]any{},
 	}

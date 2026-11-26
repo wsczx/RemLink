@@ -6,17 +6,29 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/sessdata"
 )
 
-func TestMain(m *testing.M) {
+var testAuthSvc *auth.Service
+
+func init() {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	authsrv.RegisterProviders(auth.Registry)
+	auth.RegisterProviders(auth.Registry)
+	sessdata.SetPayloads(sessdata.NewBufferPool())
+	sources := &auth.Sources{
+		Users:        &dbdata.AuthUsersAdapter{},
+		Groups:       &dbdata.AuthGroupsAdapter{},
+		Providers:    &dbdata.AuthProvidersAdapter{},
+		Certificates: &dbdata.AuthCertificatesAdapter{},
+	}
+	testAuthSvc = auth.NewService(sources)
 	SetActions(ProductionActions(sessdata.NewSessionManager()))
+}
+
+func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 

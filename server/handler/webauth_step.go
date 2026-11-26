@@ -7,7 +7,6 @@ import (
 	"net/url"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -48,26 +47,29 @@ func (s *WebAuthService) Start(w http.ResponseWriter, r *http.Request) {
 	var certCN, certOU string
 	var certTLS *tls.ConnectionState
 	if dbdata.Groups.AnyGroupHasCertAuth() {
-		certCN, certOU, certTLS = s.RecoverCert(pending)
+		certCN, certOU, certTLS = s.RecoverCert(state)
 	}
 
 	attemptCertAuto := certCN != "" && certOU != "" && certTLS != nil &&
-		authsrv.CertAutoAuth(certOU)
+		s.authSvc.CertAutoAuth(certOU)
 
 	certErrMsg := ""
 	if attemptCertAuto {
-		pending.Ctx.Conn.Username = certCN
-		pending.Ctx.Conn.GroupName = certOU
+		pending.Conn.Username = certCN
+		pending.Conn.GroupName = certOU
+		pending.Username = certCN
+		pending.GroupName = certOU
 		pending.UserActLog.Username = certCN
 		pending.UserActLog.GroupName = certOU
 
-		result := authsrv.Authenticate(pending.Ctx)
+		result := s.authSvc.Authenticate(state, &pending.Conn)
 		if result.Result != auth.StepFail {
-			s.Dispatch(w, r, state, pending, certCN)
+			s.Dispatch(w, r, state, pending, certCN, auth.ChallengeInput{})
 			return
 		}
 
-		pending.Ctx.Conn.Username = ""
+		pending.Conn.Username = ""
+		pending.Username = ""
 		pending.UserActLog.Username = ""
 		certErrMsg = "证书自动认证失败，请选择其他组登录"
 		base.Info("[WebAuth-1:start] 证书自动认证失败，回退组选择 ou=", certOU, " err=", result.Err)
@@ -115,9 +117,11 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pending.Ctx.Conn.GroupName = req.Group
+	pending.Conn.GroupName = req.Group
+	pending.GroupName = req.Group
 	if req.Username != "" {
-		pending.Ctx.Conn.Username = req.Username
+		pending.Conn.Username = req.Username
+		pending.Username = req.Username
 		pending.UserActLog.Username = req.Username
 	}
 	pending.UserActLog.GroupName = req.Group
@@ -137,40 +141,40 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 			s.WriteError(w, "手机端不支持企微/飞书扫码认证，请选择其他组或联系管理员")
 			return
 		}
-		ctx := &auth.Context{
-			Conn: auth.ConnInfo{
-				Username:   req.Username,
-				GroupName:  req.Group,
-				RemoteAddr: r.RemoteAddr,
-				UserAgent:  r.UserAgent(),
-				TLS:        r.TLS,
-			},
+		conn := auth.ConnInfo{
+			Username:   req.Username,
+			GroupName:  req.Group,
+			RemoteAddr: r.RemoteAddr,
+			UserAgent:  r.UserAgent(),
+			TLS:        r.TLS,
 		}
 
-		if _, _, selCertTLS := s.RecoverCert(pending); selCertTLS != nil {
-			ctx.Conn.TLS = selCertTLS
+		if _, _, selCertTLS := s.RecoverCert(state); selCertTLS != nil {
+			conn.TLS = selCertTLS
 		}
-		pending.Ctx = ctx
-		s.Dispatch(w, r, state, pending, req.Username)
+		pending.Conn = conn
+		pending.Username = req.Username
+		pending.GroupName = req.Group
+		s.Dispatch(w, r, state, pending, req.Username, auth.ChallengeInput{})
 		return
 	}
 
 	if firstStepType == "cert" {
-		_, _, selCertTLS := s.RecoverCert(pending)
-		ctx := &auth.Context{
-			Conn: auth.ConnInfo{
-				Username:   req.Username,
-				GroupName:  req.Group,
-				RemoteAddr: r.RemoteAddr,
-				UserAgent:  r.UserAgent(),
-				TLS:        selCertTLS,
-			},
+		_, _, selCertTLS := s.RecoverCert(state)
+		conn := auth.ConnInfo{
+			Username:   req.Username,
+			GroupName:  req.Group,
+			RemoteAddr: r.RemoteAddr,
+			UserAgent:  r.UserAgent(),
+			TLS:        selCertTLS,
 		}
-		if ctx.Conn.TLS == nil {
-			ctx.Conn.TLS = r.TLS
+		if conn.TLS == nil {
+			conn.TLS = r.TLS
 		}
-		pending.Ctx = ctx
-		s.Dispatch(w, r, state, pending, req.Username)
+		pending.Conn = conn
+		pending.Username = req.Username
+		pending.GroupName = req.Group
+		s.Dispatch(w, r, state, pending, req.Username, auth.ChallengeInput{})
 		return
 	}
 
@@ -186,8 +190,8 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 		"status": "credentials",
 		"hint":   webAuthEntryCredentialsHint,
 	}
-	if base.GetCfg().EnableWebAuthGroupFilter && pending.Ctx.Conn.Username != "" {
-		resp["username"] = pending.Ctx.Conn.Username
+	if base.GetCfg().EnableWebAuthGroupFilter && pending.Username != "" {
+		resp["username"] = pending.Username
 	}
 	s.WriteJSON(w, http.StatusOK, resp)
 }
@@ -228,7 +232,7 @@ func (s *WebAuthService) Identify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.locks.Check(req.Username, r.RemoteAddr) {
-		recordFailAudit(pending.Ctx.Conn, req.Username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
+		recordFailAudit(pending.Conn, req.Username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
 		s.WriteError(w, "操作过于频繁，请稍后重试")
 		return
 	}
@@ -249,7 +253,8 @@ func (s *WebAuthService) Identify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pending.Ctx.Conn.Username = req.Username
+	pending.Conn.Username = req.Username
+	pending.Username = req.Username
 	pending.UserActLog.Username = req.Username
 	s.sessions.Save(state, pending)
 
@@ -267,7 +272,7 @@ func (s *WebAuthService) Step(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if pending.Ctx == nil {
+	if !s.authSvc.HasChallenge(state) {
 		s.sessions.Delete(state)
 		s.WriteError(w, "认证会话已过期")
 		return
@@ -289,78 +294,79 @@ func (s *WebAuthService) Step(w http.ResponseWriter, r *http.Request) {
 			s.WriteError(w, "手机号未注册或账号异常")
 			return
 		}
-		pending.Ctx.Conn.Username = user.Username
+		pending.Conn.Username = user.Username
+		pending.Username = user.Username
 		pending.UserActLog.Username = user.Username
 
 		if !s.locks.Check(user.Username, r.RemoteAddr) {
-			recordFailAudit(pending.Ctx.Conn, user.Username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
+			recordFailAudit(pending.Conn, user.Username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
 			s.WriteError(w, "账号已被锁定，请稍后重试")
 			return
 		}
 
-		_, _, certTLS := s.RecoverCert(pending)
-		ctx := pending.Ctx
-		ctx.Conn.Username = user.Username
-		ctx.Conn.TLS = certTLS
+		_, _, certTLS := s.RecoverCert(state)
+		pending.Conn.TLS = certTLS
 		if certTLS == nil {
-			ctx.Conn.TLS = r.TLS
+			pending.Conn.TLS = r.TLS
 		}
-		ctx.Conn.RemoteAddr = r.RemoteAddr
-		ctx.GetSMS().Phone = req.Phone
-		authsrv.LoadUserInfo(ctx)
-		pending.Ctx = ctx
-		s.Dispatch(w, r, state, pending, user.Username)
+		pending.Conn.RemoteAddr = r.RemoteAddr
+		s.sessions.Save(state, pending)
+		s.Dispatch(w, r, state, pending, user.Username, auth.ChallengeInput{Phone: req.Phone})
 		return
 	}
 
 	if req.Password != "" {
-		pending.Ctx.Conn.Password = req.Password
+		pending.Conn.Password = req.Password
 	}
 	if req.Username != "" {
-		pending.Ctx.Conn.Username = req.Username
+		pending.Conn.Username = req.Username
+		pending.Username = req.Username
 	}
 
-	username := pending.Ctx.Conn.Username
+	username := pending.Username
 	if username != "" && !s.locks.Check(username, r.RemoteAddr) {
-		recordFailAudit(pending.Ctx.Conn, username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
+		recordFailAudit(pending.Conn, username, r.RemoteAddr, "[WebAuth]账号已被锁定，请稍后重试")
 		s.WriteError(w, "账号已被锁定，请稍后重试")
 		return
 	}
 
-	_, _, certTLS := s.RecoverCert(pending)
+	_, _, certTLS := s.RecoverCert(state)
 
-	ctx := pending.Ctx
-	ctx.Conn.TLS = certTLS
+	pending.Conn.TLS = certTLS
 	if certTLS == nil {
-		ctx.Conn.TLS = r.TLS
+		pending.Conn.TLS = r.TLS
 	}
-	ctx.Conn.RemoteAddr = r.RemoteAddr
+	pending.Conn.RemoteAddr = r.RemoteAddr
+	s.sessions.Save(state, pending)
 
-	if req.OtpCode != "" {
-		ctx.GetOTP().Code = req.OtpCode
-		ctx.GetRADIUS().ChallengeCode = req.OtpCode
+	input := auth.ChallengeInput{
+		Username:    username,
+		Password:    req.Password,
+		HasPassword: req.Password != "",
+		OTPCode:     req.OtpCode,
+		SMSCode:     req.SmsCode,
+		RemoteAddr:  r.RemoteAddr,
+		TLS:         pending.Conn.TLS,
 	}
-	if req.SmsCode != "" {
-		ctx.GetSMS().Code = req.SmsCode
-	}
-
-	pending.Ctx = ctx
-	if req.OtpCode != "" || req.SmsCode != "" || len(pending.Ctx.PassedSteps()) > 0 || pending.Ctx.StepIdx() > 0 {
-		s.ResumeDispatch(w, r, state, pending, username)
+	// 已挂起挑战且本轮提交验证码即为断点恢复，否则为首次认证
+	if s.authSvc.HasChallenge(state) && (req.OtpCode != "" || req.SmsCode != "") {
+		s.ResumeDispatch(w, r, state, pending, username, input)
 	} else {
-		s.Dispatch(w, r, state, pending, username)
+		s.Dispatch(w, r, state, pending, username, input)
 	}
 }
 
 // 构造 WebAuth 端 Flow（统一封装三端回调：通过/失败/挑战）
 func (s *WebAuthService) newFlow(state string, pending *AuthSession, username string) *Flow {
 	return &Flow{
-		Ctx:          pending.Ctx,
+		Token:        state,
+		Conn:         pending.Conn,
 		Username:     username,
 		Source:       "WebAuth",
 		Session:      pending,
 		locks:        s.locks,
 		authSessions: s.sessions,
+		authSvc:      s.authSvc,
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				s.OnPass(w, r, state, pending, fl.Result)
@@ -371,7 +377,9 @@ func (s *WebAuthService) newFlow(state string, pending *AuthSession, username st
 					errMsg = removeStepPrefix(fl.Result.Err.Error())
 				}
 				base.Warn("WebAuth 认证失败:", fl.Result.Err)
-				fl.RecordFail()
+				if !fl.Result.CheckFailed {
+					fl.RecordFail()
+				}
 				s.WriteError(w, errMsg)
 			},
 			OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {

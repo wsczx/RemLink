@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
@@ -123,22 +122,21 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 	var lastErr error
 	var finalResp portalAuthResponse
 	for _, group := range pre.Groups {
-		ctx := &auth.Context{
-			Conn: auth.ConnInfo{
-				Username:   username,
-				Password:   password,
-				GroupName:  group,
-				RemoteAddr: r.RemoteAddr,
-				UserAgent:  r.UserAgent(),
-			},
-			PortalLogin: true,
+		conn := auth.ConnInfo{
+			Username:   username,
+			Password:   password,
+			GroupName:  group,
+			RemoteAddr: r.RemoteAddr,
+			UserAgent:  r.UserAgent(),
 		}
 		flow := &Flow{
-			Ctx:          ctx,
+			Token:        "",
+			Conn:         conn,
 			Username:     username,
 			Source:       "门户",
 			locks:        p.locks,
 			authSessions: p.authSessions,
+			authSvc:      p.authSvc,
 			Callbacks: FlowCallbacks{
 				OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 					portalUser, err := service.ResolvePortalUser(username, group, user, userExists)
@@ -146,7 +144,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 						lastErr = err
 						return
 					}
-					finalResp = p.portalIssueLoginResponse(w, r, portalUser, ctx.LogInfo())
+					finalResp = p.portalIssueLoginResponse(w, r, portalUser, fl.Result.Info)
 				},
 				OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 					if fl.Result.Err != nil {
@@ -155,8 +153,8 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 					}
 				},
 				OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
-					sessionID := p.portalSaveChallengeSession(fl.Result, ctx)
-					finalResp = portalChallengeResponse(sessionID, fl.Result, ctx)
+					sessionID := p.portalSaveChallengeSession(fl.Result)
+					finalResp = portalChallengeResponse(sessionID, fl.Result)
 				},
 			},
 		}
@@ -183,35 +181,22 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 		return portalAuthError("参数不能为空")
 	}
 	sess, err := p.authSessions.Get(sessionID)
-	if err != nil || sess.Ctx == nil {
+	if err != nil {
 		return portalAuthError("认证会话已过期，请重新登录")
 	}
 
-	username := sess.Ctx.Conn.Username
-	ctx := sess.Ctx
-	ctx.Conn.RemoteAddr = r.RemoteAddr
-
-	ctx.GetOTP().Code = code
-	ctx.GetRADIUS().ChallengeCode = code
-	ctx.GetSMS().Code = code
-
-	if err := authsrv.ReloadAndCheckUser(ctx); err != nil {
-		return portalAuthError(err.Error())
-	}
-
-	state := auth.PipelineState{
-		StepIdx:     sess.Ctx.StepIdx(),
-		PassedSteps: sess.Ctx.PassedSteps(),
-	}
+	username := sess.Username
 
 	var resp portalAuthResponse
 	flow := &Flow{
-		Ctx:          ctx,
+		Token:        sessionID,
+		Conn:         sess.Conn,
 		Username:     username,
 		Source:       "门户",
 		Session:      sess,
 		locks:        p.locks,
 		authSessions: p.authSessions,
+		authSvc:      p.authSvc,
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				p.authSessions.Delete(sessionID)
@@ -225,7 +210,7 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 					resp = portalAuthError(err.Error())
 					return
 				}
-				resp = p.portalIssueLoginResponse(w, r, portalUser, ctx.LogInfo())
+				resp = p.portalIssueLoginResponse(w, r, portalUser, fl.Result.Info)
 			},
 			OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				if fl.Result.Err != nil {
@@ -239,32 +224,35 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 			},
 			OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				fl.savePendingState()
-				resp = portalChallengeResponse(sessionID, fl.Result, ctx)
+				resp = portalChallengeResponse(sessionID, fl.Result)
 			},
 		},
 	}
-	flow.Resume(w, r, state)
+	flow.Resume(w, r, auth.ChallengeInput{
+		Username:   username,
+		Code:       code,
+		RemoteAddr: r.RemoteAddr,
+	})
 	if resp.Data != nil || resp.Code != 0 {
 		return resp
 	}
 	return portalAuthError("验证失败")
 }
 
-func (p *PortalService) portalSaveChallengeSession(result *auth.PipelineResult, ctx *auth.Context) string {
-	sessionID := GenerateSessionID()
-	if ctx == nil {
-		ctx = &auth.Context{}
+func (p *PortalService) portalSaveChallengeSession(result *auth.PipelineResult) string {
+	sessionID := result.Token
+	if sessionID == "" {
+		sessionID = GenerateSessionID()
 	}
-	ctx.PortalLogin = true
-	ctx.SetStepIdx(result.State.StepIdx)
-	ctx.SetPassedSteps(result.State.PassedSteps)
 	p.authSessions.Save(sessionID, &AuthSession{
-		Ctx: ctx,
+		SessionID: sessionID,
+		Username:  result.Username,
+		GroupName: result.GroupName,
 	})
 	return sessionID
 }
 
-func portalChallengeResponse(sessionID string, result *auth.PipelineResult, ctx *auth.Context) portalAuthResponse {
+func portalChallengeResponse(sessionID string, result *auth.PipelineResult) portalAuthResponse {
 	if result.Challenge != nil && result.Challenge.Type == auth.ChallengeSSO {
 		return portalAuthResponse{Data: map[string]any{
 			"status":     "sso",
@@ -273,7 +261,7 @@ func portalChallengeResponse(sessionID string, result *auth.PipelineResult, ctx 
 		}}
 	}
 
-	view := BuildChallengeView(result, ctx, result.IsChallengeRetry())
+	view := BuildChallengeView(result, result.IsChallengeRetry())
 	return portalAuthResponse{Data: view.ToPortalJSON(sessionID)}
 }
 

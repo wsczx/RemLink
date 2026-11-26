@@ -8,7 +8,6 @@ import (
 	"net/url"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/webvpn"
@@ -33,16 +32,17 @@ type WebAuthService struct {
 	locks    *auth.LockManager
 	webvpn   *webvpn.WebVPNManager
 	sso      *SSOHandler
+	authSvc  *auth.Service
 }
 
-func NewWebAuthService(sessions authSessionStore, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler) *WebAuthService {
-	return &WebAuthService{sessions: sessions, locks: locks, webvpn: webvpnMgr, sso: sso}
+func NewWebAuthService(sessions authSessionStore, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler, authSvc *auth.Service) *WebAuthService {
+	return &WebAuthService{sessions: sessions, locks: locks, webvpn: webvpnMgr, sso: sso, authSvc: authSvc}
 }
 
 // AnyConnect 弹出系统浏览器打开认证页面 sso-v2-login URL 指向 WebAuth 认证地址
 func (s *WebAuthService) handle(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog) {
 
-	if cr.GroupSelect != "" && authsrv.GetSSOType(cr.GroupSelect) != "" && isMobileDevice(r) {
+	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -52,23 +52,25 @@ func (s *WebAuthService) handle(w http.ResponseWriter, r *http.Request, cr *Clie
 	certTLS := r.TLS
 
 	pending := &AuthSession{
+		SessionID:  state,
 		Kind:       AuthKindPipeline,
 		UserActLog: ua,
-		Ctx: &auth.Context{
-			WebAuth: true,
-			Conn: auth.ConnInfo{
-				GroupName:   cr.GroupSelect,
-				RemoteAddr:  r.RemoteAddr,
-				UserAgent:   cr.UserAgent,
-				MacAddr:     cr.MacAddressList.MacAddress,
-				DeviceID:    cr.DeviceId.UniqueIdGlobal,
-				DeviceType:  cr.DeviceId.Type(),
-				PlatformVer: cr.DeviceId.PlatformVersion,
-				TLS:         certTLS,
-			},
+		Conn: auth.ConnInfo{
+			GroupName:   cr.GroupSelect,
+			RemoteAddr:  r.RemoteAddr,
+			UserAgent:   cr.UserAgent,
+			MacAddr:     cr.MacAddressList.MacAddress,
+			DeviceID:    cr.DeviceId.UniqueIdGlobal,
+			DeviceType:  cr.DeviceId.Type(),
+			PlatformVer: cr.DeviceId.PlatformVersion,
+			TLS:         certTLS,
 		},
 	}
+	pending.Username = pending.Conn.Username
+	pending.GroupName = pending.Conn.GroupName
 	s.sessions.Save(state, pending)
+	// 登记挑战上下文，保留客户端证书供后续证书认证使用
+	s.authSvc.NewChallenge(state, &pending.Conn)
 
 	serverAddr := getServerAddr(r)
 
@@ -103,13 +105,12 @@ func (s *WebAuthService) handle(w http.ResponseWriter, r *http.Request, cr *Clie
 	w.Write([]byte(xml))
 }
 
-// 从 pending 会话恢复 AnyConnect 客户端证书信息
-// 在初始化时将 TLS 状态（含 PeerCertificates）存入 Ctx.Conn.TLS
-func (s *WebAuthService) RecoverCert(pending *AuthSession) (cn, ou string, tlsState *tls.ConnectionState) {
-	if pending.Ctx == nil || pending.Ctx.Conn.TLS == nil || len(pending.Ctx.Conn.TLS.PeerCertificates) == 0 {
+// 从挑战上下文恢复 AnyConnect 客户端证书信息
+func (s *WebAuthService) RecoverCert(state string) (cn, ou string, tlsState *tls.ConnectionState) {
+	cert, tlsState, ok := s.authSvc.PeerCert(state)
+	if !ok {
 		return "", "", nil
 	}
-	cert := pending.Ctx.Conn.TLS.PeerCertificates[0]
 	cn = cert.Subject.CommonName
 	if len(cert.Subject.OrganizationalUnit) > 0 {
 		ou = cert.Subject.OrganizationalUnit[0]
@@ -117,7 +118,7 @@ func (s *WebAuthService) RecoverCert(pending *AuthSession) (cn, ou string, tlsSt
 	if cn == "" || ou == "" {
 		return "", "", nil
 	}
-	return cn, ou, pending.Ctx.Conn.TLS
+	return cn, ou, tlsState
 }
 
 func (s *WebAuthService) WriteJSON(w http.ResponseWriter, statusCode int, data map[string]any) {

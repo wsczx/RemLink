@@ -4,6 +4,7 @@ package handler
 
 import (
 	"encoding/xml"
+	"github.com/wsczx/remlink/auth"
 	"io"
 	"net/http"
 
@@ -45,7 +46,7 @@ func (s *LinkAuthService) LinkAuthOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	username := sessionData.Ctx.Conn.Username
+	username := sessionData.Conn.Username
 
 	// 锁定状态判断
 	if !s.locks.Check(username, r.RemoteAddr) {
@@ -55,13 +56,13 @@ func (s *LinkAuthService) LinkAuthOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 将 OTP 码注入 Context（挑战响应）
-	if sp := cr.Auth.SecondaryPassword; sp != "" {
-		sessionData.Ctx.GetOTP().Code = sp
-		sessionData.Ctx.GetRADIUS().ChallengeCode = sp
+	// 携带 OTP 码恢复管道
+	input := auth.ChallengeInput{
+		Username:   username,
+		OTPCode:    cr.Auth.SecondaryPassword,
+		RemoteAddr: r.RemoteAddr,
+		TLS:        r.TLS,
 	}
-	sessionData.Ctx.Conn.TLS = r.TLS
-	sessionData.Ctx.Conn.RemoteAddr = r.RemoteAddr
-
-	s.resumeAuthSession(w, r, sessionData)
+	result := s.authSvc.Resume(sessionID, input, nil)
+	s.handlePipelineResult(w, r, result, sessionData)
 }

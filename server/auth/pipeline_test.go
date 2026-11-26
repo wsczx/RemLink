@@ -17,6 +17,15 @@ type mockAuth struct {
 	challenge *ChallengeInfo
 }
 
+func TestStepResult_String(t *testing.T) {
+	ast := assert.New(t)
+
+	ast.Equal("Pass", StepPass.String())
+	ast.Equal("Pending", StepPending.String())
+	ast.Equal("Fail", StepFail.String())
+	ast.Equal("Unknown", StepResult(99).String())
+}
+
 func (m *mockAuth) Name() string                              { return m.name }
 func (m *mockAuth) Authenticate(*Context) (StepResult, error) { return m.result, m.err }
 func (m *mockAuth) Challenge() *ChallengeInfo                 { return m.challenge }

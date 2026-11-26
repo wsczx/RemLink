@@ -31,14 +31,18 @@ func (a *providerAuth) Authenticate(ctx *Context) (StepResult, error) {
 	return StepPass, nil
 }
 
-func mockResolver(cfg map[string]any) ProviderResolverFunc {
-	return func(name, typ string) (map[string]any, error) {
-		if cfg == nil {
-			return nil, fmt.Errorf("provider %q 不存在", name)
-		}
-		return cfg, nil
-	}
+// 总是失败的 Provider 源
+type failingProviders struct {
+	err error
 }
+
+func (p *failingProviders) Config(name, typ string) (map[string]any, error) {
+	return nil, p.err
+}
+
+func (p *failingProviders) WXWorkConfig(name string) (*WXWorkConfig, error) { return nil, nil }
+func (p *failingProviders) FeishuConfig(name string) (*FeishuConfig, error) { return nil, nil }
+func (p *failingProviders) DingtalkConfig(name string) (*DingtalkConfig, error) { return nil, nil }
 
 func TestRegister_Duplicate_Panics(t *testing.T) {
 	ast := assert.New(t)
@@ -79,11 +83,11 @@ func TestIsRegistered(t *testing.T) {
 }
 
 func TestRegisteredNames(t *testing.T) {
-	cleanup1 := testRegister("names_a", &mockAuth{name: "names_a", result: StepPass})
-	cleanup2 := testRegister("names_b", &mockAuth{name: "names_b", result: StepPass})
-	defer func() { cleanup1(); cleanup2() }()
+	r := NewProviderRegistry()
+	r.Register("names_a", func() Authenticator { return &mockAuth{name: "names_a", result: StepPass} })
+	r.Register("names_b", func() Authenticator { return &mockAuth{name: "names_b", result: StepPass} })
 
-	names := Registry.RegisteredNames()
+	names := r.RegisteredNames()
 	assert.Len(t, names, 2)
 	assert.Contains(t, names, "names_a")
 	assert.Contains(t, names, "names_b")
@@ -162,20 +166,18 @@ func TestGetPipeline_WithProvider_NoResolver(t *testing.T) {
 
 	assert.Nil(t, pipeline)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error(), "未提供解析器")
+	assert.Contains(t, err.Error(), "未提供数据来源")
 }
 
 func TestGetPipeline_WithProvider_ResolverFails(t *testing.T) {
 	cleanup := testRegister("prov_fail", &providerAuth{})
 	defer cleanup()
 
-	resolver := func(name, typ string) (map[string]any, error) {
-		return nil, fmt.Errorf("连接 %s 失败", name)
-	}
+	sources := &Sources{Providers: &failingProviders{err: fmt.Errorf("连接 bad-ldap 失败")}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{
 		{Type: "prov_fail", Provider: "bad-ldap"},
 	}}
-	pipeline, err := GetPipeline(profile, resolver)
+	pipeline, err := GetPipeline(profile, sources)
 
 	assert.Nil(t, pipeline)
 	assert.NotNil(t, err)
@@ -187,11 +189,13 @@ func TestGetPipeline_WithProvider_Success(t *testing.T) {
 	cleanup := testRegister("prov_ok", &providerAuth{})
 	defer cleanup()
 
-	resolver := mockResolver(map[string]any{"addr": "127.0.0.1:389"})
+	sources := &Sources{Providers: &fakeProviders{cfg: map[string]map[string]any{
+		"my-ldap": {"addr": "127.0.0.1:389"},
+	}}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{
 		{Type: "prov_ok", Provider: "my-ldap"},
 	}}
-	pipeline, err := GetPipeline(profile, resolver)
+	pipeline, err := GetPipeline(profile, sources)
 
 	assert.Nil(t, err)
 	assert.NotNil(t, pipeline)
@@ -231,10 +235,12 @@ func TestGetPipeline_EmptyConfigMap_NoOp(t *testing.T) {
 	cleanup := testRegister("empty_cfg", &providerAuth{})
 	defer cleanup()
 
-	// resolver 返回空 map 时不应报错
-	resolver := mockResolver(map[string]any{})
+	// Provider 配置为空时不应报错
+	sources := &Sources{Providers: &fakeProviders{cfg: map[string]map[string]any{
+		"empty-prov": {},
+	}}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{{Type: "empty_cfg", Provider: "empty-prov"}}}
-	pipeline, err := GetPipeline(profile, resolver)
+	pipeline, err := GetPipeline(profile, sources)
 
 	assert.Nil(t, err)
 	assert.NotNil(t, pipeline)

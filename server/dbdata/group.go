@@ -434,12 +434,17 @@ func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) 
 		return fmt.Errorf("认证配置解析失败: %w", err)
 	}
 
-	pipeline, err := auth.GetPipeline(*profile, Providers.ResolveConfig)
+	sources := &auth.Sources{
+		Providers:    &AuthProvidersAdapter{},
+		Certificates: &AuthCertificatesAdapter{},
+	}
+	pipeline, err := auth.GetPipeline(*profile, sources)
 	if err != nil {
 		return err
 	}
 
 	ctx := &auth.Context{
+		Sources: sources,
 		Conn: auth.ConnInfo{
 			Username:  name,
 			Password:  pwd,

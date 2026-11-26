@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 )
@@ -22,7 +21,8 @@ type FlowCallbacks struct {
 // 承载一次认证流程的结果和请求元信息
 type Flow struct {
 	Result     *auth.PipelineResult
-	Ctx        *auth.Context
+	Token      string        // 挑战 token（auth 域保管中间态的键）
+	Conn       auth.ConnInfo // 连接信息
 	RemoteAddr string
 	Username   string
 	Source     string // 来源标识：native / webauth / portal，用于日志标注
@@ -31,11 +31,12 @@ type Flow struct {
 
 	locks        *auth.LockManager
 	authSessions authSessionStore
+	authSvc      *auth.Service
 }
 
 // 首次执行认证管道并按结果分发
 func (f *Flow) Run(w http.ResponseWriter, r *http.Request) {
-	result := authsrv.Authenticate(f.Ctx)
+	result := f.authSvc.Authenticate(f.Token, &f.Conn)
 	f.dispatch(w, r, result)
 }
 
@@ -45,7 +46,7 @@ func (f *Flow) RecordFail() {
 	if f.Source != "" {
 		info = "[" + f.Source + "]" + info
 	}
-	recordFailAudit(f.Ctx.Conn, f.Username, f.RemoteAddr, info, f.Source == "门户")
+	recordFailAudit(f.Conn, f.Username, f.RemoteAddr, info, f.Source == "门户")
 }
 
 // 供 RecordFail 与 WebAuth 锁定前置拦截点共用
@@ -65,8 +66,8 @@ func recordFailAudit(conn auth.ConnInfo, username, remoteAddr, info string, isPo
 }
 
 // 从挂起状态恢复管道并按结果分发
-func (f *Flow) Resume(w http.ResponseWriter, r *http.Request, state auth.PipelineState) {
-	result := authsrv.Resume(f.Ctx, state)
+func (f *Flow) Resume(w http.ResponseWriter, r *http.Request, input auth.ChallengeInput) {
+	result := f.authSvc.Resume(f.Token, input, nil)
 	f.dispatch(w, r, result)
 }
 
@@ -88,7 +89,9 @@ func (f *Flow) dispatch(w http.ResponseWriter, r *http.Request, result *auth.Pip
 		}
 
 	case auth.StepFail:
-		f.locks.Fail(f.Username, f.RemoteAddr)
+		if !result.CheckFailed {
+			f.locks.Fail(f.Username, f.RemoteAddr)
+		}
 		if f.Callbacks.OnFail != nil {
 			f.Callbacks.OnFail(f, w, r)
 		}
@@ -130,13 +133,11 @@ func (f *Flow) handlePendingLock(result *auth.PipelineResult) {
 	}
 }
 
-// 把挑战断点写回认证会话，供下次 Resume
+// 把挑战断点写回认证会话（管道断点由 auth 域保管，此处只持久化会话元信息）
 func (f *Flow) savePendingState() {
-	if f.Result == nil || f.Result.Result != auth.StepPending || f.Result.State.StepIdx < 0 {
+	if f.Result == nil || f.Result.Result != auth.StepPending {
 		return
 	}
-	f.Ctx.SetStepIdx(f.Result.State.StepIdx)
-	f.Ctx.SetPassedSteps(f.Result.State.PassedSteps)
 	if f.Session != nil && f.Session.SessionID != "" {
 		f.authSessions.Save(f.Session.SessionID, f.Session)
 	}

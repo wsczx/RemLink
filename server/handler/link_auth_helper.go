@@ -8,7 +8,7 @@ import (
 	"net/http/httputil"
 	"strings"
 
-	"github.com/wsczx/remlink/auth/authsrv"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -98,9 +98,9 @@ func (s *LinkAuthService) checkLocked(w http.ResponseWriter, r *http.Request, cr
 
 // 拒绝原生客户端无法完成的认证方式：
 // 手机端 SSO 组（扫码无法在内置浏览器完成）与 SMS 认证
-func checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog) bool {
+func checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog, authSvc *auth.Service) bool {
 	// allow_mobile_sso 开启时放行移动端 SSO 组
-	if cr.GroupSelect != "" && authsrv.GetSSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+	if cr.GroupSelect != "" && authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
 		w.WriteHeader(http.StatusForbidden)
 		return true
 	}
@@ -144,15 +144,17 @@ func (s *LinkAuthService) resumeSavedAuth(w http.ResponseWriter, r *http.Request
 		DeleteCookie(w, "auth-session-id")
 		return false
 	}
-	sess.Ctx.Conn.Password = cr.Auth.Password
-	if sp := cr.Auth.SecondaryPassword; sp != "" {
-		sess.Ctx.GetOTP().Code = sp
-		sess.Ctx.GetRADIUS().ChallengeCode = sp
-	}
-	sess.Ctx.Conn.TLS = r.TLS
-	sess.Ctx.Conn.RemoteAddr = r.RemoteAddr
 	sess.UserActLog = sessionData.UserActLog
-	s.resumeAuthSession(w, r, sess)
+	input := auth.ChallengeInput{
+		Username:    sess.Conn.Username,
+		Password:    cr.Auth.Password,
+		HasPassword: true,
+		OTPCode:     cr.Auth.SecondaryPassword,
+		RemoteAddr:  r.RemoteAddr,
+		TLS:         r.TLS,
+	}
+	result := s.authSvc.Resume(sessionID, input, nil)
+	s.handlePipelineResult(w, r, result, sess)
 	return true
 }
 

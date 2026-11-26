@@ -5,7 +5,6 @@ package handler
 
 import (
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
@@ -28,8 +27,8 @@ func setPassword(username, newPassword string) (int, error) {
 	return jwt.RevokeSubjectJwt(username), nil
 }
 
-// 执行强制改密核心并续跑管道：写库后重载用户使 ForcePwd=false
-func RunForcePasswordChange(ctx *auth.Context, username, newPassword string) error {
+// 执行强制改密核心：写库后按 token 重载用户信息，使 ForcePwd 标记以数据库为准
+func RunForcePasswordChange(token, username, newPassword string, authSvc *auth.Service) error {
 	n, err := setPassword(username, newPassword)
 	if err != nil {
 		return err
@@ -37,6 +36,5 @@ func RunForcePasswordChange(ctx *auth.Context, username, newPassword string) err
 	if n > 0 {
 		base.Info("强制改密，已吊销", n, "个有效会话:", username)
 	}
-	authsrv.ReloadUserInfo(ctx)
-	return nil
+	return authSvc.ReloadUser(token)
 }

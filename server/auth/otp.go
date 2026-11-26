@@ -1,4 +1,4 @@
-package authsrv
+package auth
 
 import (
 	"context"
@@ -7,9 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
 	"github.com/xlzd/gotp"
 )
@@ -19,20 +17,20 @@ var (
 	userOtp    = map[string]time.Time{}
 )
 
-// 限制 OTP（邮件/短信）验证码发送频率，防止客户端反复触发认证时无限发送
-var (
-	otpLimiter = struct {
-		mu    sync.Mutex
-		next  map[string]time.Time    // username → 下次允许发送时间
-		ipWin map[string]*ipOtpWindow // 来源IP → 发送计数窗口
-	}{next: make(map[string]time.Time), ipWin: make(map[string]*ipOtpWindow)}
-)
-
 // 记录某个来源 IP 在一个时间窗口内的 OTP 发送次数
 type ipOtpWindow struct {
 	count int
 	reset time.Time
 }
+
+// 限制 OTP（邮件/短信）验证码发送频率，防止客户端反复触发认证时无限发送
+type otpLimiterT struct {
+	mu    sync.Mutex
+	next  map[string]time.Time    // username → 下次允许发送时间
+	ipWin map[string]*ipOtpWindow // 来源IP → 发送计数窗口
+}
+
+var otpLimiter = otpLimiterT{next: make(map[string]time.Time), ipWin: make(map[string]*ipOtpWindow)}
 
 const (
 	otpResendLimit    = 60 * time.Second // 同一用户重发间隔
@@ -111,20 +109,36 @@ func CheckOtp(name, otp, secret string) bool {
 }
 
 type OTPAuth struct {
-	auth.NopChallenger
+	NopChallenger
 }
 
 func (a *OTPAuth) Name() string { return "otp" }
 
-func (a *OTPAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
-	// 确保用户信息已加载：首步非 local 时由 Authenticate 预加载，否则在此通过 LoadUserInfo 加载一次
+func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
+	// 确保用户信息已加载：首步非 local 时由 Authenticate 预加载，否则在此通过 usersGet 加载一次
 	if ctx.UserInfoLoaded() == nil {
-		LoadUserInfo(ctx)
+		u, err := ctx.Sources.Users.Get(ctx.Conn.Username)
+		if err != nil {
+			base.Warn("OTP验证失败：用户不在本地库中:", ctx.Conn.Username)
+			return StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)
+		}
+		ctx.SetUserInfo(&UserInfo{
+			Username:   ctx.Conn.Username,
+			Nickname:   u.Nickname,
+			Type:       u.Type,
+			Groups:     u.Groups,
+			OtpSecret:  u.OTPKey,
+			DisableOtp: u.DisableOtp,
+			LimitTime:  u.LimitTime,
+			Phone:      u.Phone,
+			Email:      u.Email,
+			ForcePwd:   u.ForcePwd,
+		})
 	}
 	ub := ctx.UserInfoLoaded()
 	if ub == nil {
 		base.Warn("OTP验证失败：用户不在本地库中:", ctx.Conn.Username)
-		return auth.StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)
+		return StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)
 	}
 	otpSecret := ub.OtpSecret
 	disabled := ub.DisableOtp
@@ -133,11 +147,11 @@ func (a *OTPAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 
 	if disabled {
 		base.Warn("OTP被用户级 DisableOtp 跳过（组要求 OTP 但用户已禁用）: user=", ctx.Conn.Username, "group=", ctx.Conn.GroupName)
-		return auth.StepPass, nil
+		return StepPass, nil
 	}
 	if otpSecret == "" {
 		base.Warn("OTP验证失败：未配置密钥 user=", ctx.Conn.Username)
-		return auth.StepFail, fmt.Errorf("用户 %s 未启用 OTP 动态验证，请联系管理员", ctx.Conn.Username)
+		return StepFail, fmt.Errorf("用户 %s 未启用 OTP 动态验证，请联系管理员", ctx.Conn.Username)
 	}
 
 	otp := ctx.OTP
@@ -163,23 +177,23 @@ func (a *OTPAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
 				base.SafeGo(func() { sendOtpToUser(ub) })
 			}
 		}
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
 	if !CheckOtp(ub.Username, code, otpSecret) {
 		// 保留会话允许重试，锁定计数由上层 LockManager 处理
 		ctx.GetOTP().Code = "" // 清除旧码，等待用户重新输入
 		base.Warn("OTP验证失败：动态码错误 user=", ctx.Conn.Username)
-		return auth.StepPending, nil
+		return StepPending, nil
 	}
 
-	base.Info("OTP验证成功: user=", dbdata.Users.Label(ctx.Conn.Username, ctx.Conn.Nickname))
-	return auth.StepPass, nil
+	base.Info("OTP验证成功: user=", ctx.Conn.Username)
+	return StepPass, nil
 }
 
-func (a *OTPAuth) Challenge() *auth.ChallengeInfo {
-	return &auth.ChallengeInfo{
-		Type:     auth.ChallengeOTP,
+func (a *OTPAuth) Challenge() *ChallengeInfo {
+	return &ChallengeInfo{
+		Type:     ChallengeOTP,
 		Template: "otp",
 		Data:     map[string]any{},
 	}
@@ -187,12 +201,12 @@ func (a *OTPAuth) Challenge() *auth.ChallengeInfo {
 
 // 发送 OTP 的依赖接口，测试可替换为 spy
 type OTPSender interface {
-	SendOTP(info *auth.UserInfo) error
+	SendOTP(info *UserInfo) error
 }
 
 type defaultOTPSender struct{}
 
-func (defaultOTPSender) SendOTP(info *auth.UserInfo) error {
+func (defaultOTPSender) SendOTP(info *UserInfo) error {
 	if info == nil {
 		return fmt.Errorf("用户信息为空")
 	}
@@ -229,7 +243,7 @@ var otpSender OTPSender = defaultOTPSender{}
 // 替换 OTP 发送实现，供测试注入 spy
 func SetOTPSender(s OTPSender) { otpSender = s }
 
-func sendOtpToUser(info *auth.UserInfo) {
+func sendOtpToUser(info *UserInfo) {
 	if otpSender == nil {
 		base.Warn("OTPSender 未注入，无法发送 OTP")
 		return

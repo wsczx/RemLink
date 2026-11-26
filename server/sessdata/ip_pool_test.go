@@ -604,7 +604,7 @@ func getTestMacAddr(i int) string {
 	return fmt.Sprintf("%s:%x", macAddr, i)
 }
 
-// 无状态认证桩，避免循环依赖 auth/authsrv
+// 无状态认证桩，避免循环依赖 auth 包
 type testAuthStub struct {
 	name string
 }

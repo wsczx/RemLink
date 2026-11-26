@@ -25,14 +25,15 @@ func createWebAuthSession(_ *testing.T, groupName string) string {
 	state := GenerateSessionID()
 
 	pending := &AuthSession{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{GroupName: groupName},
-		},
+		SessionID: state,
+		GroupName: groupName,
+		Conn:      auth.ConnInfo{GroupName: groupName},
 		UserActLog: &dbdata.UserActLog{
 			GroupName: groupName,
 		},
 	}
 	testAuthSession.Save(state, pending)
+	testAuthSvc.NewChallenge(state, &pending.Conn)
 	return state
 }
 
@@ -335,7 +336,7 @@ func TestWebAuthComplete_Success(t *testing.T) {
 
 	sess, err := testAuthSession.Get(state)
 	assert.New(t).Nil(err)
-	sess.Ctx.GetSSO().WebAuthCompleted = true
+	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
 	testAuthSession.Save(state, sess)
 
 	req := httptest.NewRequest("GET", "/+CSCOE+/web-auth/complete?state="+state, nil)
@@ -386,17 +387,18 @@ func createWebAuthSessionWithCert(t *testing.T, groupName, certCN, certOU string
 	}
 
 	pending := &AuthSession{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{
-				GroupName: groupName,
-				TLS: &tls.ConnectionState{
-					PeerCertificates: []*x509.Certificate{leaf},
-				},
+		SessionID: state,
+		GroupName: groupName,
+		Conn: auth.ConnInfo{
+			GroupName: groupName,
+			TLS: &tls.ConnectionState{
+				PeerCertificates: []*x509.Certificate{leaf},
 			},
 		},
 		UserActLog: &dbdata.UserActLog{GroupName: groupName},
 	}
 	testAuthSession.Save(state, pending)
+	testAuthSvc.NewChallenge(state, &pending.Conn)
 	return state
 }
 
@@ -491,9 +493,13 @@ func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
 
 	state := GenerateSessionID()
 	testAuthSession.Save(state, &AuthSession{
-		Ctx:        &auth.Context{Conn: auth.ConnInfo{GroupName: "prefill-group", Username: "alice"}},
+		SessionID:  state,
+		Username:   "alice",
+		GroupName:  "prefill-group",
+		Conn:       auth.ConnInfo{GroupName: "prefill-group", Username: "alice"},
 		UserActLog: &dbdata.UserActLog{GroupName: "prefill-group", Username: "alice"},
 	})
+	testAuthSvc.NewChallenge(state, &auth.ConnInfo{GroupName: "prefill-group", Username: "alice"})
 
 	body := `{"group":"prefill-group","username":"alice"}`
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/select-group?state="+state, strings.NewReader(body))
@@ -528,9 +534,13 @@ func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
 	// 会话残留用户名（模拟证书 CN 污染：test）
 	state := GenerateSessionID()
 	testAuthSession.Save(state, &AuthSession{
-		Ctx:        &auth.Context{Conn: auth.ConnInfo{GroupName: "noprefill-group", Username: "test"}},
+		SessionID:  state,
+		Username:   "test",
+		GroupName:  "noprefill-group",
+		Conn:       auth.ConnInfo{GroupName: "noprefill-group", Username: "test"},
 		UserActLog: &dbdata.UserActLog{GroupName: "noprefill-group", Username: "test"},
 	})
+	testAuthSvc.NewChallenge(state, &auth.ConnInfo{GroupName: "noprefill-group", Username: "test"})
 
 	body := `{"group":"noprefill-group","username":"test"}`
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/select-group?state="+state, strings.NewReader(body))
@@ -552,7 +562,7 @@ func TestWebAuthOnPass_NilCtxRejected(t *testing.T) {
 
 	ast := assert.New(t)
 
-	pending := &AuthSession{} // Ctx 为 nil
+	pending := &AuthSession{} // 无挑战上下文
 	result := &auth.PipelineResult{Username: "u1", GroupName: "g1"}
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/step", nil)
 	w := httptest.NewRecorder()
@@ -561,8 +571,7 @@ func TestWebAuthOnPass_NilCtxRejected(t *testing.T) {
 
 	var resp map[string]any
 	json.NewDecoder(w.Body).Decode(&resp)
-	ast.Equal("error", resp["status"], "nil Ctx 会话必须显式失败")
-	ast.Nil(pending.Ctx, "不得把 nil Ctx 修复为空 Context（异常态应保持失败）")
+	ast.Equal("error", resp["status"], "缺挑战上下文的会话必须显式失败")
 
 	// 不得签发门户 JWT cookie
 	for _, c := range w.Result().Cookies() {
@@ -576,7 +585,7 @@ func TestWebAuthContinue_NilCtxRejected(t *testing.T) {
 	ast := assert.New(t)
 
 	state := GenerateSessionID()
-	testAuthSession.Save(state, &AuthSession{}) // Ctx 为 nil
+	testAuthSession.Save(state, &AuthSession{}) // 无挑战上下文
 
 	req := httptest.NewRequest("GET", "/+CSCOE+/web-auth/continue?state="+state, nil)
 	w := httptest.NewRecorder()
@@ -584,7 +593,7 @@ func TestWebAuthContinue_NilCtxRejected(t *testing.T) {
 
 	var resp map[string]any
 	json.NewDecoder(w.Body).Decode(&resp)
-	ast.Equal("error", resp["status"], "nil Ctx 会话必须显式失败")
+	ast.Equal("error", resp["status"], "缺挑战上下文的会话必须显式失败")
 	ast.Contains(resp["message"], "已过期")
 
 	// 残留会话应被清理，不可再被驱动
@@ -610,22 +619,22 @@ func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 	// A 组的 sso_state：授权结果将按 A 组配置做部门/拒绝名单校验
 	ssoState := "sso-state-group-a"
 	testAuthSession.Save(ssoState, &AuthSession{
-		Kind: AuthKindSSOPending,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
-			SSO:  &auth.SSOState{Type: "testxgroup", From: "web_auth", ClientIP: remote},
-		},
+		SessionID: ssoState,
+		Kind:      AuthKindSSOPending,
+		GroupName: "group-a",
+		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
 	})
+	testAuthSvc.BeginSSO(ssoState, "group-a", "testxgroup", "web_auth", remote, "")
 
 	// B 组的 WebAuth 管道会话（攻击目标）
 	webState := "web-state-group-b"
 	testAuthSession.Save(webState, &AuthSession{
-		Kind: AuthKindPipeline,
-		Ctx: &auth.Context{
-			WebAuth: true,
-			Conn:    auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote},
-		},
+		SessionID: webState,
+		Kind:      AuthKindPipeline,
+		GroupName: "group-b",
+		Conn:      auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote},
 	})
+	testAuthSvc.NewChallenge(webState, &auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote})
 
 	req := httptest.NewRequest("GET",
 		"/web-auth/sso-callback?web_state="+webState+"&sso_state="+ssoState+"&code=fake", nil)
@@ -636,10 +645,10 @@ func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 	// 必须拒绝，且不得把 B 组会话标记为已认证
 	ast.Equal(http.StatusBadRequest, w.Code, "跨组回调必须被拒绝")
 
-	webPending, err := testAuthSession.Get(webState)
+	_, err := testAuthSession.Get(webState)
 	ast.NoError(err)
-	ast.False(webPending.Ctx.SSO != nil && webPending.Ctx.SSO.Authenticated,
-		"跨组回调不得把目标会话标记为已认证")
+	_, _, _, done := testAuthSvc.WebAuthDone(webState)
+	ast.False(done, "跨组回调不得把目标会话标记为已认证")
 
 	// sso_state 应被消费，防重放
 	_, err = testAuthSession.Get(ssoState)
@@ -658,16 +667,19 @@ func TestWebAuthSSOCallbackRejectsNonSSOState(t *testing.T) {
 	// 把「等待 OTP」的管道会话 id 当作 sso_state 重放
 	pipelineState := "pipeline-otp-pending"
 	testAuthSession.Save(pipelineState, &AuthSession{
-		Kind: AuthKindPipeline,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
-		},
+		SessionID: pipelineState,
+		Kind:      AuthKindPipeline,
+		GroupName: "group-a",
+		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
 	})
 	webState := "web-state-for-nonsso"
 	testAuthSession.Save(webState, &AuthSession{
-		Kind: AuthKindPipeline,
-		Ctx:  &auth.Context{Conn: auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote}},
+		SessionID: webState,
+		Kind:      AuthKindPipeline,
+		GroupName: "group-a",
+		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
 	})
+	testAuthSvc.NewChallenge(webState, &auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote})
 
 	req := httptest.NewRequest("GET",
 		"/web-auth/sso-callback?web_state="+webState+"&sso_state="+pipelineState+"&code=fake", nil)

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 )
@@ -48,50 +47,34 @@ func authFailMessage(err error) string {
 	}
 }
 
-// 从 ClientRequest 构建认证上下文（首次认证用）
-func newAuthContext(cr *ClientRequest, r *http.Request) *auth.Context {
-	return &auth.Context{
-		Conn: auth.ConnInfo{
-			Username:    cr.Auth.Username,
-			Password:    cr.Auth.Password,
-			GroupName:   cr.GroupSelect,
-			RemoteAddr:  r.RemoteAddr,
-			UserAgent:   cr.UserAgent,
-			MacAddr:     cr.MacAddressList.MacAddress,
-			DeviceID:    cr.DeviceId.UniqueIdGlobal,
-			DeviceType:  cr.DeviceId.Type(),
-			PlatformVer: cr.DeviceId.PlatformVersion,
-			TLS:         r.TLS,
-		},
+// 从 ClientRequest 构建连接信息（首次认证用）
+func newAuthConn(cr *ClientRequest, r *http.Request) auth.ConnInfo {
+	return auth.ConnInfo{
+		Username:    cr.Auth.Username,
+		Password:    cr.Auth.Password,
+		GroupName:   cr.GroupSelect,
+		RemoteAddr:  r.RemoteAddr,
+		UserAgent:   cr.UserAgent,
+		MacAddr:     cr.MacAddressList.MacAddress,
+		DeviceID:    cr.DeviceId.UniqueIdGlobal,
+		DeviceType:  cr.DeviceId.Type(),
+		PlatformVer: cr.DeviceId.PlatformVersion,
+		TLS:         r.TLS,
 	}
 }
 
 // 从已保存的认证会话恢复管道执行
-// 调用前需将当前请求的密码/OTP 码写入 ctx
 func (s *LinkAuthService) resumeAuthSession(w http.ResponseWriter, r *http.Request,
 	sess *AuthSession) {
 
-	ctx := sess.Ctx
-	// 需从当前请求重新注入
-	ctx.Conn.TLS = r.TLS
-	ctx.Conn.RemoteAddr = r.RemoteAddr
-	// 重新加载用户信息并复核状态，用户在断点期间可能已被改密、禁用或设为过期
-	if err := authsrv.ReloadAndCheckUser(ctx); err != nil {
-		result := &auth.PipelineResult{
-			Result:    auth.StepFail,
-			Err:       err,
-			Username:  ctx.Conn.Username,
-			GroupName: ctx.Conn.GroupName,
-		}
-		s.handlePipelineResult(w, r, result, sess)
-		return
+	input := auth.ChallengeInput{
+		Username:   sess.Conn.Username,
+		Password:   sess.Conn.Password,
+		RemoteAddr: r.RemoteAddr,
+		TLS:        r.TLS,
 	}
 
-	state := auth.PipelineState{
-		StepIdx:     sess.Ctx.StepIdx(),
-		PassedSteps: sess.Ctx.PassedSteps(),
-	}
-	result := authsrv.Resume(ctx, state)
+	result := s.authSvc.Resume(sess.SessionID, input, nil)
 	s.handlePipelineResult(w, r, result, sess)
 }
 
@@ -99,17 +82,18 @@ func (s *LinkAuthService) resumeAuthSession(w http.ResponseWriter, r *http.Reque
 func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Request,
 	result *auth.PipelineResult, sessionData *AuthSession) {
 
-	ctx := sessionData.Ctx
-	username := ctx.Conn.Username
+	username := sessionData.Username
 	if result.Username != "" {
 		username = result.Username
 	}
 
 	flow := &Flow{
-		Ctx:          ctx,
+		Token:        sessionData.SessionID,
+		Conn:         sessionData.Conn,
 		Username:     username,
 		locks:        s.locks,
 		authSessions: s.authSessions,
+		authSvc:      s.authSvc,
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				// 恢复场景：清除旧认证会话（新建会话在 CreateSession 内另发 cookie）
@@ -124,10 +108,13 @@ func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Re
 					sessionData.UserActLog.Info = "认证成功"
 				}
 				sessionData.UserActLog.Status = dbdata.UserAuthSuccess
-				dbdata.UserActLogIns.Add(*sessionData.UserActLog, ctx.Conn.UserAgent)
+				dbdata.UserActLogIns.Add(*sessionData.UserActLog, sessionData.Conn.UserAgent)
 
-				ctx.Conn.Username = fl.Result.Username
-				ctx.Conn.GroupName = fl.Result.GroupName
+				sessionData.Conn.Username = fl.Result.Username
+				sessionData.Conn.GroupName = fl.Result.GroupName
+				sessionData.Username = fl.Result.Username
+				sessionData.GroupName = fl.Result.GroupName
+				sessionData.LimitTime = fl.Result.LimitTime
 				s.CreateSession(w, sessionData)
 			},
 			OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
@@ -145,7 +132,7 @@ func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Re
 
 				w.WriteHeader(http.StatusOK)
 				data := RequestData{
-					Group:  ctx.Conn.GroupName,
+					Group:  sessionData.GroupName,
 					Groups: dbdata.Groups.GetGroupNamesNormal(),
 					Error:  authFailMessage(fl.Result.Err),
 				}
@@ -177,10 +164,9 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	ctx := sessionData.Ctx
 	isResume := sessionData.SessionID != ""
 
-	// 保存断点信息到 Ctx，供下次 Resume 恢复
+	// 保存断点到认证会话（管道断点由 auth 域保管）
 	flow.savePendingState()
 
 	sessionData.Kind = AuthKindPipeline // 标记为认证管道会话（含 OTP/RADIUS/SMS 等待断点）
@@ -189,8 +175,11 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 		// 恢复场景：更新已有会话
 		s.authSessions.Save(sessionData.SessionID, sessionData)
 	} else {
-		// 首次认证：创建新会话
-		sid := GenerateSessionID()
+		// 首次认证：以 auth 域返回的挑战 token 作为会话 ID，后续断点恢复凭它取回中间态
+		sid := result.Token
+		if sid == "" {
+			sid = GenerateSessionID()
+		}
 		sessionData.SessionID = sid
 		s.authSessions.Save(sid, sessionData)
 		SetCookie(w, "auth-session-id", sid, 0)
@@ -198,7 +187,7 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 	// 清除强制改密标记
 	sessionData.ForcePwd = false
 
-	view := BuildChallengeView(result, ctx, result.IsChallengeRetry())
+	view := BuildChallengeView(result, result.IsChallengeRetry())
 
 	w.WriteHeader(http.StatusOK)
 	switch view.Type {
@@ -210,7 +199,7 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 		}
 		data := view.ToXML()
 		data.ServerAddr = getServerAddr(r) // ServerAddr 由接入请求按 r 注入，ToXML 不预设
-		data.BrowserMode = samlBrowserMode(r, view.SsoType, result.GroupName)
+		data.BrowserMode = samlBrowserMode(r, view.SsoType, result.GroupName, s.authSvc)
 		tplRequest(tpl_request_saml, w, data)
 
 	case auth.ChallengeForcePwd:
@@ -233,7 +222,7 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 	default:
 		// credentials 等：返回凭据输入界面
 		if view.Type != "" {
-			base.Warn("原生管道收到未预期挑战类型: ", view.Type, " user=", ctx.Conn.Username, " group=", result.GroupName)
+			base.Warn("原生管道收到未预期挑战类型: ", view.Type, " user=", sessionData.Username, " group=", result.GroupName)
 		}
 		tplRequest(tpl_request, w, view.ToXML())
 	}
