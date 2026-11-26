@@ -27,7 +27,7 @@ func TestUserGroupFilterSQL(t *testing.T) {
 	}
 
 	groupWhere := func(group string) (string, []any) {
-		return "groups LIKE ? ESCAPE '\\'", []any{"%\"" + utils.EscapeLike(group) + "\"%"}
+		return QuoteIdent("groups") + " LIKE ? ESCAPE '\\'", []any{"%\"" + utils.EscapeLike(group) + "\"%"}
 	}
 
 	query := func(group string) []string {

@@ -1,16 +1,14 @@
-package authsrv
+package auth
 
 import (
 	"testing"
-
-	"github.com/wsczx/remlink/auth"
 )
 
 // 重复调用 RegisterProviders 不得 panic 或重复注册：
 // 无论被调用一次还是多次（app.Start 显式装配或测试 setup），重复注册必须被跳过
 // 不能触发 "auth: 重复注册" panic
 func TestRegisterProvidersIdempotent(t *testing.T) {
-	r := auth.NewProviderRegistry()
+	r := NewProviderRegistry()
 	RegisterProviders(r) // 空注册表，覆盖真实注册路径
 	for _, p := range providers {
 		if !r.IsRegistered(p.Name) {

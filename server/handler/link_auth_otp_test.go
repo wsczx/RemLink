@@ -16,6 +16,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
+	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/sessdata"
 	"github.com/xlzd/gotp"
 )
@@ -26,9 +27,9 @@ func TestSessionStore(t *testing.T) {
 	sessionID := "test-session-123"
 
 	authSession := &AuthSession{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{Username: "test-user", GroupName: "test-group"},
-		},
+		Username:  "test-user",
+		GroupName: "test-group",
+		Conn:      auth.ConnInfo{Username: "test-user", GroupName: "test-group"},
 		UserActLog: &dbdata.UserActLog{
 			Username: "test-user",
 			Status:   dbdata.UserAuthSuccess,
@@ -41,7 +42,7 @@ func TestSessionStore(t *testing.T) {
 	retrievedSession, err := authSessions.Get(sessionID)
 	ast.Nil(err)
 	ast.NotNil(retrievedSession)
-	ast.Equal("test-user", retrievedSession.Ctx.Conn.Username)
+	ast.Equal("test-user", retrievedSession.Username)
 
 	_, err = authSessions.Get("nonexistent-session")
 	ast.NotNil(err)
@@ -121,11 +122,14 @@ func TestLinkAuthOTP(t *testing.T) {
 
 	username := "otp-test-user"
 	otpSecret := "JBSWY3DPEHPK3PXP"
+	pwdHash, herr := utils.PasswordHash("TestPass@123")
+	ast.Nil(herr)
 	u := dbdata.User{
 		Username:  username,
 		Groups:    []string{group},
 		Status:    1,
 		OtpSecret: otpSecret,
+		PinCode:   pwdHash,
 	}
 	err = dbdata.Users.SetUser(&u)
 	ast.Nil(err)
@@ -133,21 +137,31 @@ func TestLinkAuthOTP(t *testing.T) {
 	totp := gotp.NewDefaultTOTP(otpSecret)
 	validOtp := totp.Now()
 
-	sessionID := "test-otp-session"
-	authSession := &AuthSession{
-		Ctx: &auth.Context{
-			Conn:     auth.ConnInfo{Username: username, GroupName: group, UserAgent: "test-agent"},
-			UserInfo: &auth.UserInfo{OtpSecret: otpSecret},
-		},
-		UserActLog: &dbdata.UserActLog{
-			Username: username,
-			Status:   dbdata.UserAuthSuccess,
-		},
-	}
-	authSession.Ctx.SetStepIdx(2) // 含 forcepwd 插入后索引：local=0, forcepwd=1, otp=2
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil)
-	authSessions.Save(sessionID, authSession)
+	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
+
+	// 真实流程走到 OTP 挑战：local 通过 → forcepwd 通过 → otp 挂起
+	newPending := func() string {
+		first := testAuthSvc.Authenticate("", &auth.ConnInfo{
+			Username:  username,
+			Password:  "TestPass@123",
+			GroupName: group,
+		})
+		ast.Equal(auth.StepPending, first.Result)
+		ast.NotEmpty(first.Token)
+		authSessions.Save(first.Token, &AuthSession{
+			SessionID: first.Token,
+			Username:  username,
+			GroupName: group,
+			Conn:      auth.ConnInfo{Username: username, GroupName: group, UserAgent: "test-agent"},
+			UserActLog: &dbdata.UserActLog{
+				Username: username,
+				Status:   dbdata.UserAuthSuccess,
+			},
+		})
+		return first.Token
+	}
+	sessionID := newPending()
 
 	t.Run("ValidOTP", func(t *testing.T) {
 		ast := assert.New(t)
@@ -173,7 +187,7 @@ func TestLinkAuthOTP(t *testing.T) {
 	t.Run("InvalidOTP", func(t *testing.T) {
 		ast := assert.New(t)
 
-		authSessions.Save(sessionID+"2", authSession)
+		sessionID2 := newPending()
 
 		clientReq := ClientRequest{
 			Auth: authData{
@@ -183,7 +197,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		reqBody, _ := xml.Marshal(clientReq)
 
 		req := httptest.NewRequest("POST", "/otp-verification", bytes.NewReader(reqBody))
-		req.AddCookie(&http.Cookie{Name: "auth-session-id", Value: sessionID + "2"})
+		req.AddCookie(&http.Cookie{Name: "auth-session-id", Value: sessionID2})
 		w := httptest.NewRecorder()
 
 		svc.LinkAuthOTP(w, req)
@@ -191,7 +205,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		ast.Equal(http.StatusOK, w.Code)
 		// OTP 错误返回 StepPending 重试（tpl_otp 渲染），包含 "动态码错误" 提示
 		ast.Contains(w.Body.String(), "动态码错误")
-		_, err := authSessions.Get(sessionID + "2")
+		_, err := authSessions.Get(sessionID2)
 		ast.Nil(err, "OTP 错误应保留会话以允许重试")
 	})
 
@@ -284,17 +298,15 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 
 	ssoToken := "test-sso-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil)
+	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
 	authSessions.Save(ssoToken, &AuthSession{
-		Kind: AuthKindSSODone,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{Username: username, GroupName: group},
-			SSO: &auth.SSOState{
-				Authenticated: true,
-				UserID:        username,
-			},
-		},
+		SessionID: ssoToken,
+		Kind:      AuthKindSSODone,
+		Username:  username,
+		GroupName: group,
+		Conn:      auth.ConnInfo{Username: username, GroupName: group},
 	})
+	testAuthSvc.CompleteSSO(ssoToken, "wxwork", group, username, "")
 
 	encodedToken := base64.StdEncoding.EncodeToString([]byte(ssoToken))
 	cr := &ClientRequest{
@@ -305,9 +317,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 		},
 	}
 	sessionData := &AuthSession{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{RemoteAddr: "192.168.1.100:12345", UserAgent: "cisco anyconnect vpn agent"},
-		},
+		Conn: auth.ConnInfo{RemoteAddr: "192.168.1.100:12345", UserAgent: "cisco anyconnect vpn agent"},
 		UserActLog: &dbdata.UserActLog{
 			RemoteAddr: "192.168.1.100:12345",
 			Status:     dbdata.UserAuthSuccess,
@@ -339,15 +349,16 @@ func TestHandleSSOTokenRejectsPipelineSession(t *testing.T) {
 	// 模拟攻击者已拿到的“等待 OTP”的管道会话：第一因素已过，断点停留在 OTP 步骤
 	pipelineToken := "pipeline-otp-pending-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil)
+	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
 	authSessions.Save(pipelineToken, &AuthSession{
-		Kind: AuthKindPipeline,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{Username: "victim", GroupName: "default"},
-			// 即便伪造 SSO 已认证态，也必须被 Kind 校验拦截
-			SSO: &auth.SSOState{Authenticated: true, UserID: "victim"},
-		},
+		SessionID: pipelineToken,
+		Kind:      AuthKindPipeline,
+		Username:  "victim",
+		GroupName: "default",
+		Conn:      auth.ConnInfo{Username: "victim", GroupName: "default"},
 	})
+	// 即便伪造 SSO 已认证态，也必须被 Kind 校验拦截
+	testAuthSvc.CompleteSSO(pipelineToken, "wxwork", "default", "victim", "")
 
 	body := `<?xml version="1.0" encoding="UTF-8"?>
 		<config-auth client="vpn" type="auth-reply">
@@ -399,15 +410,15 @@ func TestCreateSession(t *testing.T) {
 	ast.Nil(err)
 
 	authSession := &AuthSession{
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{
-				Username:   username,
-				GroupName:  group,
-				UserAgent:  "test-agent",
-				DeviceID:   "test-device-id",
-				MacAddr:    "00:11:22:33:44:55",
-				RemoteAddr: "192.168.1.100",
-			},
+		Username:  username,
+		GroupName: group,
+		Conn: auth.ConnInfo{
+			Username:   username,
+			GroupName:  group,
+			UserAgent:  "test-agent",
+			DeviceID:   "test-device-id",
+			MacAddr:    "00:11:22:33:44:55",
+			RemoteAddr: "192.168.1.100",
 		},
 		UserActLog: &dbdata.UserActLog{
 			Username:        username,

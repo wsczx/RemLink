@@ -2,7 +2,6 @@ package handler
 
 import (
 	"fmt"
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"net"
 	"net/http"
@@ -14,17 +13,12 @@ func (s *WebAuthService) BuildSSOURL(r *http.Request, ssoType, groupName, webAut
 
 	ssoState := GenerateSessionID()
 	pending := &AuthSession{
-		Kind: AuthKindSSOPending,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{GroupName: groupName},
-			SSO: &auth.SSOState{
-				Type:     ssoType,
-				From:     "web_auth",
-				ClientIP: r.RemoteAddr,
-			},
-		},
+		SessionID: ssoState,
+		Kind:      AuthKindSSOPending,
+		GroupName: groupName,
 	}
 	s.sessions.Save(ssoState, pending)
+	s.authSvc.BeginSSO(ssoState, groupName, ssoType, "web_auth", r.RemoteAddr, "")
 
 	redirectUri := fmt.Sprintf("%s/web-auth/sso-callback?web_state=%s&sso_state=%s",
 		getServerAddr(r), webAuthState, ssoState)
@@ -56,20 +50,21 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if pending.Kind != AuthKindSSOPending || pending.Ctx.SSO == nil || pending.Ctx.SSO.From != "web_auth" {
+	ssoInfo, found := s.authSvc.SSOPending(ssoState)
+	if pending.Kind != AuthKindSSOPending || !found || ssoInfo.From != "web_auth" {
 		base.Error("WebAuth SSO state 类型非法")
 		http.Error(w, "认证会话已过期", http.StatusBadRequest)
 		return
 	}
 
-	if pending.Ctx.SSO.Authenticated {
+	if ssoInfo.Authenticated {
 		base.Error("WebAuth SSO state 已被使用（疑似重放）")
 		s.sessions.Delete(ssoState)
 		http.Error(w, "认证会话已过期", http.StatusBadRequest)
 		return
 	}
 
-	if ip := pending.Ctx.SSO.ClientIP; ip != "" {
+	if ip := ssoInfo.ClientIP; ip != "" {
 		want, _, _ := net.SplitHostPort(ip)
 		got, _, _ := net.SplitHostPort(r.RemoteAddr)
 		if want != "" && got != "" && want != got {
@@ -80,10 +75,10 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ssoType := pending.Ctx.SSO.Type
+	ssoType := ssoInfo.Type
 	code := r.URL.Query().Get("code")
 
-	cb, cbErr := s.sso.CallbackFor(ssoType, pending.Ctx.Conn.GroupName)
+	cb, cbErr := s.sso.CallbackFor(ssoType, ssoInfo.Group)
 	if cbErr != nil {
 		s.sessions.Delete(ssoState)
 		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
@@ -95,7 +90,6 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
 		return
 	}
-	pending.Ctx.Conn.Nickname = nickname
 	if username == "" {
 		s.sessions.Delete(ssoState)
 		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
@@ -110,21 +104,24 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	webPending, werr := s.sessions.Get(webState)
-	if werr != nil || webPending == nil || webPending.Ctx == nil ||
+	if werr != nil || webPending == nil ||
 		webPending.Kind != AuthKindPipeline ||
-		webPending.Ctx.Conn.GroupName != pending.Ctx.Conn.GroupName {
+		webPending.GroupName != ssoInfo.Group {
 		base.Error("WebAuth SSO 回调目标会话非法（疑似跨组冒用）: webState=", webState)
 		s.sessions.Delete(ssoState)
 		http.Error(w, "认证会话已过期", http.StatusBadRequest)
 		return
 	}
 
-	sso := webPending.Ctx.GetSSO()
-	sso.Type = ssoType
-	sso.Authenticated = true
-	sso.UserID = username
-	webPending.Ctx.PortalLogin = true
-	webPending.Ctx.Conn.Username = username
+	if !s.authSvc.CompleteSSO(webState, ssoType, ssoInfo.Group, username, nickname) {
+		base.Error("WebAuth SSO 回调目标会话已过期: webState=", webState)
+		s.sessions.Delete(ssoState)
+		http.Error(w, "认证会话已过期", http.StatusBadRequest)
+		return
+	}
+	webPending.Username = username
+	webPending.Conn.Username = username
+	webPending.Conn.Nickname = nickname
 	if webPending.UserActLog != nil {
 		webPending.UserActLog.Username = username
 	}

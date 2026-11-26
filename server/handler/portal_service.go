@@ -19,6 +19,7 @@ type PortalService struct {
 	locks         *auth.LockManager
 	webvpn        *webvpn.WebVPNManager
 	sso           *SSOHandler
+	authSvc       *auth.Service
 }
 
 type portalForgotLimiter struct {
@@ -32,7 +33,7 @@ type portalResetTokenStore struct {
 	inited bool
 }
 
-func NewPortalService(sessions *sessdata.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler) *PortalService {
+func NewPortalService(sessions *sessdata.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler, authSvc *auth.Service) *PortalService {
 	return &PortalService{
 		forgotLimiter: &portalForgotLimiter{next: make(map[string]time.Time)},
 		resetTokens:   &portalResetTokenStore{used: make(map[string]int64)},
@@ -41,6 +42,7 @@ func NewPortalService(sessions *sessdata.SessionManager, authSessions *AuthSessi
 		locks:         locks,
 		webvpn:        webvpnMgr,
 		sso:           sso,
+		authSvc:       authSvc,
 	}
 }
 

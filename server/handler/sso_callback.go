@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 三端（原生 XML 回调 / WebAuth 回调 / 门户）共用
@@ -80,7 +80,7 @@ func (h *SSOHandler) ssoCallbackHandler(w http.ResponseWriter, r *http.Request, 
 }
 
 type wxworkSSOCallback struct {
-	cfg *dbdata.AuthWXwork
+	cfg *auth.WXWorkConfig
 }
 
 func (c *wxworkSSOCallback) getUser(code string) (string, string, error) {
@@ -108,7 +108,7 @@ func (c *wxworkSSOCallback) isBlocked(userID string) bool {
 }
 
 type feishuSSOCallback struct {
-	cfg *dbdata.AuthFeishu
+	cfg *auth.FeishuConfig
 }
 
 func (c *feishuSSOCallback) getUser(code string) (string, string, error) {
@@ -139,7 +139,7 @@ func (c *feishuSSOCallback) isBlocked(userID string) bool {
 }
 
 type dingtalkSSOCallback struct {
-	cfg   *dbdata.AuthDingtalk
+	cfg   *auth.DingtalkConfig
 	token string // getUser 时由 GetDingtalkUser 返回，供 checkDept 使用
 }
 

@@ -100,8 +100,8 @@ func (h *SSOHandler) ACLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// WebAuth认证成功后直接跳转到门户
 	isWebAuth := false
-	if samlSession, err := h.authSessions.Get(token); err == nil {
-		if samlSession.Ctx != nil && samlSession.Ctx.SSO != nil && samlSession.Ctx.SSO.WebAuthCompleted {
+	if _, err := h.authSessions.Get(token); err == nil {
+		if _, _, _, done := h.authSvc.WebAuthDone(token); done {
 			isWebAuth = true
 		}
 	}

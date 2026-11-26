@@ -217,13 +217,11 @@ func TestResume_ExpiredSession(t *testing.T) {
 	})
 
 	sessionID := "will-expire-session"
-	ctx := &auth.Context{
-		Conn:     auth.ConnInfo{Username: username, GroupName: group},
-		UserInfo: &auth.UserInfo{OtpSecret: otpSecret},
-	}
-	ctx.SetStepIdx(1)
 	testAuthSession.Save(sessionID, &AuthSession{
-		Ctx: ctx,
+		SessionID: sessionID,
+		Username:  username,
+		GroupName: group,
+		Conn:      auth.ConnInfo{Username: username, GroupName: group},
 	})
 
 	testAuthSession.Delete(sessionID)
@@ -289,16 +287,13 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 
 	ssoToken := "sso-token-for-otp-test"
 	testAuthSession.Save(ssoToken, &AuthSession{
-		Kind: AuthKindSSODone,
-		Ctx: &auth.Context{
-			Conn: auth.ConnInfo{Username: username, GroupName: group},
-			SSO: &auth.SSOState{
-				Type:          "wxwork",
-				UserID:        username,
-				Authenticated: true,
-			},
-		},
+		SessionID: ssoToken,
+		Kind:      AuthKindSSODone,
+		Username:  username,
+		GroupName: group,
+		Conn:      auth.ConnInfo{Username: username, GroupName: group},
 	})
+	testAuthSvc.CompleteSSO(ssoToken, "wxwork", group, username, "")
 
 	body := `<?xml version="1.0" encoding="UTF-8"?>
 		<config-auth client="vpn" type="auth-reply">

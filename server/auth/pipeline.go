@@ -2,10 +2,78 @@ package auth
 
 import (
 	"fmt"
+	"time"
 )
 
-// 将 Provider 名称解析为配置 map
-type ProviderResolverFunc func(name, typ string) (map[string]any, error)
+type StepResult int
+
+const (
+	StepPass    StepResult = iota // 认证通过，继续下一步
+	StepPending                   // 需要客户端额外输入（如 OTP 码、SSO 重定向）
+	StepFail                      // 认证失败，终止管道
+)
+
+func (s StepResult) String() string {
+	switch s {
+	case StepPass:
+		return "Pass"
+	case StepPending:
+		return "Pending"
+	case StepFail:
+		return "Fail"
+	default:
+		return "Unknown"
+	}
+}
+
+// 是认证步骤的接口
+type Authenticator interface {
+	Name() string
+	Authenticate(ctx *Context) (StepResult, error)
+}
+
+// 是支持交互式挑战的认证器接口
+type Challenger interface {
+	Authenticator
+	Challenge() *ChallengeInfo
+}
+
+// 是不发起挑战的默认实现
+type NopChallenger struct{}
+
+func (NopChallenger) Challenge() *ChallengeInfo { return nil }
+
+// 管道暂停状态
+type PipelineState struct {
+	StepIdx     int
+	PassedSteps []string
+}
+
+// 管道执行结果
+type PipelineResult struct {
+	Result      StepResult
+	Err         error
+	CheckFailed bool // 断点期间用户复核失败，不计锁定、不写失败审计
+	Username    string
+	GroupName   string
+	Info        string
+
+	LimitTime *time.Time // 用户过期时间，由认证器加载到 ctx.UserInfo 后填入
+
+	Challenge   *ChallengeInfo
+	State       PipelineState
+	PrevStepIdx int    // 执行前的管道步号，首次认证为 -1。用于判断挑战是否原地踏步
+	Token       string // 挑战 token，StepPending 时有效，供后续断点恢复
+}
+
+// 判断管道是否在挑战步骤原地踏步（即挑战码错误，未推进到下一步）
+// < 0 表示首次认证
+func (r *PipelineResult) IsChallengeRetry() bool {
+	if r.PrevStepIdx < 0 {
+		return false
+	}
+	return r.Result == StepPending && r.State.StepIdx == r.PrevStepIdx
+}
 
 type Pipeline struct {
 	Steps       []Authenticator
@@ -13,7 +81,7 @@ type Pipeline struct {
 }
 
 // 根据配置创建认证管道
-func GetPipeline(profile GroupAuthProfile, resolver ProviderResolverFunc) (*Pipeline, error) {
+func GetPipeline(profile GroupAuthProfile, sources *Sources) (*Pipeline, error) {
 	if len(profile.Step) == 0 {
 		return nil, fmt.Errorf("认证配置未包含任何步骤")
 	}
@@ -29,10 +97,10 @@ func GetPipeline(profile GroupAuthProfile, resolver ProviderResolverFunc) (*Pipe
 
 		// 注入 Provider 配置
 		if cfg.Provider != "" {
-			if resolver == nil {
-				return nil, fmt.Errorf("步骤 %d 引用了 Provider %q，但未提供解析器", i, cfg.Provider)
+			if sources == nil || sources.Providers == nil {
+				return nil, fmt.Errorf("步骤 %d 引用了 Provider %q，但未提供数据来源", i, cfg.Provider)
 			}
-			configMap, err := resolver(cfg.Provider, cfg.Type)
+			configMap, err := sources.Providers.Config(cfg.Provider, cfg.Type)
 			if err != nil {
 				return nil, fmt.Errorf("解析 Provider %q（步骤 %d）失败: %w", cfg.Provider, i, err)
 			}

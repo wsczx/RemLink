@@ -9,15 +9,8 @@ import (
 
 func TestMain(m *testing.M) {
 	SetRegistry(NewProviderRegistry())
+	RegisterProviders(Registry)
 	os.Exit(m.Run())
-}
-func TestStepResult_String(t *testing.T) {
-	ast := assert.New(t)
-
-	ast.Equal("Pass", StepPass.String())
-	ast.Equal("Pending", StepPending.String())
-	ast.Equal("Fail", StepFail.String())
-	ast.Equal("Unknown", StepResult(99).String())
 }
 
 func TestContext_LogInfo_WithSetInfo(t *testing.T) {

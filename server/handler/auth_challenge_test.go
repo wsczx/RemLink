@@ -5,15 +5,17 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-func newChallengeCtx(username string) *auth.Context {
-	return &auth.Context{Conn: auth.ConnInfo{Username: username}}
+// 登记一个挑战上下文，供改密后重载用户信息
+func newChallengeToken(username string) string {
+	token := "challenge-" + username
+	testAuthSvc.NewChallenge(token, &auth.ConnInfo{Username: username})
+	return token
 }
 
 // 启动测试数据库（复用 preIpData，避免 ToXML 调 GetGroupNamesNormal 时空引擎）
@@ -82,7 +84,8 @@ func TestRunForcePasswordChange(t *testing.T) {
 	_ = dbdata.Users.SetUser(u)
 
 	newPwd := "NewPass@456"
-	err := RunForcePasswordChange(newChallengeCtx(username), username, newPwd)
+	token := newChallengeToken(username)
+	err := RunForcePasswordChange(token, username, newPwd, testAuthSvc)
 	assert.Nil(t, err)
 
 	after := &dbdata.User{}
@@ -94,10 +97,11 @@ func TestRunForcePasswordChange(t *testing.T) {
 	assert.True(t, utils.IsBcryptHash(hashed))
 	assert.True(t, utils.PasswordVerify(newPwd, hashed))
 
-	ctx := newChallengeCtx(username)
-	authsrv.ReloadUserInfo(ctx)
-	assert.NotNil(t, ctx.UserInfoLoaded())
-	assert.False(t, ctx.UserInfoLoaded().ForcePwd)
+	assert.NoError(t, testAuthSvc.ReloadUser(token))
+	info, ok := testAuthSvc.UserInfo(token)
+	assert.True(t, ok)
+	assert.NotNil(t, info)
+	assert.False(t, info.ForcePwd)
 
 	_ = dbdata.GetDB().Delete(&dbdata.User{Username: username})
 }
@@ -105,6 +109,6 @@ func TestRunForcePasswordChange(t *testing.T) {
 // 拒绝不合策略的密码
 func TestRunForcePasswordChange_RejectWeak(t *testing.T) {
 	base.Test()
-	err := RunForcePasswordChange(newChallengeCtx("nope"), "nope", "123")
+	err := RunForcePasswordChange("no-token", "nope", "123", testAuthSvc)
 	assert.NotNil(t, err)
 }

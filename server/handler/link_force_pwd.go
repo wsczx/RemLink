@@ -125,13 +125,13 @@ func (s *LinkAuthService) ForcePasswordSubmit(w http.ResponseWriter, r *http.Req
 		forcePasswordMessage(w, "会话状态异常", "", false)
 		return
 	}
-	username := sess.Ctx.Conn.Username
+	username := sess.Conn.Username
 	if !s.locks.Check(username, r.RemoteAddr) {
 		forcePasswordMessage(w, "账户已被锁定，请联系管理员", "", false)
 		return
 	}
 	// 复用共享的强制改密核心：校验策略 → 哈希 → 写库（pin_code + 清除 change_pwd）→ 重载会话用户
-	if err := RunForcePasswordChange(sess.Ctx, username, newPwd); err != nil {
+	if err := RunForcePasswordChange(sess.SessionID, username, newPwd, s.authSvc); err != nil {
 		base.Error("强制改密失败:", err)
 		forcePasswordMessage(w, "修改密码失败", state, false)
 		return

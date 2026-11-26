@@ -493,10 +493,10 @@ func (m *AuthSessions) userFromDB(username string) *dbdata.User {
 		return nil
 	}
 	u := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, u); err == nil && u.Status == 1 {
-		return u
+	if err := dbdata.Users.GetByUsername(username, u); err != nil || u.Status != 1 {
+		return nil
 	}
-	return nil
+	return u
 }
 
 func (m *AuthSessions) cleanIfNeeded(now time.Time) {

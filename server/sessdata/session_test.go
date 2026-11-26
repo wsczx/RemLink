@@ -7,8 +7,25 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/dbdata"
 )
+
+var testAuthSvc *auth.Service
+
+func init() {
+	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.RegisterProviders(auth.Registry)
+	SetPayloads(NewBufferPool())
+	sources := &auth.Sources{
+		Users:        &dbdata.AuthUsersAdapter{},
+		Groups:       &dbdata.AuthGroupsAdapter{},
+		Providers:    &dbdata.AuthProvidersAdapter{},
+		Certificates: &dbdata.AuthCertificatesAdapter{},
+	}
+	testAuthSvc = auth.NewService(sources)
+}
 
 func TestNewSession(t *testing.T) {
 	ast := assert.New(t)

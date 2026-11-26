@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
@@ -96,11 +95,11 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 	}
 
 	sess, err := p.authSessions.Get(req.Token)
-	if err != nil || sess.Ctx == nil {
+	if err != nil {
 		portalError(w, "改密会话已过期，请重新登录")
 		return
 	}
-	username := sess.Ctx.Conn.Username
+	username := sess.Username
 	if username == "" {
 		portalError(w, "改密会话数据异常")
 		return
@@ -119,17 +118,16 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := RunForcePasswordChange(sess.Ctx, username, req.NewPassword); err != nil {
+	if err := RunForcePasswordChange(sess.SessionID, username, req.NewPassword, p.authSvc); err != nil {
 		base.Error("用户门户强制改密失败:", err)
 		portalError(w, "修改密码失败")
 		return
 	}
 
-	sess.Ctx.Conn.RemoteAddr = r.RemoteAddr
-	result := authsrv.Resume(sess.Ctx, auth.PipelineState{
-		StepIdx:     sess.Ctx.StepIdx(),
-		PassedSteps: sess.Ctx.PassedSteps(),
-	})
+	result := p.authSvc.Resume(req.Token, auth.ChallengeInput{
+		Username:   username,
+		RemoteAddr: r.RemoteAddr,
+	}, nil)
 	switch result.Result {
 	case auth.StepPass:
 		p.authSessions.Delete(req.Token)
@@ -146,10 +144,8 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 		}
 		portalOK(w, resp.Data)
 	case auth.StepPending:
-		sess.Ctx.SetStepIdx(result.State.StepIdx)
-		sess.Ctx.SetPassedSteps(result.State.PassedSteps)
 		p.authSessions.Save(req.Token, sess)
-		portalOK(w, portalChallengeResponse(req.Token, result, sess.Ctx).Data)
+		portalOK(w, portalChallengeResponse(req.Token, result).Data)
 	case auth.StepFail:
 		if result.Err != nil {
 			base.Warn("用户门户强制改密后续认证失败:", result.Err)

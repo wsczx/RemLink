@@ -27,12 +27,16 @@ const (
 )
 
 // 临时认证会话存储
-// 步骤状态、用户信息、连接信息、Resume 断点均保存在 Ctx 内
+// 认证中间态（步骤状态、用户信息、Resume 断点）由 auth 域按 SessionID 保管，
+// 此处只留渲染与审计所需的连接信息快照
 type AuthSession struct {
-	SessionID  string             // 认证会话ID
-	Ctx        *auth.Context      // 认证上下文
+	SessionID  string             // 认证会话ID（同时是 auth 域的挑战 token）
+	Username   string             // 用户名
+	GroupName  string             // 用户组
+	Conn       auth.ConnInfo      // 连接信息快照
 	UserActLog *dbdata.UserActLog // 审计日志
 	ForcePwd   bool               // 强制改密会话
+	LimitTime  *time.Time         // 用户过期时间（认证成功后回填）
 	CreatedAt  time.Time
 	Kind       string // 会话来源：pipeline / sso-pending / sso-done / webauth-done
 }
@@ -145,15 +149,15 @@ func (m *AuthSessionManager) cleanExpired() {
 
 func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *AuthSession) {
 	ua := authSession.UserActLog
-	ctx := authSession.Ctx
+	conn := authSession.Conn
 
 	token := utils.RandomHex(32)
 	uniqueMac := true
-	macHw, err := net.ParseMAC(ctx.Conn.MacAddr)
+	macHw, err := net.ParseMAC(conn.MacAddr)
 	if err != nil {
 		var sum [16]byte
-		if ctx.Conn.DeviceID != "" {
-			sum = md5.Sum([]byte(ctx.Conn.DeviceID))
+		if conn.DeviceID != "" {
+			sum = md5.Sum([]byte(conn.DeviceID))
 		} else {
 			sum = md5.Sum([]byte(token))
 			uniqueMac = false
@@ -165,20 +169,20 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 	sess := &sessdata.Session{
 		Token:           token,
 		Sid:             fmt.Sprintf("%d", time.Now().Unix()),
-		Username:        ctx.Conn.Username,
-		Group:           ctx.Conn.GroupName,
-		UniqueIdGlobal:  ctx.Conn.DeviceID,
-		UserAgent:       ctx.Conn.UserAgent,
+		Username:        conn.Username,
+		Group:           conn.GroupName,
+		UniqueIdGlobal:  conn.DeviceID,
+		UserAgent:       conn.UserAgent,
 		DeviceType:      ua.DeviceType,
 		PlatformVersion: ua.PlatformVersion,
 		Os:              ua.Os,
-		RemoteAddr:      ctx.Conn.RemoteAddr,
+		RemoteAddr:      conn.RemoteAddr,
 		UniqueMac:       uniqueMac,
 		MacAddr:         macHw.String(),
 		MacHw:           macHw,
 	}
-	if ctx.UserInfo != nil {
-		sess.LimitTime = ctx.UserInfo.LimitTime
+	if authSession.LimitTime != nil {
+		sess.LimitTime = authSession.LimitTime
 	}
 
 	other := &dbdata.SettingOther{}
@@ -203,7 +207,7 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 
 	w.WriteHeader(http.StatusOK)
 	tplRequest(tpl_complete, w, rd)
-	base.Info("login", dbdata.Users.Label(ctx.Conn.Username, ctx.Conn.Nickname), ctx.Conn.UserAgent)
+	base.Info("login", dbdata.Users.Label(conn.Username, conn.Nickname), conn.UserAgent)
 }
 
 // 设置认证会话 Cookie

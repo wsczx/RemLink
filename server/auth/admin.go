@@ -1,4 +1,4 @@
-package authsrv
+package auth
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
@@ -42,7 +41,7 @@ func StartAdminOTPCleaner(ctx context.Context) {
 }
 
 type AdminAuth struct {
-	auth.NopChallenger
+	NopChallenger
 }
 
 func (a *AdminAuth) Name() string { return "admin" }
@@ -87,11 +86,11 @@ func VerifyAdminOTP(otpCode string) error {
 
 // OTP 验证不由本方法处理：Web 登录走两步 Login/LoginOTP 流程
 // Pipeline 中如需 OTP 应配置独立的 "otp" step
-func (a *AdminAuth) Authenticate(ctx *auth.Context) (auth.StepResult, error) {
+func (a *AdminAuth) Authenticate(ctx *Context) (StepResult, error) {
 	if err := CheckAdminPassword(ctx.Conn.Username, ctx.Conn.Password); err != nil {
-		return auth.StepFail, err
+		return StepFail, err
 	}
 
 	ctx.SetInfo("管理员登录成功")
-	return auth.StepPass, nil
+	return StepPass, nil
 }

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/wsczx/remlink/auth/authsrv"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 )
 
@@ -327,11 +327,11 @@ func isMobileDevice(r *http.Request) bool {
 }
 
 // 手机端强制使用内置浏览器（外部浏览器的 localhost:29786 回调在手机上不可用）
-func samlBrowserMode(r *http.Request, ssoType, groupName string) string {
+func samlBrowserMode(r *http.Request, ssoType, groupName string, authSvc *auth.Service) string {
 	if isMobileDevice(r) {
 		return "internal"
 	}
-	return authsrv.GetSSOBrowserMode(ssoType, groupName)
+	return authSvc.SSOBrowserMode(ssoType, groupName)
 }
 
 // 判断是否是 AnyConnect 内置浏览器

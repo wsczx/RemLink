@@ -48,7 +48,7 @@ type ChallengeView struct {
 
 // 由管道结果构造挑战视图
 // retry 表示挑战码错误（如 OTP 码不对），用于生成对应错误文案
-func BuildChallengeView(result *auth.PipelineResult, ctx *auth.Context, retry bool) *ChallengeView {
+func BuildChallengeView(result *auth.PipelineResult, retry bool) *ChallengeView {
 	ch := result.Challenge
 	if ch == nil {
 		// NopChallenger（如 ldap/radius 缺凭据）→ 凭据输入界面
@@ -71,10 +71,7 @@ func BuildChallengeView(result *auth.PipelineResult, ctx *auth.Context, retry bo
 			v.Message = "OTP 动态码错误，请重新输入"
 		}
 	case auth.ChallengeRADIUS:
-		msg := ""
-		if ctx != nil && ctx.RADIUS != nil {
-			msg = ctx.RADIUS.ChallengeMsg
-		}
+		msg := ch.Msg
 		if retry {
 			if msg == "" {
 				v.Message = "验证失败，请重新输入二次验证码"
@@ -86,8 +83,8 @@ func BuildChallengeView(result *auth.PipelineResult, ctx *auth.Context, retry bo
 		}
 	case auth.ChallengeSMS:
 		v.Message = "请输入短信验证码"
-		if ctx != nil && ctx.SMS != nil && ctx.SMS.Phone != "" {
-			v.PhoneMasked = maskPhone(ctx.SMS.Phone)
+		if ch.Phone != "" {
+			v.PhoneMasked = maskPhone(ch.Phone)
 		}
 	case auth.ChallengeForcePwd:
 		v.Message = "请设置新密码以继续登录"

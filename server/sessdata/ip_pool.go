@@ -21,13 +21,19 @@ type IPPool struct {
 	groupMux   sync.Mutex
 	groupCache map[string]*ipPoolConfig // 组池配置缓存
 	Global     *ipPoolConfig            // 全局地址池
+	ipMaps     *dbdata.IpMapStore       // IP 映射存储（测试可注入，生产由 SessionManager 装配）
 }
 
 func NewIPPool() *IPPool {
+	return NewIPPoolWithDeps(dbdata.IpMaps)
+}
+
+func NewIPPoolWithDeps(ipMaps *dbdata.IpMapStore) *IPPool {
 	return &IPPool{
 		active:     map[string]bool{},
 		groupCache: map[string]*ipPoolConfig{},
 		Global:     &ipPoolConfig{},
+		ipMaps:     ipMaps,
 	}
 }
 
@@ -226,7 +232,7 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 			}
 			// 该 v6 是否已被其它客户端占用（跨重启用 ip_addr6 列查）
 			m6 := &dbdata.IpMap{}
-			if err := dbdata.IpMaps.GetByIP6(ipStr, m6); err == nil {
+			if err := p.ipMaps.GetByIP6(ipStr, m6); err == nil {
 				// 已占用：非本客户端或已过期则跳过；本客户端未过期则直接复用
 				if m6.MacAddr != macAddr || m6.LastLogin.Before(leaseTime) {
 					cur.Add(cur, big.NewInt(1))
@@ -240,23 +246,22 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 				return nil
 			}
 			// 空闲：写入本客户端的 ip_map 行（与 v4 同一行，按 mac_addr+ip_group 定位）
-			row := &dbdata.IpMap{}
-			e2 := dbdata.GetDB().GetWhere("mac_addr=? AND ip_group=?", row, macAddr, groupPool.GroupName)
+			e2row, e2 := p.ipMaps.GetWhere("mac_addr=? AND ip_group=?", macAddr, groupPool.GroupName)
 			if e2 != nil && !utils.CheckErrNotFound(e2) {
 				base.Error("查询 v6 所属 ip_map 行失败:", e2)
 				return nil
 			}
 			if utils.CheckErrNotFound(e2) {
 				// 理论上 v4 先分配，此行已存在；此处防御性新建（IpAddr 留空，仅存 v6）
-				row = &dbdata.IpMap{IpAddr: "", MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, IpAddr6: ipStr, Group: groupPool.GroupName}
-				if err := dbdata.GetDB().Insert(row); err != nil {
+				e2row = &dbdata.IpMap{IpAddr: "", MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, IpAddr6: ipStr, Group: groupPool.GroupName}
+				if err := p.ipMaps.Insert(e2row); err != nil {
 					base.Error("IP池 v6 Add 失败:", err)
 				}
 			} else {
-				row.IpAddr6 = ipStr
-				row.Username = username
-				row.LastLogin = tNow
-				if err := dbdata.GetDB().Save(row); err != nil {
+				e2row.IpAddr6 = ipStr
+				e2row.Username = username
+				e2row.LastLogin = tNow
+				if err := p.ipMaps.Save(e2row); err != nil {
 					base.Error("IP池 v6 Set 失败:", err)
 				}
 			}
@@ -317,10 +322,9 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 	// 获取到客户端 macAddr 的情况
 	if uniqueMac {
 		// 判断是否已经分配过：按 MAC + 组 精确匹配优先
-		mi := &dbdata.IpMap{}
-		err = dbdata.GetDB().GetWhere("mac_addr=? AND ip_group=?", mi, macAddr, ipRange.GroupName)
+		mi, err := p.ipMaps.GetWhere("mac_addr=? AND ip_group=?", macAddr, ipRange.GroupName)
 		if utils.CheckErrNotFound(err) && ipRange.GroupName != "" {
-			err = dbdata.GetDB().GetWhere("mac_addr=? AND ip_group=''", mi, macAddr)
+			mi, err = p.ipMaps.GetWhere("mac_addr=? AND ip_group=''", macAddr)
 		}
 		if err != nil {
 			// 没有查询到数据
@@ -345,7 +349,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
 			// 回写db数据
-			if err = dbdata.GetDB().Save(mi); err != nil {
+			if err = p.ipMaps.Save(mi); err != nil {
 				base.Error("IP池 Set 失败:", err)
 			}
 			p.active[ipStr] = true
@@ -359,7 +363,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 		}
 
 		// 删除当前macAddr
-		if err = dbdata.GetDB().Delete(&dbdata.IpMap{Id: mi.Id}); err != nil {
+		if err = p.ipMaps.Delete(mi.Id); err != nil {
 			base.Error("IP池 Del(过期绑定) 失败:", err)
 			return nil
 		}
@@ -367,10 +371,10 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 	}
 
 	// 没有获取到mac的情况（按 用户名 + 组 精确匹配优先）
-	ipMaps := []dbdata.IpMap{}
-	err = dbdata.GetDB().FindWhere(&ipMaps, ipPoolUserQueryLimit, 1, "username=? AND ip_group=?", username, ipRange.GroupName)
+	var ipMaps []dbdata.IpMap
+	ipMaps, err = p.ipMaps.FindWhere(ipPoolUserQueryLimit, 1, "username=? AND ip_group=?", username, ipRange.GroupName)
 	if err == nil && len(ipMaps) == 0 && ipRange.GroupName != "" {
-		err = dbdata.GetDB().FindWhere(&ipMaps, ipPoolUserQueryLimit, 1, "username=? AND ip_group=''", username)
+		ipMaps, err = p.ipMaps.FindWhere(ipPoolUserQueryLimit, 1, "username=? AND ip_group=''", username)
 	}
 	if err != nil {
 		// 没有查询到数据
@@ -406,7 +410,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 			mi.MacAddr = macAddr
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
-			if err = dbdata.GetDB().Save(mi); err != nil {
+			if err = p.ipMaps.Save(&mi); err != nil {
 				base.Error("IP池 Set 失败:", err)
 			}
 			p.active[ipStr] = true
@@ -455,7 +459,7 @@ func (p *IPPool) loopIp(username, macAddr string, uniqueMac bool, ipRange *ipPoo
 		ipRange.loopFarIp.LastLogin = time.Now()
 		ipRange.loopFarIp.Group = ipRange.GroupName
 		// 回写db数据
-		if setErr := dbdata.GetDB().Save(ipRange.loopFarIp); setErr != nil {
+		if setErr := p.ipMaps.Save(ipRange.loopFarIp); setErr != nil {
 			base.Error("IP池 Set(最早) 失败:", setErr)
 		}
 		p.active[ipStr] = true
@@ -495,13 +499,13 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 		}
 
 		mi := &dbdata.IpMap{}
-		err = dbdata.IpMaps.GetByIP(ipStr, mi)
+		err = p.ipMaps.GetByIP(ipStr, mi)
 		if err != nil {
 			// 没有查询到数据
 			if utils.CheckErrNotFound(err) {
 				// 该ip没有被使用
 				mi = &dbdata.IpMap{IpAddr: ipStr, MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, Group: ipRange.GroupName}
-				if err = dbdata.GetDB().Insert(mi); err != nil {
+				if err = p.ipMaps.Insert(mi); err != nil {
 					base.Error("IP池 Add 失败:", err)
 				}
 				p.active[ipStr] = true
@@ -526,7 +530,7 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
 			// 回写db数据
-			if err = dbdata.GetDB().Save(mi); err != nil {
+			if err = p.ipMaps.Save(mi); err != nil {
 				base.Error("IP池 Set(租期) 失败:", err)
 			}
 			p.active[ipStr] = true
@@ -549,10 +553,10 @@ func (p *IPPool) Release(ip net.IP, ip6 net.IP, macAddr string) {
 	if ip != nil {
 		delete(p.active, ip.String())
 		mi := &dbdata.IpMap{}
-		err := dbdata.IpMaps.GetByIP(ip.String(), mi)
+		err := p.ipMaps.GetByIP(ip.String(), mi)
 		if err == nil {
 			mi.LastLogin = time.Now()
-			if err = dbdata.GetDB().Save(mi); err != nil {
+			if err = p.ipMaps.Save(mi); err != nil {
 				base.Error("IP池 ReleaseIp Set 失败:", err)
 			}
 		}
@@ -560,11 +564,11 @@ func (p *IPPool) Release(ip net.IP, ip6 net.IP, macAddr string) {
 	if ip6 != nil {
 		delete(p.active, ip6.String())
 		mi6 := &dbdata.IpMap{}
-		err6 := dbdata.IpMaps.GetByIP6(ip6.String(), mi6)
+		err6 := p.ipMaps.GetByIP6(ip6.String(), mi6)
 		if err6 == nil {
 			mi6.IpAddr6 = ""
 			mi6.LastLogin = time.Now()
-			if err6 = dbdata.GetDB().Save(mi6); err6 != nil {
+			if err6 = p.ipMaps.Save(mi6); err6 != nil {
 				base.Error("IP池 ReleaseIp v6 Set 失败:", err6)
 			}
 		}

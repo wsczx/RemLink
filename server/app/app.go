@@ -7,7 +7,6 @@ import (
 
 	"github.com/wsczx/remlink/admin"
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/auth/authsrv"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/cron"
 	"github.com/wsczx/remlink/dbdata"
@@ -38,6 +37,7 @@ type App struct {
 	sso         *handler.SSOHandler
 	webAuth     *handler.WebAuthService
 	linkAuth    *handler.LinkAuthService
+	authSvc     *auth.Service
 	portal      *handler.PortalService
 	services    handler.Services
 	stop        context.CancelFunc
@@ -52,7 +52,7 @@ func (a *App) Init(ver, commit, buildDate string) {
 	base.SetVersion(ver, commit, buildDate)
 	a.registry = auth.NewProviderRegistry()
 	auth.SetRegistry(a.registry)
-	authsrv.RegisterProviders(a.registry)
+	auth.RegisterProviders(a.registry)
 	base.ValidateConfigMetas()
 	base.Start()
 }
@@ -86,21 +86,27 @@ func (a *App) Start(ctx context.Context) error {
 	}
 
 	a.syslogHub = handler.NewSyslogHub()
+	a.locks = auth.NewLockManager()
+	a.authSvc = auth.NewService(&auth.Sources{
+		Users:        &dbdata.AuthUsersAdapter{},
+		Groups:       &dbdata.AuthGroupsAdapter{},
+		Providers:    &dbdata.AuthProvidersAdapter{},
+		Certificates: &dbdata.AuthCertificatesAdapter{},
+	})
 	a.sessions = sessdata.NewSessionManager()
 	a.audit = handler.NewAccessAudit(a.sessions)
 	sessdata.SetPayloads(sessdata.NewBufferPool())
 	dbdata.SetBackups(dbdata.NewBackupManager())
 
-	a.locks = auth.NewLockManager()
 	a.webvpn = webvpn.NewManager()
 	a.authSession = handler.NewAuthSessionManager()
 	a.tap = handler.NewTapLink(a.sessions)
 	a.dtlsLimiter = handler.NewDTLSHandshakeLimiter()
 	a.tunnel = handler.NewTunnel(a.sessions, a.tap)
-	a.sso = handler.NewSSOHandler(a.authSession)
-	a.webAuth = handler.NewWebAuthService(a.authSession, a.locks, a.webvpn, a.sso)
-	a.linkAuth = handler.NewLinkAuthService(a.sessions, a.authSession, a.locks, a.webAuth)
-	a.portal = handler.NewPortalService(a.sessions, a.authSession, a.locks, a.webvpn, a.sso)
+	a.sso = handler.NewSSOHandler(a.authSession, a.authSvc)
+	a.webAuth = handler.NewWebAuthService(a.authSession, a.locks, a.webvpn, a.sso, a.authSvc)
+	a.linkAuth = handler.NewLinkAuthService(a.sessions, a.authSession, a.locks, a.webAuth, a.authSvc)
+	a.portal = handler.NewPortalService(a.sessions, a.authSession, a.locks, a.webvpn, a.sso, a.authSvc)
 	a.sso.UsePortal(a.portal)
 
 	a.services = handler.Services{
@@ -130,9 +136,9 @@ func (a *App) Start(ctx context.Context) error {
 		return rollback(err)
 	}
 
-	authsrv.StartAdminOTPCleaner(runCtx)
-	authsrv.StartOtpCleaner(runCtx)
-	authsrv.StartSmsCleaner(runCtx)
+	auth.StartAdminOTPCleaner(runCtx)
+	auth.StartOtpCleaner(runCtx)
+	auth.StartSmsCleaner(runCtx)
 
 	servers, err := handler.Start(runCtx, a.services)
 	if err != nil {

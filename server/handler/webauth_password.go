@@ -2,7 +2,7 @@ package handler
 
 import (
 	"encoding/json"
-	"github.com/wsczx/remlink/auth/authsrv"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/dbdata"
 	"net/http"
 )
@@ -14,23 +14,17 @@ func (s *WebAuthService) ResendSMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	phone := ""
-	if pending.Ctx != nil && pending.Ctx.SMS != nil {
-		phone = pending.Ctx.SMS.Phone
-	}
+	phone := s.authSvc.SMSPhone(state)
 	if phone == "" {
 		s.WriteError(w, "未找到手机号信息")
 		return
 	}
 
-	if _, err := authsrv.SendSmsCode(phone); err != nil {
+	if _, err := auth.SendSmsCode(phone); err != nil {
 		s.WriteError(w, err.Error())
 		return
 	}
 
-	if pending.Ctx != nil && pending.Ctx.SMS != nil {
-		pending.Ctx.SMS.Sent = false
-	}
 	s.sessions.Save(state, pending)
 
 	s.WriteJSON(w, http.StatusOK, map[string]any{
@@ -45,12 +39,6 @@ func (s *WebAuthService) ChangePassword(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if pending.Ctx == nil {
-		s.sessions.Delete(state)
-		s.WriteError(w, "认证会话已过期")
-		return
-	}
-
 	var req struct {
 		NewPassword string `json:"new_password"`
 		Confirm     string `json:"new_password_confirm"`
@@ -65,7 +53,7 @@ func (s *WebAuthService) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	username := pending.Ctx.Conn.Username
+	username := pending.Username
 
 	user := &dbdata.User{}
 	if err := dbdata.Users.GetByUsername(username, user); err != nil || user.Status != 1 {
@@ -81,11 +69,14 @@ func (s *WebAuthService) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := RunForcePasswordChange(pending.Ctx, username, req.NewPassword); err != nil {
+	if err := RunForcePasswordChange(state, username, req.NewPassword, s.authSvc); err != nil {
 		s.WriteError(w, err.Error())
 		return
 	}
 	s.locks.Success(username, r.RemoteAddr)
 
-	s.ResumeDispatch(w, r, state, pending, username)
+	s.ResumeDispatch(w, r, state, pending, username, auth.ChallengeInput{
+		Username:   username,
+		RemoteAddr: r.RemoteAddr,
+	})
 }
