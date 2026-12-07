@@ -34,7 +34,7 @@ func NewReverseProxy(app *dbdata.WebVpnApp, originalHost string) (*httputil.Reve
 		// 后端为自签/内网证书时跳过 TLS 校验（仅当后端是 https 且应用开启 SkipVerify）
 		Transport: backendTransport(app.SkipVerify && target.Scheme == "https"),
 		Rewrite: func(r *httputil.ProxyRequest) {
-			// 丢弃客户端传入的转发头，由反代统一重设，避免伪造
+			// 转发头由 ReverseProxy 重写
 			r.Out.Header.Del("X-Forwarded-For")
 			r.Out.Header.Del("X-Forwarded-Proto")
 			r.Out.Header.Del("X-Forwarded-Host")
@@ -142,7 +142,7 @@ func RequestAuthorized(app *dbdata.WebVpnApp, user *dbdata.User, r *http.Request
 	return true
 }
 
-// 使用 TCP 连接地址，避免信任客户端提供的 X-Forwarded-For
+// 取 TCP 对端地址
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -151,7 +151,6 @@ func ClientIP(r *http.Request) string {
 	return host
 }
 
-// 剥离 RemLink 自有会话 cookie（含门户会话），避免透传内网后端
 func StripRemLinkCookies(cookies []*http.Cookie) string {
 	var kept []*http.Cookie
 	for _, c := range cookies {

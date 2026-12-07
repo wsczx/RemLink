@@ -97,7 +97,7 @@ func NewSSOHandler(authSessions *AuthSessionManager, authSvc *auth.Service) *SSO
 	}
 }
 
-// 统一生成 SSO OAuth 跳转地址
+// SSO OAuth 跳转地址
 func (h *SSOHandler) BuildAuthURL(ssoType, groupName, redirectURI, state string) (string, error) {
 	p, ok := h.providers[ssoType]
 	if !ok {

@@ -16,13 +16,16 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/service"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/session"
+	"github.com/wsczx/remlink/tunnel"
 	"github.com/wsczx/remlink/webvpn"
 )
 
+var testSvc *service.Service
+
 // 测试共享服务实例（生产代码已无全局，测试包内自建完整装配）
 var (
-	testSessions    *sessdata.SessionManager
+	testSessions    *session.SessionManager
 	testAuthSession *AuthSessionManager
 	testLocks       *auth.LockManager
 	testWebvpn      *webvpn.WebVPNManager
@@ -38,27 +41,27 @@ var (
 func TestMain(m *testing.M) {
 	auth.SetRegistry(auth.NewProviderRegistry())
 	auth.RegisterProviders(auth.Registry)
-	sessdata.SetPayloads(sessdata.NewBufferPool())
+	session.SetPayloads(session.NewBufferPool())
 
 	testSources = &auth.Sources{
-		Users:        &dbdata.AuthUsersAdapter{},
-		Groups:       &dbdata.AuthGroupsAdapter{},
-		Providers:    &dbdata.AuthProvidersAdapter{},
-		Certificates: &dbdata.AuthCertificatesAdapter{},
+		Users:        &dbdata.AuthUsers{},
+		Groups:       &dbdata.AuthGroups{},
+		Providers:    &dbdata.AuthProviders{},
+		Certificates: &dbdata.AuthCertificates{},
 	}
 	testAuthSvc = auth.NewService(testSources)
-	testSessions = sessdata.NewSessionManager()
+	testSessions = session.NewSessionManager(nil)
 	testAuthSession = NewAuthSessionManager()
 	testLocks = auth.NewLockManager()
 	testWebvpn = webvpn.NewManager()
 	testSSO = NewSSOHandler(testAuthSession, testAuthSvc)
-	testWebAuth = NewWebAuthService(testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc)
-	testLinkAuth = NewLinkAuthService(testSessions, testAuthSession, testLocks, testWebAuth, testAuthSvc)
-	testPortal = NewPortalService(testSessions, testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc)
+	testSvc = service.New(nil, testSessions)
+	testWebAuth = NewWebAuthService(testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc, testSvc)
+	testLinkAuth = NewLinkAuthService(testSessions, testAuthSession, testLocks, testWebAuth, testAuthSvc, testSvc, nil)
+	testPortal = NewPortalService(testSessions, testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc, testSvc)
 	testSSO.UsePortal(testPortal)
 	testServices = Services{
-		SyslogHub:    NewSyslogHub(),
-		AccessAudit:  NewAccessAudit(testSessions),
+		AccessAudit:  tunnel.NewAccessAudit(testSessions, nil),
 		Sessions:     testSessions,
 		Locks:        testLocks,
 		Webvpn:       testWebvpn,
@@ -68,7 +71,6 @@ func TestMain(m *testing.M) {
 		WebAuth:      testWebAuth,
 		SSO:          testSSO,
 	}
-	service.SetActions(service.ProductionActions(testSessions))
 	os.Exit(m.Run())
 }
 

@@ -37,6 +37,7 @@ const (
 )
 
 type UserActLogProcess struct {
+	db          *DB
 	Pool        *utils.WorkerPool
 	StatusOps   []string
 	OsOps       []string
@@ -45,51 +46,85 @@ type UserActLogProcess struct {
 	failLimiter *base.WarnLimiter
 }
 
-var (
-	UserActLogIns = &UserActLogProcess{
-		Pool: utils.NewWorkerPool(1, 100),
-		StatusOps: []string{ // 操作类型
-			UserAuthFail:    "认证失败",
-			UserAuthSuccess: "认证成功",
-			UserConnected:   "连接成功",
-			UserLogout:      "用户登出",
-		},
-		OsOps: []string{ // 操作系统
-			0: "Unknown",
-			1: "Windows",
-			2: "macOS",
-			3: "Linux",
-			4: "Android",
-			5: "iOS",
-			6: "浏览器",
-		},
-		ClientOps: []string{ // 客户端
-			0: "Unknown",
-			1: "AnyConnect",
-			2: "OpenConnect",
-			3: "RemLink",
-			4: "门户",
-			5: "后台",
-		},
-		InfoOps: []string{ // 信息
-			UserLogoutLose:     "用户掉线",
-			UserLogoutBanner:   "用户取消弹窗/客户端发起的logout",
-			UserLogoutClient:   "用户/客户端主动断开",
-			UserLogoutTimeout:  "Session过期被踢下线",
-			UserLogoutAdmin:    "账号被管理员踢下线",
-			UserLogoutExpire:   "账号过期被踢下线",
-			UserIdleTimeout:    "用户空闲链接超时",
-			UserLogoutOneAdmin: "账号被管理员一键下线",
-			UserLogoutQuota:    "流量配额超限被踢下线",
-			UserLogoutReconn:   "客户端自动重连，旧连接已关闭",
-			UserLogoutLink:     "链路异常断开",
-			UserLogoutTunErr:   "虚拟网卡建立失败",
-		},
-		failLimiter: base.NewWarnLimiter(time.Minute),
+var UserActLogIns = &UserActLogProcess{
+	Pool:        utils.NewWorkerPool(1, 100),
+	StatusOps:   statusOps(),
+	OsOps:       osOps(),
+	ClientOps:   clientOps(),
+	InfoOps:     infoOps(),
+	failLimiter: base.NewWarnLimiter(time.Minute),
+}
+
+func statusOps() []string {
+	return []string{
+		UserAuthFail:    "认证失败",
+		UserAuthSuccess: "认证成功",
+		UserConnected:   "连接成功",
+		UserLogout:      "用户登出",
 	}
-)
+}
+
+func osOps() []string {
+	return []string{
+		0: "Unknown",
+		1: "Windows",
+		2: "macOS",
+		3: "Linux",
+		4: "Android",
+		5: "iOS",
+		6: "浏览器",
+	}
+}
+
+func clientOps() []string {
+	return []string{
+		0: "Unknown",
+		1: "AnyConnect",
+		2: "OpenConnect",
+		3: "RemLink",
+		4: "门户",
+		5: "后台",
+	}
+}
+
+func infoOps() []string {
+	return []string{
+		UserLogoutLose:     "用户掉线",
+		UserLogoutBanner:   "用户取消弹窗/客户端发起的logout",
+		UserLogoutClient:   "用户/客户端主动断开",
+		UserLogoutTimeout:  "Session过期被踢下线",
+		UserLogoutAdmin:    "账号被管理员踢下线",
+		UserLogoutExpire:   "账号过期被踢下线",
+		UserIdleTimeout:    "用户空闲链接超时",
+		UserLogoutOneAdmin: "账号被管理员一键下线",
+		UserLogoutQuota:    "流量配额超限被踢下线",
+		UserLogoutReconn:   "客户端自动重连，旧连接已关闭",
+		UserLogoutLink:     "链路异常断开",
+		UserLogoutTunErr:   "虚拟网卡建立失败",
+	}
+}
 
 // 将操作系统描述映射为分类索引
+func NewUserActLogProcess(db *DB) *UserActLogProcess {
+	p := &UserActLogProcess{
+		Pool:      utils.NewWorkerPool(1, 100),
+		StatusOps: statusOps(),
+		OsOps:     osOps(),
+		ClientOps: clientOps(),
+		InfoOps:   infoOps(),
+	}
+	p.db = db
+	p.failLimiter = base.NewWarnLimiter(time.Minute)
+	return p
+}
+
+func (ua *UserActLogProcess) database() *DB {
+	if ua != nil && ua.db != nil {
+		return ua.db
+	}
+	return getDB()
+}
+
 func (ua *UserActLogProcess) OSIdx(raw string) uint8 {
 	raw = strings.ToLower(strings.TrimSpace(raw))
 	switch {
@@ -174,7 +209,7 @@ func (ua *UserActLogProcess) Add(u UserActLog, userAgent string, isPortal ...boo
 	// 异步落库：队列满时丢弃本条
 	select {
 	case UserActLogIns.Pool.JobQueue <- func() {
-		err := GetDB().Insert(u)
+		err := ua.database().Insert(u)
 		if err != nil {
 			base.Error("Add UserActLog error: ", err)
 		}
@@ -297,13 +332,13 @@ func (ua *UserActLogProcess) ParseUserAgent(userAgent string) (os_idx, client_id
 
 // 清除用户操作日志
 func (ua *UserActLogProcess) ClearUserActLog(ts string) (int64, error) {
-	affected, err := GetDB().Engine().Where("created_at < ?", ts).Delete(&UserActLog{})
+	affected, err := ua.database().Engine().Where("created_at < ?", ts).Delete(&UserActLog{})
 	return affected, err
 }
 
 // 后台筛选用户操作日志
 func (ua *UserActLogProcess) GetSession(values url.Values) *xorm.Session {
-	session := GetDB().Engine().Where("1=1")
+	session := ua.database().Engine().Where("1=1")
 	if v := values.Get("username"); v != "" {
 		fuzzy := "%" + v + "%"
 		session.And("username IN (SELECT username FROM "+QuoteIdent("user")+" WHERE username LIKE ? OR nickname LIKE ?)", fuzzy, fuzzy)

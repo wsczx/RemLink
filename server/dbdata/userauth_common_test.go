@@ -23,7 +23,7 @@ func setupUserAuthTest(t *testing.T) {
 		c.DbSource = tmpDb
 	})
 	initDb()
-	t.Cleanup(func() { GetDB().Engine().Close() })
+	t.Cleanup(func() { getDB().Engine().Close() })
 }
 
 func TestSyncExternalUsers_Basic(t *testing.T) {
@@ -31,20 +31,20 @@ func TestSyncExternalUsers_Basic(t *testing.T) {
 	setupUserAuthTest(t)
 
 	g := &Group{Name: "g1"}
-	assert.Nil(GetDB().Insert(g))
+	assert.Nil(getDB().Insert(g))
 
 	remote := map[string]RemoteUser{
 		"u1": {ID: "u1", Name: "用户一", Phone: "13800000001", Email: "u1@x.com"},
 		"u2": {ID: "u2", Name: "用户二", Phone: "13800000002", Email: "u2@x.com"},
 	}
 	old := &User{Type: "wxwork", Username: "u1", Nickname: "旧名", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(old))
+	assert.Nil(getDB().Insert(old))
 	other := &User{Type: "local", Username: "u2", Nickname: "本地用户", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(other))
+	assert.Nil(getDB().Insert(other))
 	absent := &User{Type: "wxwork", Username: "gone", Nickname: "失联", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(absent))
+	assert.Nil(getDB().Insert(absent))
 
-	err := syncExternalUsers(g, "wxwork", "企微", remote, true, nil, false)
+	err := syncExternalUsers(getDB(), g, "wxwork", "企微", remote, true, nil, false)
 	assert.Nil(err)
 
 	var u1 User
@@ -67,15 +67,15 @@ func TestSyncExternalUsers_FillEmptyOnly(t *testing.T) {
 	setupUserAuthTest(t)
 
 	g := &Group{Name: "g1"}
-	assert.Nil(GetDB().Insert(g))
+	assert.Nil(getDB().Insert(g))
 
 	local := &User{Type: "ldap", Username: "l1", Nickname: "本地名", Email: "local@x.com", Phone: "13900000000", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(local))
+	assert.Nil(getDB().Insert(local))
 
 	remote := map[string]RemoteUser{
 		"l1": {ID: "l1", Name: "LDAP名", Phone: "13800000001", Email: "ldap@x.com"},
 	}
-	err := syncExternalUsers(g, "ldap", "LDAP", remote, false, nil, true)
+	err := syncExternalUsers(getDB(), g, "ldap", "LDAP", remote, false, nil, true)
 	assert.Nil(err)
 
 	var u User
@@ -91,15 +91,15 @@ func TestSyncExternalUsers_RemoteWins(t *testing.T) {
 	setupUserAuthTest(t)
 
 	g := &Group{Name: "g1"}
-	assert.Nil(GetDB().Insert(g))
+	assert.Nil(getDB().Insert(g))
 
 	local := &User{Type: "feishu", Username: "f1", Nickname: "旧", Email: "old@x.com", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(local))
+	assert.Nil(getDB().Insert(local))
 
 	remote := map[string]RemoteUser{
 		"f1": {ID: "f1", Name: "新", Phone: "13800000001", Email: "new@x.com"},
 	}
-	err := syncExternalUsers(g, "feishu", "飞书", remote, false, nil, false)
+	err := syncExternalUsers(getDB(), g, "feishu", "飞书", remote, false, nil, false)
 	assert.Nil(err)
 
 	var u User
@@ -112,16 +112,16 @@ func TestSyncExternalUsers_RemoteEmptyNoOverwrite(t *testing.T) {
 	setupUserAuthTest(t)
 
 	g := &Group{Name: "g1"}
-	assert.Nil(GetDB().Insert(g))
+	assert.Nil(getDB().Insert(g))
 
 	local := &User{Type: "wxwork", Username: "w1", Nickname: "旧", Email: "local@x.com", Phone: "13900000000", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(local))
+	assert.Nil(getDB().Insert(local))
 
 	// 远端仅有 ID/Name：模拟被拒名单用户跳过详情 API 的形态
 	remote := map[string]RemoteUser{
 		"w1": {ID: "w1", Name: "新名"},
 	}
-	err := syncExternalUsers(g, "wxwork", "企微", remote, false, nil, false)
+	err := syncExternalUsers(getDB(), g, "wxwork", "企微", remote, false, nil, false)
 	assert.Nil(err)
 
 	var u User
@@ -136,13 +136,13 @@ func TestSyncExternalUsers_Blocked(t *testing.T) {
 	setupUserAuthTest(t)
 
 	g := &Group{Name: "g1"}
-	assert.Nil(GetDB().
+	assert.Nil(getDB().
 
 		// 已存在的被拒绝用户（在清理中应被移除）
 		Insert(g))
 
 	blockedExisting := &User{Type: "dingtalk", Username: "b1", Nickname: "被拒", Groups: []string{"g1"}, Status: 1}
-	assert.Nil(GetDB().Insert(blockedExisting))
+	assert.Nil(getDB().Insert(blockedExisting))
 
 	remote := map[string]RemoteUser{
 		"b1": {ID: "b1", Name: "被拒用户"},
@@ -150,7 +150,7 @@ func TestSyncExternalUsers_Blocked(t *testing.T) {
 	}
 	isBlocked := func(id string) bool { return id == "b1" }
 
-	err := syncExternalUsers(g, "dingtalk", "钉钉", remote, false, isBlocked, false)
+	err := syncExternalUsers(getDB(), g, "dingtalk", "钉钉", remote, false, isBlocked, false)
 	assert.Nil(err)
 
 	// 被拒用户不新增/更新，且因不在 syncedUsers 中被清理删除
@@ -170,14 +170,14 @@ func TestSyncExternalUsers_MultiGroupCleanup(t *testing.T) {
 
 	g1 := &Group{Name: "g1"}
 	g2 := &Group{Name: "g2"}
-	assert.Nil(GetDB().Insert(g1))
-	assert.Nil(GetDB().Insert(g2))
+	assert.Nil(getDB().Insert(g1))
+	assert.Nil(getDB().Insert(g2))
 
 	multi := &User{Type: "wxwork", Username: "m1", Nickname: "多组", Groups: []string{"g1", "g2"}, Status: 1}
-	assert.Nil(GetDB().Insert(multi))
+	assert.Nil(getDB().Insert(multi))
 
 	// g1 同步空列表（remote 为空但不清错：直接传空 map）
-	err := syncExternalUsers(g1, "wxwork", "企微", map[string]RemoteUser{}, false, nil, false)
+	err := syncExternalUsers(getDB(), g1, "wxwork", "企微", map[string]RemoteUser{}, false, nil, false)
 	assert.Nil(err)
 
 	var u User

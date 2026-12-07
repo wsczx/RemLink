@@ -43,10 +43,10 @@ func TestAuthSourcesContract(t *testing.T) {
 
 	dbtest.Suite(t, dbtest.Fixture{
 		Sources: auth.Sources{
-			Users:        &dbdata.AuthUsersAdapter{},
-			Groups:       &dbdata.AuthGroupsAdapter{},
-			Providers:    &dbdata.AuthProvidersAdapter{},
-			Certificates: &dbdata.AuthCertificatesAdapter{},
+			Users:        &dbdata.AuthUsers{},
+			Groups:       &dbdata.AuthGroups{},
+			Providers:    &dbdata.AuthProviders{},
+			Certificates: &dbdata.AuthCertificates{},
 		},
 		User:          "contract-user",
 		MissingUser:   "contract-missing-user",

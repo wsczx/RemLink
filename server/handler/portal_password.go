@@ -49,7 +49,7 @@ func (p *PortalService) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		portalError(w, err.Error())
 		return
 	}
-	n, err := service.ChangeLocalPassword(user, req.OldPassword, req.NewPassword)
+	n, err := p.svc.ChangeLocalPassword(user, req.OldPassword, req.NewPassword)
 	if err != nil {
 		if errors.Is(err, service.ErrOldPassword) {
 			portalError(w, "旧密码错误")
@@ -131,7 +131,7 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 	switch result.Result {
 	case auth.StepPass:
 		p.authSessions.Delete(req.Token)
-		portalUser, err := service.ResolvePortalUser(username, result.GroupName, user, true)
+		portalUser, err := p.svc.ResolvePortalUser(username, result.GroupName, user, true)
 		if err != nil {
 			portalError(w, err.Error())
 			return
@@ -211,7 +211,7 @@ func (p *PortalService) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := service.IssueResetToken(user)
+	token, err := p.svc.IssueResetToken(user)
 	if err != nil {
 		base.Error("用户门户生成重置token失败:", err)
 		portalOK(w, map[string]string{"message": "如果账号匹配，重置邮件已发送"})
@@ -257,7 +257,7 @@ func (p *PortalService) VerifyResetPassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	claims, err := service.ParseResetClaims(token)
+	claims, err := p.svc.ParseResetClaims(token)
 	if err != nil {
 		portalOK(w, map[string]any{"valid": false})
 		return
@@ -267,7 +267,7 @@ func (p *PortalService) VerifyResetPassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	user, err := service.LocalPasswordUser(claims.UserID)
+	user, err := p.svc.LocalPasswordUser(claims.UserID)
 	if err != nil {
 		portalOK(w, map[string]any{"valid": false})
 		return
@@ -302,13 +302,13 @@ func (p *PortalService) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, err := service.ParseResetClaims(req.Token)
+	claims, err := p.svc.ParseResetClaims(req.Token)
 	if err != nil {
 		portalError(w, err.Error())
 		return
 	}
 
-	user, err := service.LocalPasswordUser(claims.UserID)
+	user, err := p.svc.LocalPasswordUser(claims.UserID)
 	if err != nil {
 		if errors.Is(err, service.ErrExternalUser) {
 			portalError(w, err.Error())
@@ -330,7 +330,7 @@ func (p *PortalService) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	n, err := service.CommitPassword(user.Username, hashed)
+	n, err := p.svc.CommitPassword(user.Username, hashed)
 	if err != nil {
 		base.Error("用户门户重置密码失败:", err)
 		portalError(w, "重置密码失败")

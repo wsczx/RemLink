@@ -22,7 +22,7 @@ type FeishuConfig struct {
 	SyncUsers          bool   `json:"sync_users"`      // 定时自动同步用户
 }
 
-func (c *FeishuConfig) ValidateConfig() error {
+func (c *FeishuConfig) Validate() error {
 	if strings.TrimSpace(c.AppID) == "" {
 		return fmt.Errorf("应用 ID 不能为空")
 	}
@@ -122,7 +122,7 @@ type FeishuUserTokenResponse struct {
 }
 
 // 通过 code 获取飞书用户信息
-func (c *FeishuConfig) GetFeishuUser(code string) (string, string, error) {
+func (c *FeishuConfig) GetUser(code string) (string, string, error) {
 	tenantAccessToken, err := c.GetAppAccessToken()
 	if err != nil {
 		return "", "", err
@@ -172,7 +172,7 @@ func (c *FeishuConfig) GetFeishuUser(code string) (string, string, error) {
 
 // 获取飞书用户详细信息（含部门、邮箱、手机号）
 // 飞书 contact/v3/users 接口默认只返回基础字段，email/mobile 等需显式通过
-func (c *FeishuConfig) GetFeishuUserDetail(tenantAccessToken, userID string) (*FeishuUserResponse, error) {
+func (c *FeishuConfig) GetUserDetail(tenantAccessToken, userID string) (*FeishuUserResponse, error) {
 	url := fmt.Sprintf("https://open.feishu.cn/open-apis/contact/v3/users/%s?user_id_type=user_id&user_field_mask=email,mobile,name,department_ids,open_id,union_id", userID)
 	userInfo := &FeishuUserResponse{}
 	headers := map[string]string{"Authorization": "Bearer " + tenantAccessToken}
@@ -190,7 +190,7 @@ func (c *FeishuConfig) CheckUserDepartment(tenantAccessToken, userID string, all
 	if len(allowedDepts) == 0 {
 		return true, nil
 	}
-	userInfo, err := c.GetFeishuUserDetail(tenantAccessToken, userID)
+	userInfo, err := c.GetUserDetail(tenantAccessToken, userID)
 	if err != nil {
 		return false, err
 	}

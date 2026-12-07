@@ -12,14 +12,14 @@ import (
 )
 
 // 返回 WebVPN 泛域名后缀（如 wv.example.com），供前端拼接访问地址
-func WebVpnDomain(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnDomain(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, map[string]any{
 		"domain": base.GetCfg().WebVpnDomain,
 	})
 }
 
 // 返回 WebVPN 应用分页列表
-func WebVpnAppList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAppList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, pageSize := parsePaging(r)
 
@@ -32,7 +32,7 @@ func WebVpnAppList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回单个 WebVPN 应用详情
-func WebVpnAppDetail(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAppDetail(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
@@ -64,7 +64,7 @@ func WebVpnAppDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 // 新增或更新 WebVPN 应用
-func WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
 
 	v := &dbdata.WebVpnApp{}
 	if err := readJSON(w, r, 1<<20, v); err != nil {
@@ -80,7 +80,7 @@ func WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // 删除 WebVPN 应用
-func WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Id int `json:"id"`
 	}
@@ -93,20 +93,20 @@ func WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 	}
 	id := req.Id
 
-	a := &dbdata.WebVpnApp{}
-	dbdata.WebVpn.GetApp(id, a)
+	app := &dbdata.WebVpnApp{}
+	dbdata.WebVpn.GetApp(id, app)
 
 	if err := dbdata.WebVpn.DelApp(id); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("WebVPN应用管理", a.Name, "删除了WebVPN应用", r.RemoteAddr)
+	dbdata.AdminLogs.AdminLog("WebVPN应用管理", app.Name, "删除了WebVPN应用", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
 // 返回 WebVPN 访问审计分页列表（支持用户名/应用名/时间范围过滤）
-func WebVpnAuditList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAuditList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, pageSize := parsePaging(r)
 	search := dbdata.WebVpnAuditSearch{
@@ -131,7 +131,7 @@ func WebVpnAuditList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 踢出指定用户的全部 WebVPN 会话（整用户下线）
-func WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 	}
@@ -151,7 +151,7 @@ func WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
 }
 
 // 导出 WebVPN 访问审计（CSV，上限 100 万条）
-func WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
+func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	search := dbdata.WebVpnAuditSearch{
 		Username: r.FormValue("username"),

@@ -19,6 +19,7 @@ const (
 )
 
 type StatsInfo struct {
+	db           *DB
 	RealtimeData map[string]*list.List
 	Actions      []string
 	Scopes       []string
@@ -40,6 +41,22 @@ var StatsInfoIns = &StatsInfo{
 }
 
 // 校验统计类型值
+func NewStatsInfo(db *DB) *StatsInfo {
+	return &StatsInfo{
+		db:           db,
+		Actions:      []string{"online", "network", "cpu", "mem"},
+		Scopes:       []string{"rt", "1h", "24h", "3d", "7d", "30d"},
+		RealtimeData: map[string]*list.List{"online": list.New(), "network": list.New(), "cpu": list.New(), "mem": list.New()},
+	}
+}
+
+func (s *StatsInfo) database() *DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return getDB()
+}
+
 func (s *StatsInfo) ValidAction(action string) bool {
 	return slices.Contains(s.Actions, action)
 }
@@ -75,16 +92,16 @@ func (s *StatsInfo) GetRealTime(action string) (res []any) {
 // 保存数据至数据库
 func (s *StatsInfo) SaveStatsInfo(so StatsOnline, sn StatsNetwork, sc StatsCpu, sm StatsMem) {
 	if so.Num != 0 {
-		_ = GetDB().Insert(so)
+		_ = s.database().Insert(so)
 	}
 	if sn.Up != 0 || sn.Down != 0 {
-		_ = GetDB().Insert(sn)
+		_ = s.database().Insert(sn)
 	}
 	if sc.Percent != 0 {
-		_ = GetDB().Insert(sc)
+		_ = s.database().Insert(sc)
 	}
 	if sm.Percent != 0 {
-		_ = GetDB().Insert(sm)
+		_ = s.database().Insert(sm)
 	}
 }
 
@@ -110,28 +127,28 @@ func (s *StatsInfo) GetData(action string, scope string) (res []any, err error) 
 	switch action {
 	case "online":
 		statsRes := []StatsOnline{}
-		GetDB().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
+		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
 		for _, v := range statsRes {
 			t := v.CreatedAt.Format(LayoutTimeFormatMin)
 			statsMaps[t] = v
 		}
 	case "network":
 		statsRes := []StatsNetwork{}
-		GetDB().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
+		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
 		for _, v := range statsRes {
 			t := v.CreatedAt.Format(LayoutTimeFormatMin)
 			statsMaps[t] = v
 		}
 	case "cpu":
 		statsRes := []StatsCpu{}
-		GetDB().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
+		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
 		for _, v := range statsRes {
 			t := v.CreatedAt.Format(LayoutTimeFormatMin)
 			statsMaps[t] = v
 		}
 	case "mem":
 		statsRes := []StatsMem{}
-		GetDB().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
+		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
 		for _, v := range statsRes {
 			t := v.CreatedAt.Format(LayoutTimeFormatMin)
 			statsMaps[t] = v
@@ -219,13 +236,13 @@ func (s *StatsInfo) getStatsWhere(sd *ScopeDetail) (where string) {
 func (s *StatsInfo) ClearStatsInfo(action string, ts string) (affected int64, err error) {
 	switch action {
 	case "online":
-		affected, err = GetDB().Engine().Where("created_at < ?", ts).Delete(&StatsOnline{})
+		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsOnline{})
 	case "network":
-		affected, err = GetDB().Engine().Where("created_at < ?", ts).Delete(&StatsNetwork{})
+		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsNetwork{})
 	case "cpu":
-		affected, err = GetDB().Engine().Where("created_at < ?", ts).Delete(&StatsCpu{})
+		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsCpu{})
 	case "mem":
-		affected, err = GetDB().Engine().Where("created_at < ?", ts).Delete(&StatsMem{})
+		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsMem{})
 	}
 	return affected, err
 }

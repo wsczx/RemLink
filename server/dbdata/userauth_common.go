@@ -24,7 +24,7 @@ type RemoteUser struct {
 // needOTP 决定 DisableOtp；isBlocked 为拒绝名单判断（LDAP 传 nil）
 // fillEmptyOnly=true 仅填本地空字段（LDAP），false 远端有值即覆盖（三方源语义）
 // 拉取为空的检查由各源自行完成（各源判据不同）
-func syncExternalUsers(g *Group, userType, sourceName string,
+func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 	remote map[string]RemoteUser, needOTP bool,
 	isBlocked func(string) bool, fillEmptyOnly bool) error {
 
@@ -52,9 +52,9 @@ func syncExternalUsers(g *Group, userType, sourceName string,
 		}
 
 		u := &User{}
-		if err := GetDB().Get("username", ru.ID, u); err != nil {
+		if err := db.Get("username", ru.ID, u); err != nil {
 			if utils.CheckErrNotFound(err) {
-				if err := GetDB().Insert(newUser); err != nil {
+				if err := db.Insert(newUser); err != nil {
 					base.Error("新增"+sourceName+"用户失败", ru.ID, err)
 					continue
 				}
@@ -93,7 +93,7 @@ func syncExternalUsers(g *Group, userType, sourceName string,
 		if !slices.Contains(u.Groups, g.Name) {
 			u.Groups = append(u.Groups, g.Name)
 		}
-		if err := GetDB().Save(u); err != nil {
+		if err := db.Save(u); err != nil {
 			base.Error("更新"+sourceName+"用户失败", u.Username, err)
 		} else {
 			updated++
@@ -101,13 +101,13 @@ func syncExternalUsers(g *Group, userType, sourceName string,
 	}
 	base.Info(sourceName+"用户同步完成，组:", g.Name, " 新增:", added, " 更新:", updated, " 跳过:", skipped)
 
-	return cleanupAbsentExternalUsers(g, userType, sourceName, syncedUsers, isBlocked)
+	return cleanupAbsentExternalUsers(db, g, userType, sourceName, syncedUsers, isBlocked)
 }
 
 // 清理失联用户：从组中移除；无其他组时删除
-func cleanupAbsentExternalUsers(g *Group, userType, sourceName string, syncedUsers map[string]bool, isBlocked func(string) bool) error {
+func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string, syncedUsers map[string]bool, isBlocked func(string) bool) error {
 	var localUsers []User
-	if err := GetDB().FindWhere(&localUsers, 0, 0, "type = ?", userType); err != nil {
+	if err := db.FindWhere(&localUsers, 0, 0, "type = ?", userType); err != nil {
 		base.Error("查询本地"+sourceName+"用户失败:", err)
 		return fmt.Errorf("查询本地%s用户失败: %w", sourceName, err)
 	}
@@ -120,13 +120,13 @@ func cleanupAbsentExternalUsers(g *Group, userType, sourceName string, syncedUse
 				localUser.Groups = slices.Delete(localUser.Groups, i, i+1)
 			}
 			if len(localUser.Groups) == 0 {
-				if err := GetDB().Delete(&localUser); err != nil {
+				if err := db.Delete(&localUser); err != nil {
 					base.Error("删除本地"+sourceName+"用户失败:", localUser.Username, err)
 				} else {
 					base.Info("成功删除本地"+sourceName+"用户:", localUser.Username)
 				}
 			} else {
-				if err := GetDB().Save(&localUser); err != nil {
+				if err := db.Save(&localUser); err != nil {
 					base.Error("更新用户组失败:", localUser.Username, err)
 				} else {
 					base.Info("成功从组 '"+g.Name+"' 移除用户:", localUser.Username)
@@ -164,12 +164,12 @@ type extSyncSource struct {
 	authType string // 认证步骤类型
 	name     string // 中文源名（日志用）
 	// 解析配置，返回 (是否启用同步, 同步执行函数)
-	resolve func(g *Group) (enabled bool, save func(*Group) error, err error)
+	resolve func(db *DB, g *Group) (enabled bool, save func(*Group) error, err error)
 }
 
 // 遍历所有组，对配置了该认证源且开启 sync_users 的组
 // 异步执行用户同步（四源共用）
-func syncExternalUsersBySource(src extSyncSource) {
+func syncExternalUsersBySource(db *DB, src extSyncSource) {
 	groups, err := Groups.GetAllGroups()
 	if err != nil {
 		base.Error("获取所有组失败:", err)
@@ -179,7 +179,7 @@ func syncExternalUsersBySource(src extSyncSource) {
 		if !Groups.HasAuthType(g.AuthProfile, src.authType) {
 			continue
 		}
-		enabled, save, err := src.resolve(&g)
+		enabled, save, err := src.resolve(db, &g)
 		if err != nil {
 			base.Error("解析"+src.name+"配置失败:", g.Name, err)
 			continue

@@ -14,7 +14,7 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/session"
 )
 
 // 认证会话来源标记：确保 SSO token 只能兑换 SSO 流程产生的会话
@@ -166,7 +166,7 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 		macHw = append([]byte{0x02}, macHw...)
 	}
 
-	sess := &sessdata.Session{
+	sess := &session.Session{
 		Token:           token,
 		Sid:             fmt.Sprintf("%d", time.Now().Unix()),
 		Username:        conn.Username,

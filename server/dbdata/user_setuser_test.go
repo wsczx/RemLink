@@ -26,15 +26,15 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 		OtpSecret: "OLDSECRET",
 		Status:    1,
 	}
-	ast.NoError(dbdata.GetDB().
+	ast.NoError(dbtest.DB().
 
 		// 模拟已用流量写入库
 		Insert(u))
 
 	var created dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Username", "preserve", &created))
+	ast.NoError(dbtest.DB().Get("Username", "preserve", &created))
 	created.TrafficUsed = 1000
-	ast.NoError(dbdata.GetDB().Save(&created))
+	ast.NoError(dbtest.DB().Save(&created))
 
 	// 编辑：仅改昵称与密码，不传 OtpSecret / TrafficUsed
 	edit := &dbdata.User{
@@ -48,7 +48,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 	ast.NoError(dbdata.Users.SetUser(edit))
 
 	var got dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Id", created.Id, &got))
+	ast.NoError(dbtest.DB().Get("Id", created.Id, &got))
 	ast.Equal("newnick", got.Nickname)
 	ast.Equal(int64(1000), got.TrafficUsed, "编辑不应清零流量计数(TrafficUsed)")
 	ast.Equal("OLDSECRET", got.OtpSecret, "编辑不应重生成 OTP 密钥(OtpSecret)")
@@ -62,14 +62,14 @@ func TestSetUser_ExplicitOtpSecretApplied(t *testing.T) {
 	ast.NoError(dbdata.Groups.SetGroup(&dbdata.Group{Name: "default", Status: 1, PolicyId: 1}))
 
 	u := &dbdata.User{Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "secret123", OtpSecret: "OLD", Status: 1}
-	ast.NoError(dbdata.GetDB().Insert(u))
+	ast.NoError(dbtest.DB().Insert(u))
 	var created dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Username", "rotate", &created))
+	ast.NoError(dbtest.DB().Get("Username", "rotate", &created))
 
 	edit := &dbdata.User{Id: created.Id, Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "newpwd", OtpSecret: "NEWSECRET"}
 	ast.NoError(dbdata.Users.SetUser(edit))
 
 	var got dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Id", created.Id, &got))
+	ast.NoError(dbtest.DB().Get("Id", created.Id, &got))
 	ast.Equal("NEWSECRET", got.OtpSecret, "显式传入的 OTP 密钥应被采用")
 }

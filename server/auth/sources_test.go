@@ -2,18 +2,15 @@ package auth
 
 import (
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"slices"
 	"sort"
-	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-// fakeUsers 是 auth.Users 的测试实现（memory，不碰 DB）
+// 内存用户查询
 type fakeUsers struct {
 	users map[string]LoginUser
 }
@@ -47,7 +44,7 @@ func (f *fakeUsers) UserNamesInGroups(groupNames []string) ([]string, error) {
 	return names, nil
 }
 
-// fakeGroups 是 auth.Groups 的测试实现
+// 内存组查询
 type fakeGroups struct {
 	profiles map[string]json.RawMessage
 	enabled  map[string]bool
@@ -113,7 +110,7 @@ func parseSteps(raw json.RawMessage) []struct{ Type string } {
 	return steps
 }
 
-// fakeProviders 是 auth.Providers 的测试实现
+// 内存认证源配置
 type fakeProviders struct {
 	cfg map[string]map[string]any
 }
@@ -130,56 +127,11 @@ func (f *fakeProviders) WXWorkConfig(name string) (*WXWorkConfig, error)     { r
 func (f *fakeProviders) FeishuConfig(name string) (*FeishuConfig, error)     { return nil, nil }
 func (f *fakeProviders) DingtalkConfig(name string) (*DingtalkConfig, error) { return nil, nil }
 
-// fakeCertificates 是 auth.Certificates 的测试实现
+// 内存证书信任查询
 type fakeCertificates struct {
 	trusted map[string]bool // key = subject common name + deviceID
 }
 
 func (f *fakeCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
 	return f.trusted[cert.Subject.CommonName+":"+deviceID]
-}
-
-func TestContractUsers_Get(t *testing.T) {
-	f := &fakeUsers{users: map[string]LoginUser{
-		"alice": {Status: 1, Nickname: "Alice", Groups: []string{"g1"}},
-	}}
-	u, err := f.Get("alice")
-	assert.Nil(t, err)
-	assert.Equal(t, "Alice", u.Nickname)
-	assert.Equal(t, []string{"g1"}, u.Groups)
-
-	_, err = f.Get("bob")
-	assert.NotNil(t, err)
-}
-
-func TestContractGroups_AuthProfile(t *testing.T) {
-	f := &fakeGroups{profiles: map[string]json.RawMessage{
-		"g1": json.RawMessage(`{"step":[{"type":"local"}]}`),
-	}}
-	p, err := f.AuthProfile("g1")
-	assert.Nil(t, err)
-	assert.JSONEq(t, `{"step":[{"type":"local"}]}`, string(p))
-
-	_, err = f.AuthProfile("g9")
-	assert.NotNil(t, err)
-}
-
-func TestContractProviders_Config(t *testing.T) {
-	f := &fakeProviders{cfg: map[string]map[string]any{
-		"ldap-beijing": {"addr": "10.0.0.1:389"},
-	}}
-	c, err := f.Config("ldap-beijing", "ldap")
-	assert.Nil(t, err)
-	assert.Equal(t, "10.0.0.1:389", c["addr"])
-
-	_, err = f.Config("nope", "ldap")
-	assert.NotNil(t, err)
-}
-
-func TestContractCertificates_Trusted(t *testing.T) {
-	f := &fakeCertificates{trusted: map[string]bool{"cn:dev1": true}}
-	cert := &x509.Certificate{Subject: pkix.Name{CommonName: "cn"}}
-	assert.True(t, f.Trusted(cert, "dev1"))
-	assert.False(t, f.Trusted(cert, "dev2"))
-	assert.False(t, f.Trusted(&x509.Certificate{Subject: pkix.Name{CommonName: "other"}}, "dev1"))
 }

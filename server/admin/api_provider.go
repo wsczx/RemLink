@@ -58,7 +58,7 @@ func keepProviderSecrets(newP, oldP *dbdata.Provider) {
 }
 
 // 列出所有 Provider
-func ProviderList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	pageSize := dbdata.PageSize
@@ -90,7 +90,7 @@ func ProviderList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回所有启用的 Provider 名称（可按类型过滤）
-func ProviderNames(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderNames(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	typ := r.FormValue("type")
 	names := dbdata.Providers.NamesByType(typ)
@@ -104,7 +104,7 @@ func ProviderNames(w http.ResponseWriter, r *http.Request) {
 }
 
 // 获取单个 Provider 详情
-func ProviderDetail(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderDetail(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return
@@ -145,7 +145,7 @@ func providerCallbackUrl(r *http.Request) string {
 }
 
 // 新增或更新 Provider
-func ProviderSet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderSet(w http.ResponseWriter, r *http.Request) {
 	v := &dbdata.Provider{}
 	if err := readJSON(w, r, 1<<16, v); err != nil {
 		return
@@ -168,7 +168,7 @@ func ProviderSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // 删除 Provider
-func ProviderDel(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderDel(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return

@@ -7,6 +7,14 @@ import (
 )
 
 // 初始化加密密钥与数据库
+// 初始化存储层并返回绑定的 DB 实例
+func Open() (*DB, error) {
+	if err := Start(); err != nil {
+		return nil, err
+	}
+	return getDB(), nil
+}
+
 func Start() error {
 	security.SetDir(".")
 	if err := security.LoadKey(); err != nil {
@@ -39,5 +47,5 @@ func Start() error {
 }
 
 func Stop() error {
-	return GetDB().Engine().Close()
+	return getDB().Engine().Close()
 }

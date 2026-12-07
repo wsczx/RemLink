@@ -8,10 +8,10 @@ import (
 )
 
 // 返回所有策略的分页列表
-func PolicyList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyList(w http.ResponseWriter, r *http.Request) {
 	page, pageSize := parsePaging(r)
-	datas, count, ok := findPage(w, &dbdata.Policy{}, page, pageSize, "")
-	if !ok {
+	datas, count, err := dbdata.Policies.FindPage(page, pageSize, "")
+	if !checkPageError(w, err) {
 		return
 	}
 
@@ -62,29 +62,34 @@ func PolicyList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回已启用策略的 ID-名称列表（供用户/组编辑下拉选择）
-func PolicyNames(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyNames(w http.ResponseWriter, r *http.Request) {
 	names := dbdata.Policies.GetPolicyNames()
 	listResp(w, len(names), 0, names)
 }
 
 // 返回全部策略的 ID-名称列表（含停用，供管理列表筛选使用）
-func AllPolicyNames(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AllPolicyNames(w http.ResponseWriter, r *http.Request) {
 	names := dbdata.Policies.GetAllPolicyNames()
 	listResp(w, len(names), 0, names)
 }
 
 // 获取单个策略的详细信息
-func PolicyDetail(w http.ResponseWriter, r *http.Request) {
-	detailByID[dbdata.Policy](w, r, "Id错误")
+func (a *Api) PolicyDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "Id错误")
+	if !ok {
+		return
+	}
+	data, err := dbdata.Policies.GetByID(id)
+	detailResp(w, data, err, "Id错误")
 }
 
 // 新增或更新策略配置
-func PolicySet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicySet(w http.ResponseWriter, r *http.Request) {
 	v := &dbdata.Policy{}
 	if err := readJSON(w, r, 1<<23, v); err != nil { // 8MB
 		return
 	}
-	if err := dbdata.Policies.SetPolicy(v); err != nil {
+	if err := a.Service.SavePolicy(v); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -93,7 +98,7 @@ func PolicySet(w http.ResponseWriter, r *http.Request) {
 }
 
 // 删除指定策略（需检查是否被引用）
-func PolicyDel(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyDel(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return
@@ -114,7 +119,7 @@ func PolicyDel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p := &dbdata.Policy{}
-	dbdata.Policies.Get(id, p)
+	dbdata.Policies.FindByID(id, p)
 
 	if err := dbdata.Policies.Delete(id); err != nil {
 		RespError(w, RespInternalErr, err)
@@ -125,14 +130,14 @@ func PolicyDel(w http.ResponseWriter, r *http.Request) {
 }
 
 // 复制策略
-func PolicyCopy(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyCopy(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return
 	}
 
 	var orig dbdata.Policy
-	err := dbdata.Policies.Get(id, &orig)
+	err := dbdata.Policies.FindByID(id, &orig)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -142,7 +147,7 @@ func PolicyCopy(w http.ResponseWriter, r *http.Request) {
 	copy := orig
 	copy.Id = 0
 	copy.Name = orig.Name + " (副本)"
-	err = dbdata.Policies.SetPolicy(&copy)
+	err = a.Service.SavePolicy(&copy)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -153,7 +158,7 @@ func PolicyCopy(w http.ResponseWriter, r *http.Request) {
 }
 
 // 将策略反向应用到指定用户组
-func PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
 	type Req struct {
 		PolicyId int   `json:"policy_id"`
 		GroupIds []int `json:"group_ids"`
@@ -180,7 +185,7 @@ func PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "策略已停用，无法应用到用户组")
 		return
 	}
-	successCount, err := dbdata.Groups.SetPolicy(req.GroupIds, req.PolicyId)
+	successCount, err := a.Service.ApplyGroupPolicy(req.GroupIds, req.PolicyId)
 	if err != nil {
 		RespError(w, RespInternalErr, err.Error())
 		return
@@ -191,7 +196,7 @@ func PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 // 将策略反向应用到指定用户
-func PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
 	type Req struct {
 		PolicyId int   `json:"policy_id"`
 		UserIds  []int `json:"user_ids"`
@@ -218,7 +223,7 @@ func PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "策略已停用，无法应用到用户")
 		return
 	}
-	successCount, err := dbdata.Users.SetPolicy(req.UserIds, req.PolicyId)
+	successCount, err := a.Service.ApplyUserPolicy(req.UserIds, req.PolicyId)
 	if err != nil {
 		RespError(w, RespInternalErr, err.Error())
 		return
@@ -229,7 +234,7 @@ func PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // 查询策略被哪些组/用户引用
-func PolicyUsedBy(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyUsedBy(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return
@@ -246,7 +251,7 @@ func PolicyUsedBy(w http.ResponseWriter, r *http.Request) {
 }
 
 // 将指定用户组从该策略移出（仅清除当前引用本策略的组）
-func PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
 	type Req struct {
 		PolicyId int   `json:"policy_id"`
 		GroupIds []int `json:"group_ids"`
@@ -281,7 +286,7 @@ func PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 // 将指定用户从该策略移出（仅清除当前引用本策略的用户）
-func PolicyRemoveFromUsers(w http.ResponseWriter, r *http.Request) {
+func (a *Api) PolicyRemoveFromUsers(w http.ResponseWriter, r *http.Request) {
 	type Req struct {
 		PolicyId int   `json:"policy_id"`
 		UserIds  []int `json:"user_ids"`

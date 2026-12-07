@@ -334,6 +334,7 @@
 <script>
 import draggable from 'vuedraggable'
 import axios from 'axios'
+import { fetchAllPages } from '../plugins/fetch-all'
 
 export default {
   name: 'PolicyForm',
@@ -375,7 +376,7 @@ export default {
     },
     loadOtherPolicies() {
       if (this.otherPolicies.length > 0) return
-      axios.get('/policy/list', { params: { page: 1, page_size: 9999 } }).then(resp => {
+      fetchAllPages('/policy/list').then(resp => {
         const datas = (resp.data.data && resp.data.data.datas) || []
         this.otherPolicies = datas
           .filter(p => p.id !== this.form.id)

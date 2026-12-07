@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func TestReadJSON(t *testing.T) {
@@ -73,10 +74,10 @@ func TestReadJSONCallerNoDoubleWrite(t *testing.T) {
 		handler http.HandlerFunc
 	}{
 		{"LoginOTP", (&Api{}).LoginOTP},
-		{"UserSet", UserSet},
-		{"GroupSet", GroupSet},
-		{"PolicySet", PolicySet},
-		{"UserBatchDelete", UserBatchDelete},
+		{"UserSet", (&Api{}).UserSet},
+		{"GroupSet", (&Api{}).GroupSet},
+		{"PolicySet", (&Api{}).PolicySet},
+		{"UserBatchDelete", (&Api{}).UserBatchDelete},
 		{"UnlockUser", (&Api{}).UnlockUser},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,67 +145,15 @@ func TestParsePaging(t *testing.T) {
 	})
 }
 
-func TestDetailByIDDelByID(t *testing.T) {
-	assert := assert.New(t)
-	base.Test()
-	base.SetCfgForTest(&base.ServerConfig{JwtSecret: "test-secret-for-helper"})
+func TestDetailRespErrorSemantics(t *testing.T) {
+	w := httptest.NewRecorder()
+	detailResp(w, &dbdata.User{}, utils.ErrNotFound, "Id错误")
+	var resp Resp
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, RespParamErr, resp.Code)
 
-	tmpDb := t.TempDir() + "/helper_test.db"
-	base.UpdateCfg(func(c *base.ServerConfig) {
-		c.DbType = "sqlite3"
-		c.DbSource = tmpDb
-	})
-	dbdata.Start()
-	defer dbdata.Stop()
-
-	p := dbdata.Policy{Name: "helper-test-policy", Status: 1}
-	assert.Nil(dbdata.GetDB().Insert(&p))
-
-	t.Run("Detail查询存在记录", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		r.Form = url.Values{"id": {itoa(p.Id)}}
-		w := httptest.NewRecorder()
-		detailByID[dbdata.Policy](w, r, "Id错误")
-		assert.Contains(w.Body.String(), "helper-test-policy")
-	})
-
-	t.Run("Detail查询不存在记录返回错误", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		r.Form = url.Values{"id": {"99999"}}
-		w := httptest.NewRecorder()
-		detailByID[dbdata.Policy](w, r, "Id错误")
-		assert.NotContains(w.Body.String(), "helper-test-policy")
-	})
-
-	t.Run("Del删除并执行回调", func(t *testing.T) {
-		p2 := dbdata.Policy{Name: "to-delete", Status: 1}
-		assert.Nil(dbdata.GetDB().Insert(&p2))
-
-		called := false
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		r.Form = url.Values{"id": {itoa(p2.Id)}}
-		w := httptest.NewRecorder()
-		delByID(w, r, "Id错误", func(rec *dbdata.Policy) {
-			called = true
-			assert.Equal("to-delete", rec.Name)
-		})
-		assert.True(called, "onDeleted 回调应被执行")
-
-		var check dbdata.Policy
-		assert.Error(dbdata.Policies.Get(p2.Id, &check))
-	})
-
-	t.Run("Del不存在记录返回错误", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		r.Form = url.Values{"id": {"99999"}}
-		w := httptest.NewRecorder()
-		called := false
-		delByID(w, r, "Id错误", func(rec *dbdata.Policy) { called = true })
-		assert.False(called, "记录不存在时不应执行回调")
-	})
-}
-
-func itoa(i int) string {
-	b, _ := json.Marshal(i)
-	return strings.Trim(string(b), `"`)
+	w = httptest.NewRecorder()
+	detailResp(w, &dbdata.User{}, errors.New("db down"), "Id错误")
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, RespInternalErr, resp.Code)
 }

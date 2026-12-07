@@ -15,8 +15,38 @@ import (
 // 用户与设备映射的存储入口
 type UserStore struct{ *table[User] }
 
+// 按条件分页查询
+func (st *UserStore) FindPage(page, pageSize int, where string, args ...any) ([]User, int, error) {
+	var dest []User
+	var count int
+	var err error
+	if where != "" {
+		count = st.database().CountWhere(&User{}, where, args...)
+		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+	} else {
+		count = st.database().Count(&User{})
+		err = st.database().Find(&dest, pageSize, page)
+	}
+	if dest == nil {
+		dest = []User{}
+	}
+	return dest, count, err
+}
+
+func (st *UserStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 用户与设备映射的存储入口实例，由 SetDB 注入持久化实现
 var Users = &UserStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewUserStore(db *DB) *UserStore {
+	return &UserStore{table: &table[User]{db: db}}
+}
 
 func (u *User) IsExpired() bool {
 	return utils.IsExpired(u.LimitTime)
@@ -107,7 +137,7 @@ func (st *UserStore) SetUser(v *User) error {
 
 	if v.PolicyId > 0 {
 		var policy Policy
-		if err := GetDB().Get("Id", v.PolicyId, &policy); err != nil {
+		if err := st.database().Get("Id", v.PolicyId, &policy); err != nil {
 			return errors.New("引用的策略不存在")
 		}
 		if policy.Status != 1 {
@@ -117,7 +147,7 @@ func (st *UserStore) SetUser(v *User) error {
 
 	// 检查用户名是否重复
 	var exist User
-	err = GetDB().Get("Username", v.Username, &exist)
+	err = st.database().Get("Username", v.Username, &exist)
 	if err == nil {
 		if v.Id == 0 || exist.Id != v.Id {
 			return errors.New("用户名已存在")
@@ -125,7 +155,7 @@ func (st *UserStore) SetUser(v *User) error {
 	}
 
 	var old User
-	isUpdate := v.Id > 0 && GetDB().Get("Id", v.Id, &old) == nil
+	isUpdate := v.Id > 0 && st.database().Get("Id", v.Id, &old) == nil
 	pwdChanged := !isUpdate || v.PinCode != old.PinCode
 	groupsChanged := isUpdate && !sameGroups(v.Groups, old.Groups)
 
@@ -140,9 +170,9 @@ func (st *UserStore) SetUser(v *User) error {
 
 	v.UpdatedAt = time.Now()
 	if v.Id > 0 {
-		err = GetDB().Save(v)
+		err = st.database().Save(v)
 	} else {
-		err = GetDB().Insert(v)
+		err = st.database().Insert(v)
 	}
 	if err == nil {
 
@@ -159,7 +189,7 @@ func (st *UserStore) SetUser(v *User) error {
 // 从所有用户的组列表中移除已删除的组
 func (st *UserStore) RemoveGroupFromUsers(groupName string) error {
 	var users []User
-	if err := GetDB().Find(&users, 0, 0); err != nil {
+	if err := st.database().Find(&users, 0, 0); err != nil {
 		return err
 	}
 	for i := range users {
@@ -169,7 +199,7 @@ func (st *UserStore) RemoveGroupFromUsers(groupName string) error {
 		if idx := slices.Index(users[i].Groups, groupName); idx >= 0 {
 			users[i].Groups = slices.Delete(users[i].Groups, idx, idx+1)
 		}
-		if err := GetDB().Save(&users[i]); err != nil {
+		if err := st.database().Save(&users[i]); err != nil {
 			return err
 		}
 	}
@@ -186,7 +216,7 @@ func (st *UserStore) InGroups(groups []string) ([]User, error) {
 		want[g] = true
 	}
 	var allUsers []User
-	if err := GetDB().Find(&allUsers, 0, 0); err != nil {
+	if err := st.database().Find(&allUsers, 0, 0); err != nil {
 		return nil, err
 	}
 	var matched []User
@@ -228,7 +258,7 @@ func (st *UserStore) StatsWhere(where string, args ...any) (UserStats, error) {
 	if where != "" {
 		sql += " WHERE " + where
 	}
-	if _, err := GetDB().Engine().SQL(sql, args...).Get(&s); err != nil {
+	if _, err := st.database().Engine().SQL(sql, args...).Get(&s); err != nil {
 		return s, err
 	}
 	return s, nil
@@ -236,18 +266,18 @@ func (st *UserStore) StatsWhere(where string, args ...any) (UserStats, error) {
 
 // 返回引用了指定策略的用户数量
 func (st *UserStore) CountByPolicy(policyId int) int {
-	return GetDB().CountWhere(&User{}, "policy_id=?", policyId)
+	return st.database().CountWhere(&User{}, "policy_id=?", policyId)
 }
 
 // 按 ID 加载用户
-func (st *UserStore) Get(id int, dest *User) error {
-	return GetDB().Get("Id", id, dest)
+func (st *UserStore) FindByID(id int, dest *User) error {
+	return st.database().Get("Id", id, dest)
 }
 
 // 按 ID 加载用户，返回指针
 func (st *UserStore) GetByID(id int) (*User, error) {
 	var u User
-	if err := st.Get(id, &u); err != nil {
+	if err := st.FindByID(id, &u); err != nil {
 		return nil, err
 	}
 	return &u, nil
@@ -255,22 +285,22 @@ func (st *UserStore) GetByID(id int) (*User, error) {
 
 // 按用户名加载用户
 func (st *UserStore) GetByUsername(name string, dest *User) error {
-	return GetDB().Get("Username", name, dest)
+	return st.database().Get("Username", name, dest)
 }
 
 // 按手机号加载用户
 func (st *UserStore) GetByPhone(phone string, dest *User) error {
-	return GetDB().Get("Phone", phone, dest)
+	return st.database().Get("Phone", phone, dest)
 }
 
 // 返回全量用户列表
 func (st *UserStore) FindAll(dest *[]User) error {
-	return GetDB().Find(dest, 0, 0)
+	return st.database().Find(dest, 0, 0)
 }
 
 // 返回用户总行数
 func (st *UserStore) Count() int {
-	return GetDB().Count(&User{})
+	return st.database().Count(&User{})
 }
 
 // 批量把用户改挂到指定策略
@@ -320,6 +350,19 @@ func (st *UserStore) ByIDs(ids []int) ([]User, error) {
 	}
 	return users, nil
 }
+
+// 批量插入用户记录
+func (st *UserStore) InsertBatch(v any) error {
+	_, err := st.engine().Insert(v)
+	return err
+}
+
+// 按主键删除记录
+func (st *UserStore) Delete(id int) error {
+	_, err := st.engine().ID(id).Delete(&User{})
+	return err
+}
+
 func (st *UserStore) DeleteUsersByIDs(ids []int) (int64, error) {
 	return st.engine().In("id", ids).Delete(&User{})
 }
@@ -331,6 +374,15 @@ func (st *UserStore) UpdatePassword(username, hashed string) error {
 		Update(&User{PinCode: hashed, ForcePwd: false})
 	return err
 }
+
+// 重置二次验证密钥并启用二次验证
+func (st *UserStore) ResetOTP(username, secret string) error {
+	_, err := st.engine().Where("username = ?", username).
+		Cols("otp_secret", "disable_otp").
+		Update(&User{OtpSecret: secret, DisableOtp: false})
+	return err
+}
+
 func (st *UserStore) SetForcePwd(username string, force bool) error {
 	_, err := st.engine().Where("username = ?", username).
 		Cols("change_pwd").

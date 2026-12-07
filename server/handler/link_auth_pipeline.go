@@ -11,7 +11,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-// 认证阶段名前缀，用于过滤错误信息
+// 认证阶段前缀
 var stepNamePrefixes = []string{
 	"cert:", "local:", "ldap:", "radius:", "otp:", "wxwork:", "feishu:", "saml:", "admin:",
 }

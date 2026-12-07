@@ -371,6 +371,7 @@
 
 <script>
 import axios from "axios";
+import { fetchAllPages } from "../../plugins/fetch-all";
 import PolicyForm from "@/components/PolicyForm";
 
 export default {
@@ -515,14 +516,14 @@ export default {
       });
     },
     loadGroups() {
-      axios.get('/group/list', { params: { page: 1, page_size: 9999 } }).then(resp => {
+      fetchAllPages('/group/list').then(resp => {
         this.allGroups = (resp.data.data.datas || []).map(g => ({
           id: g.id, name: g.name, policy_id: g.policy_id
         }));
       }).catch(() => { });
     },
     loadUsers() {
-      axios.get('/user/list', { params: { page: 1, page_size: 9999 } }).then(resp => {
+      fetchAllPages('/user/list').then(resp => {
         this.allUsers = (resp.data.data.datas || []).map(u => ({
           id: u.id, username: u.username, nickname: u.nickname, policy_id: u.policy_id
         }));

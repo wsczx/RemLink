@@ -18,8 +18,38 @@ import (
 // 策略与流量配额的存储入口
 type PolicyStore struct{ *table[Policy] }
 
+// 按条件分页查询
+func (st *PolicyStore) FindPage(page, pageSize int, where string, args ...any) ([]Policy, int, error) {
+	var dest []Policy
+	var count int
+	var err error
+	if where != "" {
+		count = st.database().CountWhere(&Policy{}, where, args...)
+		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+	} else {
+		count = st.database().Count(&Policy{})
+		err = st.database().Find(&dest, pageSize, page)
+	}
+	if dest == nil {
+		dest = []Policy{}
+	}
+	return dest, count, err
+}
+
+func (st *PolicyStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 策略与流量配额的存储入口实例，由 SetDB 注入持久化实现
 var Policies = &PolicyStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewPolicyStore(db *DB) *PolicyStore {
+	return &PolicyStore{table: &table[Policy]{db: db}}
+}
 
 // 端口规则校验用的预编译正则，避免每次解析策略时重复编译
 var (
@@ -61,7 +91,7 @@ func (st *PolicyStore) clearTrafficResetAt(policyId int) {
 	}
 
 	for username := range usernames {
-		if _, err := GetDB().Engine().Where("username=?", username).
+		if _, err := st.database().Engine().Where("username=?", username).
 			Cols("traffic_reset_at").
 			Update(&User{}); err != nil {
 			base.Error("清除流量重置标记失败:", username, err)
@@ -124,7 +154,7 @@ func nextTrafficReset(period string, from time.Time) time.Time {
 // 根据 ID 加载策略并补齐 FakeDNS 规则
 func (st *PolicyStore) LoadPolicyById(id int) (*Policy, error) {
 	p := &Policy{}
-	err := st.Get(id, p)
+	err := st.FindByID(id, p)
 	if err != nil {
 		return nil, fmt.Errorf("策略加载失败: %w", err)
 	}
@@ -417,7 +447,7 @@ func (st *PolicyStore) persistPolicy(p *Policy) error {
 		return st.Insert(p)
 	}
 	var old Policy
-	if err := st.Get(p.Id, &old); err == nil {
+	if err := st.FindByID(p.Id, &old); err == nil {
 		if old.TrafficReset != p.TrafficReset || old.TrafficQuota != p.TrafficQuota {
 			st.clearTrafficResetAt(p.Id)
 		}
@@ -478,7 +508,7 @@ func (st *PolicyStore) QuotaExceeded(username string, p *Policy) (bool, int64) {
 		next := nextTrafficReset(p.TrafficReset, now)
 		if !next.IsZero() {
 
-			if _, err := GetDB().Engine().Where("username=? AND traffic_reset_at IS NULL", username).
+			if _, err := st.database().Engine().Where("username=? AND traffic_reset_at IS NULL", username).
 				Cols("traffic_reset_at").
 				Update(&User{TrafficResetAt: &next}); err != nil {
 				base.Error("初始化流量重置时间失败:", username, err)
@@ -489,7 +519,7 @@ func (st *PolicyStore) QuotaExceeded(username string, p *Policy) (bool, int64) {
 		next := nextTrafficReset(p.TrafficReset, now)
 		if !next.IsZero() {
 
-			if _, err := GetDB().Engine().Where("username=? AND traffic_reset_at=?", username, u.TrafficResetAt.Format("2006-01-02 15:04:05")).
+			if _, err := st.database().Engine().Where("username=? AND traffic_reset_at=?", username, u.TrafficResetAt.Format("2006-01-02 15:04:05")).
 				Cols("traffic_used", "traffic_reset_at").
 				Update(&User{TrafficUsed: 0, TrafficResetAt: &next}); err != nil {
 				base.Error("重置流量计数失败:", username, err)
@@ -512,7 +542,7 @@ func (st *PolicyStore) ResetTrafficUsed(username string, p *Policy) error {
 	mu := userTrafficMu(username)
 	mu.Lock()
 	defer mu.Unlock()
-	_, err := GetDB().Engine().Where("username=?", username).
+	_, err := st.database().Engine().Where("username=?", username).
 		Cols("traffic_used", "traffic_reset_at").
 		Update(&User{TrafficUsed: 0, TrafficResetAt: &next})
 	return err
@@ -528,7 +558,7 @@ func (st *PolicyStore) AddTrafficUsed(username string, delta int64) {
 	defer mu.Unlock()
 	var lastErr error
 	for attempt := range 5 {
-		_, err := GetDB().Engine().Exec("UPDATE user SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
+		_, err := st.database().Engine().Exec("UPDATE user SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
 		if err == nil {
 			return
 		}
@@ -546,28 +576,28 @@ func (st *PolicyStore) AddTrafficUsed(username string, delta int64) {
 }
 
 // 按 ID 加载策略（不附加 FakeDNS 规则，区别于 LoadPolicyById）
-func (st *PolicyStore) Get(id int, dest *Policy) error {
-	return GetDB().Get("Id", id, dest)
+func (st *PolicyStore) FindByID(id int, dest *Policy) error {
+	return st.database().Get("Id", id, dest)
 }
 
 // 按名称加载策略
 func (st *PolicyStore) ByName(name string, dest *Policy) error {
-	return GetDB().Get("Name", name, dest)
+	return st.database().Get("Name", name, dest)
 }
 
 // 按 ID 删除策略
 func (st *PolicyStore) Delete(id int) error {
-	return GetDB().Delete(&Policy{Id: id})
+	return st.database().Delete(&Policy{Id: id})
 }
 
 // 返回启用状态的策略数量
 func (st *PolicyStore) CountActive() int {
-	return GetDB().CountWhere(&Policy{}, "status=1")
+	return st.database().CountWhere(&Policy{}, "status=1")
 }
 
 // 返回全量策略列表
 func (st *PolicyStore) FindAll(dest *[]Policy) error {
-	return GetDB().Find(dest, 0, 0)
+	return st.database().Find(dest, 0, 0)
 }
 
 var ErrPolicyNotFound = errors.New("策略不存在")
@@ -575,7 +605,7 @@ var ErrPolicyNotFound = errors.New("策略不存在")
 // 按 ID 加载策略
 func (st *PolicyStore) GetByID(id int) (*Policy, error) {
 	p := &Policy{}
-	if err := st.Get(id, p); err != nil {
+	if err := st.FindByID(id, p); err != nil {
 		if utils.CheckErrNotFound(err) {
 			return nil, ErrPolicyNotFound
 		}

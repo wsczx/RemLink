@@ -9,7 +9,7 @@ import (
 )
 
 // 返回加密状态
-func SecretStatus(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SecretStatus(w http.ResponseWriter, r *http.Request) {
 	enabled := security.IsEnabled()
 	dbEncrypted := dbdata.Secrets.HasEncryptedData()
 	RespSuccess(w, map[string]any{
@@ -21,7 +21,7 @@ func SecretStatus(w http.ResponseWriter, r *http.Request) {
 
 // 生成密钥并加密全库敏感数据
 // 密钥目录通过 REMLINK_ENCRYPTION_KEY_DIR 环境变量配置，默认保存在工作目录
-func SecretEnable(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SecretEnable(w http.ResponseWriter, r *http.Request) {
 	if security.IsEnabled() {
 		RespError(w, RespParamErr, "加密已启用")
 		return
@@ -47,7 +47,7 @@ func SecretEnable(w http.ResponseWriter, r *http.Request) {
 }
 
 // 上传密钥并加密全库敏感数据
-func SecretUpload(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SecretUpload(w http.ResponseWriter, r *http.Request) {
 	if security.IsEnabled() {
 		RespError(w, RespParamErr, "加密已启用")
 		return
@@ -81,7 +81,7 @@ func SecretUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // 解密全库敏感数据并删除密钥
-func SecretDisable(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SecretDisable(w http.ResponseWriter, r *http.Request) {
 	if !security.IsEnabled() {
 		RespError(w, RespParamErr, "加密未启用")
 		return

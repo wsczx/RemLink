@@ -1,7 +1,5 @@
 package auth
 
-import "fmt"
-
 type FeishuAuth struct {
 	FeishuConfig
 }
@@ -9,22 +7,25 @@ type FeishuAuth struct {
 func (a *FeishuAuth) Name() string { return "feishu" }
 
 func (a *FeishuAuth) Authenticate(ctx *Context) (StepResult, error) {
-	// config_feishu.go 中的 GetFeishuUser 返回 (userID, name, error)，直接使用
+	// config_feishu.go 中的 GetUser 返回 (userID, name, error)，直接使用
 	sso := &SSOAuth{
 		nickname:          "飞书",
 		ssoType:           "feishu",
 		useDefaultBrowser: a.UseDefaultBrowser,
-		getUser:           a.GetFeishuUser,
-		checkDept:         func(userID string, depts []string) (bool, error) { return true, nil },
-		checkBlocked: func(userID string, blocked []string) error {
-			if len(blocked) > 0 {
-				return fmt.Errorf("用户在被拒绝的用户ID列表中")
+		getUser:           a.GetUser,
+		checkDept: func(userID string, depts []string) (bool, error) {
+			token, err := a.GetAppAccessToken()
+			if err != nil {
+				return false, err
 			}
-			return nil
+			return a.CheckUserDepartment(token, userID, depts)
 		},
-		parseDepts:        func() []string { return nil },
-		parseAllowedUsers: func() []string { return nil },
-		parseBlocked:      func() []string { return nil },
+		checkBlocked: func(userID string, blocked []string) error {
+			return a.CheckUserID(userID, blocked)
+		},
+		parseDepts:        a.ParseDepartments,
+		parseAllowedUsers: a.ParseAllowedUserIDs,
+		parseBlocked:      a.ParseBlockedUserIDs,
 	}
 	return sso.Authenticate(ctx)
 }

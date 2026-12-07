@@ -6,6 +6,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,10 +69,19 @@ func TestFakeAuthenticatorCert(t *testing.T) {
 	assert.ErrorContains(t, err, "证书验证失败")
 
 	ctx.Sources.Certificates.(*fakeCertificates).trusted["alice:"] = true
+	limit := time.Now().Add(time.Hour)
+	ctx.Sources.Users.(*fakeUsers).users["alice"] = LoginUser{
+		Username: "alice", Nickname: "Alice", Status: 1, Groups: []string{"staff"}, LimitTime: &limit,
+	}
 	result, err = (&CertAuth{}).Authenticate(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, StepPass, result)
 	assert.Equal(t, "alice", ctx.Identity)
+	require.NotNil(t, ctx.UserInfo)
+	assert.Equal(t, "alice", ctx.UserInfo.Username)
+	assert.Equal(t, "Alice", ctx.UserInfo.Nickname)
+	assert.Equal(t, &limit, ctx.UserInfo.LimitTime)
+	assert.Equal(t, "Alice", ctx.Conn.Nickname)
 }
 
 func TestFakeAuthenticatorSMSNoPhone(t *testing.T) {

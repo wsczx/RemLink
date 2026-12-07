@@ -7,7 +7,6 @@ type WebVPNManager struct {
 	apps    *AppStore
 	session *AuthSessions
 	audit   *AuditBatcher
-	revoker *Revoker
 }
 
 func NewManager() *WebVPNManager {
@@ -16,7 +15,6 @@ func NewManager() *WebVPNManager {
 		session: NewAuthSessions(),
 		audit:   NewAuditBatcher(),
 	}
-	m.revoker = &Revoker{mgr: m}
 	return m
 }
 
@@ -37,5 +35,3 @@ func (m *WebVPNManager) Apps() *AppStore { return m.apps }
 func (m *WebVPNManager) Session() *AuthSessions { return m.session }
 
 func (m *WebVPNManager) Audit() *AuditBatcher { return m.audit }
-
-func (m *WebVPNManager) Revoker() *Revoker { return m.revoker }

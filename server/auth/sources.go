@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// Sources 是认证域需要的数据来源，由 app 构造时注入，零 dbdata 依赖
+// 认证域数据来源
 type Sources struct {
 	Users        Users
 	Groups       Groups
@@ -13,14 +13,14 @@ type Sources struct {
 	Certificates Certificates
 }
 
-// Users 是认证域需要的用户能力（与 admin 的 CRUD 接口完全分离）
+// 用户查询能力
 type Users interface {
 	Get(name string) (LoginUser, error)
 	Label(username, nickname string) string // 用于日志展示的账号昵称
 	UserNamesInGroups(groupNames []string) ([]string, error)
 }
 
-// Groups 是认证域需要的组能力（AuthProfile 用于构建认证管道）
+// 组查询能力
 type Groups interface {
 	Enabled(name string) (bool, error) // 组是否启用
 	AuthProfile(name string) (json.RawMessage, error)
@@ -30,7 +30,7 @@ type Groups interface {
 	HasAuthType(authProfile json.RawMessage, authType string) bool
 }
 
-// Providers 是认证域需要的外部认证源配置能力
+// 认证源配置查询能力
 type Providers interface {
 	Config(name, typ string) (map[string]any, error)
 	WXWorkConfig(name string) (*WXWorkConfig, error)
@@ -38,7 +38,7 @@ type Providers interface {
 	DingtalkConfig(name string) (*DingtalkConfig, error)
 }
 
-// Certificates 是认证域需要的证书信任能力
+// 客户端证书信任查询
 type Certificates interface {
 	Trusted(cert *x509.Certificate, deviceID string) bool
 }

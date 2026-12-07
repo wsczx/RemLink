@@ -21,13 +21,33 @@ var (
 	initMu sync.Mutex
 )
 
-func GetDB() *DB {
+func getDB() *DB {
 	return db.Load()
 }
 
 // 注入持久化
 func SetDB(s *DB) {
 	db.Store(s)
+	bindGlobalStores(s)
+}
+
+func bindGlobalStores(s *DB) {
+	if s == nil || s.engine == nil {
+		return
+	}
+	Users = NewUserStore(s)
+	Groups = NewGroupStore(s)
+	Policies = NewPolicyStore(s)
+	Settings = NewSettingStore(s)
+	Providers = NewProviderStore(s)
+	IpMaps = NewIpMapStore(s)
+	AdminLogs = NewAdminOpLogStore(s)
+	Audits = NewAccessAuditStore(s)
+	Certs = NewCertStore(s)
+	WebVpn = NewWebVpnStore(s)
+	Secrets = NewSecretStore(s)
+	StatsInfoIns = NewStatsInfo(s)
+	UserActLogIns = NewUserActLogProcess(s)
 }
 
 func TableModels() []any {
@@ -119,7 +139,7 @@ func initData() error {
 }
 
 func addInitData() error {
-	sess := GetDB().Engine().NewSession()
+	sess := getDB().Engine().NewSession()
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
 		return err

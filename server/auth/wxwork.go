@@ -13,7 +13,7 @@ func (a *WXWorkAuth) Authenticate(ctx *Context) (StepResult, error) {
 		nickname:          "企业微信",
 		ssoType:           "wxwork",
 		useDefaultBrowser: a.UseDefaultBrowser,
-		getUser:           a.GetWeworkUser,
+		getUser:           a.GetUser,
 		checkDept: func(userID string, depts []string) (bool, error) {
 			ids, err := intsFromStrs(depts)
 			if err != nil {

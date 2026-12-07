@@ -1,13 +1,4 @@
-// 将 auth.PipelineResult 的挑战信息收敛为与渲染格式无关的ChallengeView
-// 再由各端序列化为 XML / WebAuth-JSON / Portal-JSON
-// 本文件只负责"挑战如何渲染"，不负责流程分发与锁定计数
-//
-// 分层关系（与 AuthFlow 的边界）：
-// - authflow.go 的 Flow 负责"按 StepPass/Fail/Pending 分发 + 统一锁定计数 +
-// 存挑战断点"，分发到各端的 OnChallenge 回调；
-// - 本文件是各端 OnChallenge 回调内部共用的序列化工具：BuildChallengeView
-// 构造一次与格式无关的挑战模型，ToXML/ToWebAuthJSON/ToPortalJSON 是三种序列化出口
-// 挑战字段来源唯一，各端渲染差异（XML 标签 / JSON 字段名 / 状态码）收敛到各自的 ToXxx 方法
+// 挑战视图的 XML/JSON 序列化
 
 package handler
 
@@ -124,12 +115,11 @@ func (v *ChallengeView) ToXML() RequestData {
 	case auth.ChallengeSSO:
 		data.SsoType = v.SsoType
 	case auth.ChallengeForcePwd:
-		// 强制改密仅需 Group/Groups，ServerAddr 由调用方按 r 注入，无需额外字段
 	}
 	return data
 }
 
-// 序列化为 WebAuth 前端契约（status / hint / message / phone_masked）文案来源唯一
+// WebAuth 前端契约
 func (v *ChallengeView) ToWebAuthJSON() map[string]any {
 	body := map[string]any{
 		"status":  challengeStatus(v.Type, "change_pwd"),

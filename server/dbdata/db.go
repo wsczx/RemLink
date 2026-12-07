@@ -16,7 +16,9 @@ func NewDB(engine *xorm.Engine) *DB { return &DB{engine: engine} }
 // 返回底层 xorm 引擎，供封装未覆盖的复杂查询/事务/原生 SQL 使用
 func (s *DB) Engine() *xorm.Engine { return s.engine }
 
-func SetShowSQL(on bool) { GetDB().Engine().ShowSQL(on) }
+func (s *DB) SetShowSQL(on bool) { s.engine.ShowSQL(on) }
+
+func SetShowSQL(on bool) { getDB().SetShowSQL(on) }
 
 func (s *DB) Insert(v any) error {
 	_, err := s.engine.InsertOne(v)
@@ -87,10 +89,29 @@ func getOne(engine *xorm.Engine, where string, dest any, args ...any) error {
 	return nil
 }
 
-type table[T any] struct{}
+type table[T any] struct{ db *DB }
+
+func (t *table[T]) database() *DB {
+	if t == nil {
+		return getDB()
+	}
+	if t.db != nil && t.db.engine != nil {
+		return t.db
+	}
+	return getDB()
+}
 
 func (t *table[T]) engine() *xorm.Engine {
-	if s := GetDB(); s != nil {
+	if t == nil {
+		if s := getDB(); s != nil {
+			return s.engine
+		}
+		return nil
+	}
+	if t.db != nil && t.db.engine != nil {
+		return t.db.engine
+	}
+	if s := getDB(); s != nil {
 		return s.engine
 	}
 	return nil
@@ -99,7 +120,7 @@ func (t *table[T]) engine() *xorm.Engine {
 // 按字段值加载单条记录
 func (t *table[T]) Get(field string, value any) (*T, error) {
 	var v T
-	if err := GetDB().Get(field, value, &v); err != nil {
+	if err := t.database().Get(field, value, &v); err != nil {
 		return nil, err
 	}
 	return &v, nil
@@ -108,7 +129,7 @@ func (t *table[T]) Get(field string, value any) (*T, error) {
 // 按条件加载单条记录
 func (t *table[T]) GetWhere(where string, args ...any) (*T, error) {
 	var v T
-	if err := GetDB().GetWhere(where, &v, args...); err != nil {
+	if err := t.database().GetWhere(where, &v, args...); err != nil {
 		return nil, err
 	}
 	return &v, nil
@@ -117,7 +138,7 @@ func (t *table[T]) GetWhere(where string, args ...any) (*T, error) {
 // 查询列表；limit<=0 表示不分页
 func (t *table[T]) Find(limit, page int) ([]T, error) {
 	var vs []T
-	if err := GetDB().Find(&vs, limit, page); err != nil {
+	if err := t.database().Find(&vs, limit, page); err != nil {
 		return nil, err
 	}
 	return vs, nil
@@ -126,36 +147,38 @@ func (t *table[T]) Find(limit, page int) ([]T, error) {
 // 按条件分页查询列表
 func (t *table[T]) FindWhere(limit, page int, where string, args ...any) ([]T, error) {
 	var vs []T
-	if err := GetDB().FindWhere(&vs, limit, page, where, args...); err != nil {
+	if err := t.database().FindWhere(&vs, limit, page, where, args...); err != nil {
 		return nil, err
 	}
 	return vs, nil
 }
 
 // 返回模型对应的记录总数
-func (t *table[T]) Count() int { return GetDB().Count(new(T)) }
+func (t *table[T]) Count() int { return t.database().Count(new(T)) }
 
 // 返回符合条件的记录数
 func (t *table[T]) CountWhere(where string, args ...any) int {
-	return GetDB().CountWhere(new(T), where, args...)
+	return t.database().CountWhere(new(T), where, args...)
 }
 
 // 插入单条记录
-func (t *table[T]) Insert(v *T) error { return GetDB().Insert(v) }
+func (t *table[T]) Insert(v *T) error { return t.database().Insert(v) }
 
 // 批量插入记录
-func (t *table[T]) InsertBatch(v any) error { return GetDB().InsertBatch(v) }
+func (t *table[T]) InsertBatch(v any) error { return t.database().InsertBatch(v) }
 
 // 更新记录的全部字段
-func (t *table[T]) Save(v *T) error { return GetDB().Save(v) }
+func (t *table[T]) Save(v *T) error { return t.database().Save(v) }
 
 // 删除记录
-func (t *table[T]) Delete(v *T) error { return GetDB().Delete(v) }
+func (t *table[T]) Delete(v *T) error { return t.database().Delete(v) }
 
 const PageSize = 10
 
+func (s *DB) QuoteIdent(name string) string { return s.engine.Quote(name) }
+
 func QuoteIdent(name string) string {
-	return GetDB().Engine().Quote(name)
+	return getDB().QuoteIdent(name)
 }
 
 func extract(data any, fieldName string) any {

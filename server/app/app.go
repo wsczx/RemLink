@@ -13,33 +13,36 @@ import (
 	"github.com/wsczx/remlink/handler"
 	"github.com/wsczx/remlink/pkg/notify"
 	"github.com/wsczx/remlink/service"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/session"
+	"github.com/wsczx/remlink/tunnel"
 	"github.com/wsczx/remlink/webvpn"
 )
 
 type App struct {
-	DB        *dbdata.DB
 	UI        embed.FS
+	db        *dbdata.DB
 	cron      *cron.Cron
 	syslogHub *handler.SyslogHub
-	audit     *handler.AccessAudit
+	audit     *tunnel.AccessAudit
 	servers   *handler.Servers
 
-	// 认证/会话/链路域全部实例，由 Start 统一构造并注入 handler
+	// 认证/会话/链路域实例
 	registry    *auth.ProviderRegistry
-	sessions    *sessdata.SessionManager
+	serviceSvc  *service.Service
+	sessions    *session.SessionManager
 	locks       *auth.LockManager
 	webvpn      *webvpn.WebVPNManager
 	authSession *handler.AuthSessionManager
-	tap         *handler.TapLink
-	dtlsLimiter *handler.DTLSHandshakeLimiter
-	tunnel      *handler.Tunnel
+	tap         *tunnel.TapLink
+	dtlsLimiter *tunnel.DTLSHandshakeLimiter
+	tunnel      *tunnel.Tunnel
 	sso         *handler.SSOHandler
 	webAuth     *handler.WebAuthService
 	linkAuth    *handler.LinkAuthService
 	authSvc     *auth.Service
 	portal      *handler.PortalService
 	services    handler.Services
+	adminApi    *admin.Api
 	stop        context.CancelFunc
 }
 
@@ -58,17 +61,18 @@ func (a *App) Init(ver, commit, buildDate string) {
 }
 
 func (a *App) OpenStore() error {
-	if err := dbdata.Start(); err != nil {
+	db, err := dbdata.Open()
+	if err != nil {
 		return err
 	}
-	a.DB = dbdata.GetDB()
+	a.db = db
 	notify.SetLoader(dbdata.NotifyLoader{})
 	return nil
 }
 
 func (a *App) SetDB(s *dbdata.DB) {
 	dbdata.SetDB(s)
-	a.DB = s
+	a.db = s
 }
 
 func (a *App) Start(ctx context.Context) error {
@@ -88,25 +92,34 @@ func (a *App) Start(ctx context.Context) error {
 	a.syslogHub = handler.NewSyslogHub()
 	a.locks = auth.NewLockManager()
 	a.authSvc = auth.NewService(&auth.Sources{
-		Users:        &dbdata.AuthUsersAdapter{},
-		Groups:       &dbdata.AuthGroupsAdapter{},
-		Providers:    &dbdata.AuthProvidersAdapter{},
-		Certificates: &dbdata.AuthCertificatesAdapter{},
+		Users:        &dbdata.AuthUsers{},
+		Groups:       &dbdata.AuthGroups{},
+		Providers:    &dbdata.AuthProviders{},
+		Certificates: &dbdata.AuthCertificates{},
 	})
-	a.sessions = sessdata.NewSessionManager()
-	a.audit = handler.NewAccessAudit(a.sessions)
-	sessdata.SetPayloads(sessdata.NewBufferPool())
-	dbdata.SetBackups(dbdata.NewBackupManager())
+	a.sessions = session.NewSessionManager(&session.Sources{
+		Users:    &dbdata.SessionUsers{},
+		Groups:   &dbdata.SessionGroups{},
+		Policies: &dbdata.SessionPolicies{},
+		Audit:    &dbdata.SessionAudit{},
+		Metrics:  &dbdata.SessionMetrics{},
+		IPMaps:   &dbdata.SessionIPMaps{},
+	})
+	a.serviceSvc = service.New(a.db, a.sessions)
+	a.audit = tunnel.NewAccessAudit(a.sessions, dbdata.NewAccessAuditSink(a.db))
+	session.SetPayloads(session.NewBufferPool())
+	dbdata.SetBackups(dbdata.NewBackupManager(a.db))
 
 	a.webvpn = webvpn.NewManager()
+	a.adminApi = &admin.Api{Sessions: a.sessions, Locks: a.locks, Service: a.serviceSvc}
 	a.authSession = handler.NewAuthSessionManager()
-	a.tap = handler.NewTapLink(a.sessions)
-	a.dtlsLimiter = handler.NewDTLSHandshakeLimiter()
-	a.tunnel = handler.NewTunnel(a.sessions, a.tap)
+	a.tap = tunnel.NewTapLink(a.sessions)
+	a.dtlsLimiter = tunnel.NewDTLSHandshakeLimiter()
+	a.tunnel = tunnel.NewTunnel(a.sessions, a.tap)
 	a.sso = handler.NewSSOHandler(a.authSession, a.authSvc)
-	a.webAuth = handler.NewWebAuthService(a.authSession, a.locks, a.webvpn, a.sso, a.authSvc)
-	a.linkAuth = handler.NewLinkAuthService(a.sessions, a.authSession, a.locks, a.webAuth, a.authSvc)
-	a.portal = handler.NewPortalService(a.sessions, a.authSession, a.locks, a.webvpn, a.sso, a.authSvc)
+	a.webAuth = handler.NewWebAuthService(a.authSession, a.locks, a.webvpn, a.sso, a.authSvc, a.serviceSvc)
+	a.linkAuth = handler.NewLinkAuthService(a.sessions, a.authSession, a.locks, a.webAuth, a.authSvc, a.serviceSvc, a.adminApi.UserOtpQr)
+	a.portal = handler.NewPortalService(a.sessions, a.authSession, a.locks, a.webvpn, a.sso, a.authSvc, a.serviceSvc)
 	a.sso.UsePortal(a.portal)
 
 	a.services = handler.Services{
@@ -123,9 +136,9 @@ func (a *App) Start(ctx context.Context) error {
 		LinkAuth:     a.linkAuth,
 		WebAuth:      a.webAuth,
 		SSO:          a.sso,
+		Service:      a.serviceSvc,
+		Admin:        a.adminApi,
 	}
-
-	service.SetActions(service.ProductionActions(a.sessions))
 
 	c, err := cron.New()
 	if err != nil {

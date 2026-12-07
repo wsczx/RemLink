@@ -30,7 +30,7 @@ type DingtalkConfig struct {
 }
 
 // 校验配置完整性
-func (c *DingtalkConfig) ValidateConfig() error {
+func (c *DingtalkConfig) Validate() error {
 	if c.ClientID == "" || c.ClientSecret == "" {
 		return fmt.Errorf("钉钉配置不完整：client_id 与 client_secret 均必填")
 	}
@@ -123,7 +123,7 @@ func (c *DingtalkConfig) GetAccessToken(code string) (string, error) {
 }
 
 // 用 OAuth code 解析用户标识，必要时通过手机号或 unionId 反查
-func (c *DingtalkConfig) GetDingtalkUser(code string) (string, string, string, error) {
+func (c *DingtalkConfig) GetUser(code string) (string, string, string, error) {
 	accessToken, err := c.GetAccessToken(code)
 	if err != nil {
 		return "", "", "", err
@@ -194,7 +194,7 @@ func (c *DingtalkConfig) GetDingtalkUser(code string) (string, string, string, e
 }
 
 // 获取钉钉单个用户详情（用于同步时补拉「允许的用户」中不在部门树内的用户）
-func (c *DingtalkConfig) GetDingtalkUserDetail(contactToken, userid string) (*DingtalkDeptUser, error) {
+func (c *DingtalkConfig) GetUserDetail(contactToken, userid string) (*DingtalkDeptUser, error) {
 	body, err := json.Marshal(map[string]string{
 		"userid": userid,
 	})

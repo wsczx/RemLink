@@ -9,6 +9,7 @@ import (
 
 // LDAP 认证配置（嵌入共享 LDAPConfig，Connect/SearchFilter/SearchUsers 等方法由嵌入体提供）
 type AuthLdap struct {
+	db *DB
 	auth.LDAPConfig
 }
 
@@ -65,7 +66,7 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 		return fmt.Errorf("LDAP 搜索到的用户列表为空（可能连接失败、base DN 配置错误或搜索权限不足），组: %s", g.Name)
 	}
 
-	return syncExternalUsers(g, "ldap", "LDAP", remote, needOTP, nil, true)
+	return syncExternalUsers(a.db, g, "ldap", "LDAP", remote, needOTP, nil, true)
 }
 
 // 从 Group 的 AuthProfile 中通过 Provider 名称解析 LDAP 配置
@@ -85,10 +86,10 @@ func (st *GroupStore) ResolveLdapConfig(g *Group) (*AuthLdap, error) {
 
 // 同步所有 LDAP 认证源用户（按各 LDAP 认证源的 sync_users 独立控制）
 func (st *GroupStore) SyncLdapUsers() {
-	syncExternalUsersBySource(extSyncSource{
+	syncExternalUsersBySource(st.database(), extSyncSource{
 		authType: "ldap",
 		name:     "LDAP",
-		resolve: func(g *Group) (bool, func(*Group) error, error) {
+		resolve: func(db *DB, g *Group) (bool, func(*Group) error, error) {
 			cfg, err := st.ResolveLdapConfig(g)
 			if err != nil {
 				return false, nil, err

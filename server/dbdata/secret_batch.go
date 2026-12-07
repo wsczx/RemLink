@@ -16,8 +16,20 @@ import (
 // 敏感字段加密开关的存储入口
 type SecretStore struct{ *table[Setting] }
 
+func (st *SecretStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 敏感字段加密开关的存储入口实例，由 SetDB 注入持久化实现
 var Secrets = &SecretStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewSecretStore(db *DB) *SecretStore {
+	return &SecretStore{table: &table[Setting]{db: db}}
+}
 
 // 写入密钥文件并加载到内存
 func (st *SecretStore) ImportEncryptionKey(hexKey string) error {
@@ -46,18 +58,18 @@ var settingFactories = []func() any{
 
 // 检查数据库中是否有已加密的数据
 func (st *SecretStore) HasEncryptedData() bool {
-	certs, _ := certsEncrypted()
+	certs, _ := certsEncrypted(st.database())
 	if certs > 0 {
 		return true
 	}
-	if slices.ContainsFunc(settingFactories, settingEncrypted) {
+	if slices.ContainsFunc(settingFactories, func(f func() any) bool { return settingEncrypted(st.database(), f) }) {
 		return true
 	}
-	if raw, _, err := loadSettingRaw("SettingServerConfig"); err == nil && len(raw) > 0 &&
+	if raw, _, err := loadSettingRaw(st.database(), "SettingServerConfig"); err == nil && len(raw) > 0 &&
 		strings.Contains(string(raw), security.Prefix()) {
 		return true
 	}
-	return providersEncrypted()
+	return providersEncrypted(st.database())
 }
 
 // 批量加密库中所有敏感字段
@@ -82,13 +94,13 @@ func (st *SecretStore) EnableEncryption() (map[string]int, error) {
 	}
 
 	// 证书私钥 + Provider 配置用原始 SQL 绕过 Scan/Value
-	n, _, err := migrateRawColumn("client_cert_data", "private_key", "ClientCertData", true)
+	n, _, err := migrateRawColumn(st.database(), "client_cert_data", "private_key", "ClientCertData", true)
 	if err != nil {
 		return stats, err
 	}
 	stats["ClientCertData"] = n
 
-	n, _, err = migrateRawColumn("provider", "config", "Provider", true)
+	n, _, err = migrateRawColumn(st.database(), "provider", "config", "Provider", true)
 	if err != nil {
 		return stats, err
 	}
@@ -123,7 +135,7 @@ func (st *SecretStore) DisableEncryption() (map[string]int, []string, error) {
 	for _, factory := range settingFactories {
 		target := factory()
 		name := utils.StructName(target)
-		raw, rowId, err := loadSettingRaw(name)
+		raw, rowId, err := loadSettingRaw(st.database(), name)
 		if err != nil {
 			return stats, warnings, err
 		}
@@ -135,30 +147,30 @@ func (st *SecretStore) DisableEncryption() (map[string]int, []string, error) {
 			warnings = append(warnings, fmt.Sprintf("%s 解密失败: %v", name, err))
 			continue
 		}
-		if err := saveSettingRow(rowId, decrypted); err != nil {
+		if err := saveSettingRow(st.database(), rowId, decrypted); err != nil {
 			return stats, warnings, err
 		}
 		stats[name] = 1
 	}
 
 	// 证书私钥 + Provider 配置
-	n, w, err := migrateRawColumn("client_cert_data", "private_key", "ClientCertData", false)
+	n, w, err := migrateRawColumn(st.database(), "client_cert_data", "private_key", "ClientCertData", false)
 	if err != nil {
 		return stats, warnings, err
 	}
 	stats["ClientCertData"] = n
 	warnings = append(warnings, w...)
-	n, w, err = migrateRawColumn("provider", "config", "Provider", false)
+	n, w, err = migrateRawColumn(st.database(), "provider", "config", "Provider", false)
 	if err != nil {
 		return stats, warnings, err
 	}
 	stats["Provider"] = n
 	warnings = append(warnings, w...)
-	if raw, srvId, srvErr := loadSettingRaw("SettingServerConfig"); srvErr == nil && len(raw) > 0 {
+	if raw, srvId, srvErr := loadSettingRaw(st.database(), "SettingServerConfig"); srvErr == nil && len(raw) > 0 {
 		dec, decErr := security.DecryptJSON(raw)
 		if decErr != nil {
 			warnings = append(warnings, fmt.Sprintf("SettingServerConfig 解密失败: %v", decErr))
-		} else if err := saveSettingRow(srvId, dec); err != nil {
+		} else if err := saveSettingRow(st.database(), srvId, dec); err != nil {
 			return stats, warnings, err
 		} else {
 			stats["SettingServerConfig"] = 1
@@ -172,9 +184,9 @@ func (st *SecretStore) DisableEncryption() (map[string]int, []string, error) {
 	return stats, warnings, nil
 }
 
-func loadSettingRaw(name string) (json.RawMessage, int, error) {
+func loadSettingRaw(db *DB, name string) (json.RawMessage, int, error) {
 	s := &Setting{}
-	err := GetDB().Get("name", name, s)
+	err := db.Get("name", name, s)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			return nil, 0, nil
@@ -184,32 +196,32 @@ func loadSettingRaw(name string) (json.RawMessage, int, error) {
 	return s.Data, s.Id, nil
 }
 
-func saveSettingRow(rowId int, data json.RawMessage) error {
-	_, err := GetDB().Engine().ID(rowId).Cols("Data").Update(&Setting{Id: rowId, Data: data})
+func saveSettingRow(db *DB, rowId int, data json.RawMessage) error {
+	_, err := db.Engine().ID(rowId).Cols("Data").Update(&Setting{Id: rowId, Data: data})
 	return err
 }
 
-func settingEncrypted(factory func() any) bool {
-	raw, _, err := loadSettingRaw(utils.StructName(factory()))
+func settingEncrypted(db *DB, factory func() any) bool {
+	raw, _, err := loadSettingRaw(db, utils.StructName(factory()))
 	if err != nil || len(raw) == 0 {
 		return false
 	}
 	return strings.Contains(string(raw), security.Prefix())
 }
 
-func certsEncrypted() (int, error) {
-	count, err := GetDB().Engine().SQL("SELECT COUNT(*) FROM client_cert_data WHERE private_key LIKE ?", "%$AES256$%").Count()
+func certsEncrypted(db *DB) (int, error) {
+	count, err := db.Engine().SQL("SELECT COUNT(*) FROM client_cert_data WHERE private_key LIKE ?", "%$AES256$%").Count()
 	return int(count), err
 }
 
-func providersEncrypted() bool {
-	total, err := GetDB().Engine().SQL("SELECT COUNT(*) FROM provider WHERE config LIKE ?", "%$AES256$%").Count()
+func providersEncrypted(db *DB) bool {
+	total, err := db.Engine().SQL("SELECT COUNT(*) FROM provider WHERE config LIKE ?", "%$AES256$%").Count()
 	return err == nil && total > 0
 }
 
 // 用原始 SQL 批量加/解密某表的某列，绕过 EncryptedString 的 Scan/Value 和 EncryptedJSON 的 FromDB/ToDB
-func migrateRawColumn(table, col, label string, encrypt bool) (int, []string, error) {
-	rows, err := GetDB().Engine().SQL(fmt.Sprintf("SELECT id, %s FROM %s", col, table)).QueryString()
+func migrateRawColumn(db *DB, table, col, label string, encrypt bool) (int, []string, error) {
+	rows, err := db.Engine().SQL(fmt.Sprintf("SELECT id, %s FROM %s", col, table)).QueryString()
 	if err != nil {
 		return 0, nil, fmt.Errorf("读取 %s 失败: %w", label, err)
 	}
@@ -226,7 +238,7 @@ func migrateRawColumn(table, col, label string, encrypt bool) (int, []string, er
 			if err != nil {
 				return count, warnings, fmt.Errorf("加密 %s[%s] 失败: %w", label, id, err)
 			}
-			if _, err := GetDB().Engine().Exec(fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, col), out, id); err != nil {
+			if _, err := db.Engine().Exec(fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, col), out, id); err != nil {
 				return count, warnings, fmt.Errorf("更新 %s %s 失败: %w", label, id, err)
 			}
 		} else {
@@ -238,7 +250,7 @@ func migrateRawColumn(table, col, label string, encrypt bool) (int, []string, er
 				warnings = append(warnings, fmt.Sprintf("%s[%s] 解密失败: %v", label, id, err))
 				continue
 			}
-			if _, err := GetDB().Engine().Exec(fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, col), out, id); err != nil {
+			if _, err := db.Engine().Exec(fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, col), out, id); err != nil {
 				return count, warnings, fmt.Errorf("更新 %s %s 失败: %w", label, id, err)
 			}
 		}

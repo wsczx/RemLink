@@ -40,8 +40,8 @@ func (p *failingProviders) Config(name, typ string) (map[string]any, error) {
 	return nil, p.err
 }
 
-func (p *failingProviders) WXWorkConfig(name string) (*WXWorkConfig, error) { return nil, nil }
-func (p *failingProviders) FeishuConfig(name string) (*FeishuConfig, error) { return nil, nil }
+func (p *failingProviders) WXWorkConfig(name string) (*WXWorkConfig, error)     { return nil, nil }
+func (p *failingProviders) FeishuConfig(name string) (*FeishuConfig, error)     { return nil, nil }
 func (p *failingProviders) DingtalkConfig(name string) (*DingtalkConfig, error) { return nil, nil }
 
 func TestRegister_Duplicate_Panics(t *testing.T) {

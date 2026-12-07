@@ -25,7 +25,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 校验该组的认证配置确实包含请求的 SSO 类型
-	groupData, err := dbdata.Groups.ByName(tgname)
+	groupData, err := dbdata.Groups.FindByName(tgname)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			base.Error("组不存在:", tgname)
@@ -130,7 +130,7 @@ func (h *SSOHandler) SAMLDone(w http.ResponseWriter, r *http.Request) {
 
 // 企业微信域名验证端点（对应 wxwork 认证源配置的 verify_file_content）
 func (h *SSOHandler) SAMLTest(w http.ResponseWriter, r *http.Request) {
-	content, ok := wxworkVerifyFileByPath(r.URL.Path)
+	content, ok := WxworkVerifyFileByPath(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -139,7 +139,7 @@ func (h *SSOHandler) SAMLTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // 根据请求路径匹配启用的 wxwork 认证源的验证文件
-func wxworkVerifyFileByPath(path string) (string, bool) {
+func WxworkVerifyFileByPath(path string) (string, bool) {
 	for _, name := range dbdata.Providers.NamesByType("wxwork") {
 		cfg, err := dbdata.Providers.ResolveConfig(name, "wxwork")
 		if err != nil {

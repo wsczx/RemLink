@@ -9,7 +9,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-func UserIpMapList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserIpMapList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 
@@ -48,8 +48,8 @@ func UserIpMapList(w http.ResponseWriter, r *http.Request) {
 		where = strings.Join(conditions, " AND ")
 	}
 
-	datas, count, ok := findPage(w, &dbdata.IpMap{}, page, pageSize, where, args...)
-	if !ok {
+	datas, count, err := dbdata.IpMaps.FindPage(page, pageSize, where, args...)
+	if !checkPageError(w, err) {
 		return
 	}
 
@@ -66,7 +66,7 @@ func UserIpMapList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 批量删除 IP 映射（按选中的 ID 列表）
-func UserIpMapBatchDel(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserIpMapBatchDel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Ids []int `json:"ids"`
 	}
@@ -103,11 +103,17 @@ func UserIpMapBatchDel(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func UserIpMapDetail(w http.ResponseWriter, r *http.Request) {
-	detailByID[dbdata.IpMap](w, r, "用户名错误")
+func (a *Api) UserIpMapDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "用户名错误")
+	if !ok {
+		return
+	}
+	var data dbdata.IpMap
+	err := dbdata.IpMaps.GetByID(id, &data)
+	detailResp(w, &data, err, "用户名错误")
 }
 
-func UserIpMapSet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserIpMapSet(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 
 	v := &dbdata.IpMap{}
@@ -123,8 +129,20 @@ func UserIpMapSet(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, nil)
 }
 
-func UserIpMapDel(w http.ResponseWriter, r *http.Request) {
-	delByID(w, r, "IP映射id错误", func(data *dbdata.IpMap) {
-		dbdata.AdminLogs.AdminLog("IP映射管理", data.IpAddr, "删除了IP映射", r.RemoteAddr)
-	})
+func (a *Api) UserIpMapDel(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "IP映射id错误")
+	if !ok {
+		return
+	}
+	var data dbdata.IpMap
+	if err := dbdata.IpMaps.GetByID(id, &data); err != nil {
+		RespError(w, RespParamErr, "IP映射id错误")
+		return
+	}
+	if err := dbdata.IpMaps.Delete(id); err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	dbdata.AdminLogs.AdminLog("IP映射管理", data.IpAddr, "删除了IP映射", r.RemoteAddr)
+	RespSuccess(w, nil)
 }

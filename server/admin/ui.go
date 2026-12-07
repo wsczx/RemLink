@@ -8,7 +8,7 @@ import (
 )
 
 // 提供前端静态资源；未知子路径回退 index.html，由前端展示 404 页面
-func ServeUI() http.Handler {
+func (a *Api) ServeUI() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/ui/")
 		if p != "" {
@@ -17,7 +17,7 @@ func ServeUI() http.Handler {
 				return
 			}
 		}
-		ServeIndex(w, r)
+		a.ServeIndex(w, r)
 	})
 }
 
@@ -25,7 +25,7 @@ func ServeUI() http.Handler {
 const defaultBrandTitle = "RemLink"
 
 // 写入前端 index.html；读取失败则返回 404
-func ServeIndex(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ServeIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := UiData.ReadFile("ui/index.html")
 	if err != nil {
 		http.NotFound(w, r)
@@ -50,10 +50,10 @@ func ServeIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // 未知 GET 路径回退 index.html（前端展示 404 页）
-func NotFound() http.Handler {
+func (a *Api) NotFound() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			ServeIndex(w, r)
+			a.ServeIndex(w, r)
 			return
 		}
 		http.NotFound(w, r)

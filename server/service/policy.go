@@ -1,0 +1,130 @@
+package service
+
+import (
+	"github.com/wsczx/remlink/dbdata"
+)
+
+// 保存策略并按字段粒度失效在线会话
+func (s *Service) SavePolicy(v *dbdata.Policy) error {
+	old := &dbdata.Policy{}
+	found := false
+	if v.Id > 0 {
+		found = s.policies.FindByID(v.Id, old) == nil
+	}
+	if err := s.policies.SetPolicy(v); err != nil {
+		return err
+	}
+	if found && !policyChanged(old, v) {
+		return nil
+	}
+	s.invalidatePolicySessions(v.Id)
+	return nil
+}
+
+// 关闭引用指定策略的在线会话
+func (s *Service) invalidatePolicySessions(policyID int) {
+	groups, err := s.groups.GetAllGroups()
+	if err == nil {
+		for _, g := range groups {
+			if g.PolicyId == policyID {
+				s.sessions.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+			}
+		}
+	}
+	var users []dbdata.User
+	if err := s.users.FindAll(&users); err == nil {
+		for _, u := range users {
+			if u.PolicyId == policyID {
+				s.sessions.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+			}
+		}
+	}
+}
+
+// 批量应用组策略并关闭受影响组会话
+func (s *Service) ApplyGroupPolicy(ids []int, policyID int) (int, error) {
+	count, err := s.groups.SetPolicy(ids, policyID)
+	if err != nil {
+		return count, err
+	}
+	for _, id := range ids {
+		if g, err := s.groups.GetByID(id); err == nil {
+			s.sessions.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+		}
+	}
+	return count, nil
+}
+
+// 批量应用用户策略并关闭受影响用户会话
+func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
+	users, err := s.users.ByIDs(ids)
+	if err != nil {
+		return 0, err
+	}
+	count, err := s.users.SetPolicy(ids, policyID)
+	if err != nil {
+		return count, err
+	}
+	for _, u := range users {
+		s.sessions.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+	}
+	return count, nil
+}
+
+// 判断策略影响在线会话的字段是否变化
+func policyChanged(old, next *dbdata.Policy) bool {
+	if old == nil || next == nil {
+		return true
+	}
+
+	networkChanged := old.AllowLan != next.AllowLan ||
+		!valDataEqual(old.ClientDns, next.ClientDns) ||
+		old.PreferIPv6 != next.PreferIPv6
+
+	routeChanged := !valDataEqual(old.RouteInclude, next.RouteInclude) ||
+		!valDataEqual(old.RouteExclude, next.RouteExclude) ||
+		old.DsExcludeDomains != next.DsExcludeDomains ||
+		old.DsIncludeDomains != next.DsIncludeDomains ||
+		!linkAclEqual(old.LinkAcl, next.LinkAcl)
+
+	trafficChanged := old.Bandwidth != next.Bandwidth ||
+		old.BandwidthUp != next.BandwidthUp ||
+		old.TrafficQuota != next.TrafficQuota ||
+		old.TrafficReset != next.TrafficReset
+
+	fakeDNSChanged := old.EnableFakeDNS != next.EnableFakeDNS ||
+		old.FakeDNSUpstream != next.FakeDNSUpstream ||
+		old.FakeDNSInclude != next.FakeDNSInclude ||
+		old.FakeDNSExclude != next.FakeDNSExclude
+
+	return networkChanged || routeChanged ||
+		trafficChanged || fakeDNSChanged ||
+		old.Status != next.Status
+}
+
+func valDataEqual(a, b []dbdata.ValData) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Val != b[i].Val || a[i].IpMask != b[i].IpMask {
+			return false
+		}
+	}
+	return true
+}
+
+func linkAclEqual(a, b []dbdata.GroupLinkAcl) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Action != b[i].Action ||
+			a[i].Protocol != b[i].Protocol ||
+			a[i].Val != b[i].Val ||
+			a[i].Port != b[i].Port {
+			return false
+		}
+	}
+	return true
+}

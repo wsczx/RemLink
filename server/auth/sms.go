@@ -25,7 +25,7 @@ type smsLimiterT struct {
 	ipWin map[string]*ipSmsWindow // 来源IP → 发送计数窗口
 }
 
-// smsCode 验证码缓存
+// 短信验证码缓存
 type smsCode struct {
 	code    string
 	expires time.Time

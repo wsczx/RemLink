@@ -18,7 +18,7 @@ func NewARPReply(src *Addr, dst *Addr) ([]byte, error) {
 	return buildPacket(src, dst, layers.ARPReply)
 }
 
-// buildPacket creates an template ARP packet with the given source and
+// creates a template ARP packet with the given source and
 // destination.
 func buildPacket(src *Addr, dst *Addr, opt uint16) ([]byte, error) {
 	ether := layers.Ethernet{

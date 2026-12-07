@@ -13,7 +13,7 @@ import (
 )
 
 // 签发门户 JWT 并登记，便于改密/停用/删号时批量吊销
-func IssuePortalToken(user *dbdata.User) (string, error) {
+func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
 	token, err := jwt.SetJwtData(map[string]any{
 		"portal_user_id": user.Id,
 		"portal_user":    user.Username,
@@ -28,7 +28,7 @@ func IssuePortalToken(user *dbdata.User) (string, error) {
 }
 
 // 门户用户信息
-func PortalUserInfo(user *dbdata.User, serverAddr string) map[string]any {
+func (s *Service) PortalUserInfo(user *dbdata.User, serverAddr string) map[string]any {
 	cfg := base.GetCfg()
 	result := map[string]any{
 		"id":                  user.Id,
@@ -46,14 +46,14 @@ func PortalUserInfo(user *dbdata.User, serverAddr string) map[string]any {
 		"created_at":          user.CreatedAt.Unix(),
 		"server_addr":         serverAddr,
 		"issuer":              cfg.Issuer,
-		"groups_detail":       PortalGroupsDetail(user.Groups, user.PolicyId),
-		"user_policy":         portalPolicyInfo(user.PolicyId),
+		"groups_detail":       s.PortalGroupsDetail(user.Groups, user.PolicyId),
+		"user_policy":         s.PortalPolicyInfo(user.PolicyId),
 		"traffic_used":        user.TrafficUsed,
 		"traffic_reset_at":    user.TrafficResetAt,
 	}
 
 	dash := dbdata.SettingPortalDashboard{}
-	if err := dbdata.Settings.Get(&dash); err != nil {
+	if err := s.settings.Get(&dash); err != nil {
 		if utils.CheckErrNotFound(err) {
 			dash.ClientDownloadHtml = base.DefaultDownloadHtml
 		}
@@ -75,8 +75,8 @@ func PortalUserInfo(user *dbdata.User, serverAddr string) map[string]any {
 }
 
 // 构建所属组详情（认证方式、拆分 DNS、策略摘要）
-func PortalGroupsDetail(groupNames []string, userPolicyId int) []map[string]any {
-	allGroups, err := dbdata.Groups.GetAllGroups()
+func (s *Service) PortalGroupsDetail(groupNames []string, userPolicyId int) []map[string]any {
+	allGroups, err := s.groups.GetAllGroups()
 	if err != nil {
 		return nil
 	}
@@ -99,7 +99,7 @@ func PortalGroupsDetail(groupNames []string, userPolicyId int) []map[string]any 
 			"status":     g.Status,
 		}
 		if userPolicyId == 0 && g.PolicyId > 0 {
-			info["policy"] = portalPolicyInfo(g.PolicyId)
+			info["policy"] = s.PortalPolicyInfo(g.PolicyId)
 		}
 		result = append(result, info)
 	}
@@ -142,12 +142,12 @@ func portalDnsList(splitDns []dbdata.ValData) []string {
 	return vals
 }
 
-func portalPolicyInfo(policyId int) map[string]any {
+func (s *Service) PortalPolicyInfo(policyId int) map[string]any {
 	if policyId <= 0 {
 		return nil
 	}
 	var policy dbdata.Policy
-	if err := dbdata.Policies.Get(policyId, &policy); err != nil {
+	if err := s.policies.FindByID(policyId, &policy); err != nil {
 		return nil
 	}
 	return map[string]any{

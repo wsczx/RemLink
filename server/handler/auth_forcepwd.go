@@ -1,5 +1,4 @@
-// 强制改密共享逻辑：WebAuth 与门户共用核心操作（校验策略→哈希→写库→重载）
-// 各端自行处理会话前置校验与续跑（两端续跑 API 与签发响应不同）
+// 强制改密的写库与重载共享实现
 // 原生管道的强制改密走标准 login 写库流程，不在此范围
 package handler
 
@@ -27,7 +26,7 @@ func setPassword(username, newPassword string) (int, error) {
 	return jwt.RevokeSubjectJwt(username), nil
 }
 
-// 执行强制改密核心：写库后按 token 重载用户信息，使 ForcePwd 标记以数据库为准
+// 写库后重载用户信息
 func RunForcePasswordChange(token, username, newPassword string, authSvc *auth.Service) error {
 	n, err := setPassword(username, newPassword)
 	if err != nil {

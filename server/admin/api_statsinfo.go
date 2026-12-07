@@ -7,7 +7,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-func StatsInfoList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) StatsInfoList(w http.ResponseWriter, r *http.Request) {
 	var ok bool
 	_ = r.ParseForm()
 	action := r.FormValue("action")

@@ -66,7 +66,7 @@ func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, p
 		SAMLError(w, fmt.Errorf("认证会话数据异常"))
 		return true
 	}
-	// 确保 token 的 portal_groups 非空：SSO 用户（未同步本地）也需携带认证组，
+	// SSO 用户未同步本地时也需带认证组
 	if !slices.Contains(user.Groups, group) {
 		user.Groups = append(user.Groups, group)
 	}

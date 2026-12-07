@@ -8,20 +8,23 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/service"
+	"github.com/wsczx/remlink/session"
 )
 
 // 处理 AnyConnect XML 认证
 type LinkAuthService struct {
-	sessions     *sessdata.SessionManager
+	sessions     *session.SessionManager
 	authSessions *AuthSessionManager
 	locks        *auth.LockManager
 	webAuth      *WebAuthService
 	authSvc      *auth.Service
+	svc          *service.Service
+	otpQR        http.HandlerFunc
 }
 
-func NewLinkAuthService(sessions *sessdata.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webAuth *WebAuthService, authSvc *auth.Service) *LinkAuthService {
-	return &LinkAuthService{sessions: sessions, authSessions: authSessions, locks: locks, webAuth: webAuth, authSvc: authSvc}
+func NewLinkAuthService(sessions *session.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webAuth *WebAuthService, authSvc *auth.Service, svc *service.Service, otpQR http.HandlerFunc) *LinkAuthService {
+	return &LinkAuthService{sessions: sessions, authSessions: authSessions, locks: locks, webAuth: webAuth, authSvc: authSvc, svc: svc, otpQR: otpQR}
 }
 
 // 返回主证书 SHA1 指纹（随证书更换实时更新）

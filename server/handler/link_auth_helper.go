@@ -109,7 +109,7 @@ func checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest,
 	if cr.GroupSelect == "" {
 		return false
 	}
-	groupData, err := dbdata.Groups.ByName(cr.GroupSelect)
+	groupData, err := dbdata.Groups.FindByName(cr.GroupSelect)
 	if err != nil {
 		return false
 	}

@@ -11,9 +11,9 @@ import (
 
 // 按用户名载入门户登录用户，返回 (用户, 记录是否存在, error)
 // 记录不存在不是错误：外部认证用户首次登录时由 ResolvePortalUser 投影
-func LoadPortalUser(username string) (*dbdata.User, bool, error) {
+func (s *Service) LoadPortalUser(username string) (*dbdata.User, bool, error) {
 	user := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, user); err != nil {
+	if err := s.users.GetByUsername(username, user); err != nil {
 		if utils.CheckErrNotFound(err) {
 			return nil, false, nil
 		}
@@ -32,8 +32,8 @@ func LoadPortalUser(username string) (*dbdata.User, bool, error) {
 // 按用户类型筛出可登录的候选组
 // 外部认证类型只匹配对应认证方式；本地用户只匹配含 local 的组；
 // 用户不存在（外部用户首登）时允许匹配 ldap/radius 组
-func portalCandidateGroups(user *dbdata.User, userExists bool) []string {
-	groups, err := dbdata.Groups.GetAllGroups()
+func (s *Service) PortalCandidateGroups(user *dbdata.User, userExists bool) []string {
+	groups, err := s.groups.GetAllGroups()
 	if err != nil {
 		base.Error("用户门户获取用户组失败:", err)
 		return nil
@@ -57,19 +57,19 @@ func portalCandidateGroups(user *dbdata.User, userExists bool) []string {
 		profile := groupMap[name]
 		switch user.Type {
 		case "ldap":
-			if dbdata.Groups.HasAuthType(profile, "ldap") {
+			if s.groups.HasAuthType(profile, "ldap") {
 				names = append(names, name)
 			}
 		case "radius":
-			if dbdata.Groups.HasAuthType(profile, "radius") {
+			if s.groups.HasAuthType(profile, "radius") {
 				names = append(names, name)
 			}
 		default:
 			if !userExists {
-				if dbdata.Groups.HasAuthType(profile, "ldap") || dbdata.Groups.HasAuthType(profile, "radius") {
+				if s.groups.HasAuthType(profile, "ldap") || s.groups.HasAuthType(profile, "radius") {
 					names = append(names, name)
 				}
-			} else if dbdata.Groups.HasAuthType(profile, "local") {
+			} else if s.groups.HasAuthType(profile, "local") {
 				names = append(names, name)
 			}
 		}
@@ -84,8 +84,8 @@ type PortalLoginPrecheck struct {
 }
 
 // 载入用户并计算候选组；不存在时给出空壳对象供管道尝试外部认证
-func PreparePortalLogin(username string) (*PortalLoginPrecheck, error) {
-	user, exists, err := LoadPortalUser(username)
+func (s *Service) PreparePortalLogin(username string) (*PortalLoginPrecheck, error) {
+	user, exists, err := s.LoadPortalUser(username)
 	if err != nil {
 		return nil, err
 	}
@@ -95,12 +95,12 @@ func PreparePortalLogin(username string) (*PortalLoginPrecheck, error) {
 	return &PortalLoginPrecheck{
 		User:       user,
 		UserExists: exists,
-		Groups:     portalCandidateGroups(user, exists),
+		Groups:     s.PortalCandidateGroups(user, exists),
 	}, nil
 }
 
 // 外部用户首次登录时投影成临时用户对象（不落库）
-func ResolvePortalUser(username, group string, user *dbdata.User, userExists bool) (*dbdata.User, error) {
+func (s *Service) ResolvePortalUser(username, group string, user *dbdata.User, userExists bool) (*dbdata.User, error) {
 	if userExists {
 		return user, nil
 	}

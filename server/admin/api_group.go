@@ -8,18 +8,16 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 )
 
 // 返回所有用户组的分页列表
-func GroupList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupList(w http.ResponseWriter, r *http.Request) {
 	page, pageSize := parsePaging(r)
 
-	datas, count, ok := findPage(w, &dbdata.Group{}, page, pageSize, "")
-	if !ok {
+	datas, count, err := dbdata.Groups.FindPage(page, pageSize, "")
+	if !checkPageError(w, err) {
 		return
 	}
-
 	// 统计卡片按"全量数据"聚合，不受分页影响
 	statActive := dbdata.Groups.CountActive()
 	statWithPolicy := dbdata.Groups.CountWithPolicy()
@@ -47,26 +45,26 @@ func GroupList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回所有用户组名称列表
-func GroupNames(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupNames(w http.ResponseWriter, r *http.Request) {
 	names := dbdata.Groups.GetGroupNames()
 	listResp(w, len(names), 0, names)
 }
 
 // 返回所有用户组的 ID-名称映射
-func GroupNamesIds(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupNamesIds(w http.ResponseWriter, r *http.Request) {
 	names := dbdata.Groups.GetGroupNamesIds()
 	listResp(w, len(names), 0, names)
 }
 
 // 获取单个用户组的详细信息
-func GroupDetail(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupDetail(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r, "Id错误")
 	if !ok {
 		return
 	}
 
 	var data dbdata.Group
-	err := dbdata.Groups.Get(id, &data)
+	err := dbdata.Groups.FindByID(id, &data)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -87,7 +85,7 @@ func GroupDetail(w http.ResponseWriter, r *http.Request) {
 	resp := GroupDetailResp{Group: data}
 	if data.PolicyId > 0 {
 		var policy dbdata.Policy
-		if err := dbdata.Policies.Get(data.PolicyId, &policy); err == nil {
+		if err := dbdata.Policies.FindByID(data.PolicyId, &policy); err == nil {
 			resp.PolicyName = policy.Name
 		}
 	}
@@ -96,13 +94,13 @@ func GroupDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 // 新增或更新用户组配置
-func GroupSet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupSet(w http.ResponseWriter, r *http.Request) {
 	v := &dbdata.Group{}
 	if err := readJSON(w, r, 1<<23, v); err != nil { // 8MB
 		return
 	}
 
-	if err := service.SaveGroup(v); err != nil {
+	if err := a.Service.SaveGroup(v); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -111,11 +109,23 @@ func GroupSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // 删除指定用户组
-func GroupDel(w http.ResponseWriter, r *http.Request) {
-	delByID(w, r, "Id错误", func(g *dbdata.Group) {
-		service.DeleteGroup(g)
-		dbdata.AdminLogs.AdminLog("用户组管理", g.Name, "删除了用户组", r.RemoteAddr)
-	})
+func (a *Api) GroupDel(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "Id错误")
+	if !ok {
+		return
+	}
+	g, err := dbdata.Groups.GetByID(id)
+	if err != nil {
+		RespError(w, RespParamErr, "Id错误")
+		return
+	}
+	if err := dbdata.Groups.Delete(id); err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	a.Service.DeleteGroup(g)
+	dbdata.AdminLogs.AdminLog("用户组管理", g.Name, "删除了用户组", r.RemoteAddr)
+	RespSuccess(w, nil)
 }
 
 // 测试用户组认证配置
@@ -202,7 +212,7 @@ func (a *Api) ProviderAuthLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // 同步指定 Provider（LDAP/企微）的用户到本地
-func ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 	type Req struct {
 		Id        int    `json:"id"`
 		GroupName string `json:"group_name"`
@@ -307,7 +317,7 @@ func ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 
 // 检查指定组是否有已签发的客户端证书
 // 返回证书数量，前端根据数量提示管理员是否适合配置证书认证
-func GroupCertCheck(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupCertCheck(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	groupname := r.FormValue("groupname")
 	if groupname == "" {
@@ -329,7 +339,7 @@ func GroupCertCheck(w http.ResponseWriter, r *http.Request) {
 
 // 检查指定组是否配置了证书认证步骤
 // 用于生成客户端证书时提示管理员该组尚未启用证书认证
-func GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	groupname := r.FormValue("groupname")
 	if groupname == "" {
@@ -337,7 +347,7 @@ func GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := dbdata.Groups.ByName(groupname)
+	g, err := dbdata.Groups.FindByName(groupname)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			RespError(w, RespParamErr, "组不存在")
@@ -356,7 +366,7 @@ func GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回本机物理网卡列表，供前端组出网网卡(out_dev)下拉选择
-func GroupIfaces(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GroupIfaces(w http.ResponseWriter, r *http.Request) {
 	ifaces := utils.GetPhysicalInterfaces()
 	if ifaces == nil {
 		ifaces = []string{}

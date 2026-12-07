@@ -13,7 +13,8 @@ import (
 type ssoCallback interface {
 	getUser(code string) (userID, name string, err error) // 用授权码获取 (用户ID, 昵称)
 	checkDept(userID string) error                        // 部门过滤
-	isBlocked(userID string) bool                         // 用户过滤
+	isBlocked(userID string) bool                         // 拒绝名单
+	isAllowed(userID string) bool                         // 允许的用户名单
 }
 
 func (h *SSOHandler) CallbackFor(ssoType, groupName string) (ssoCallback, error) {
@@ -26,14 +27,17 @@ func (h *SSOHandler) CallbackFor(ssoType, groupName string) (ssoCallback, error)
 
 var errSSOBlocked = errors.New("用户已被拒绝登录")
 
-// 执行部门过滤 + 拒绝名单校验（SAML/门户 与 WebAuthn 回调共用）
-// 返回非 nil 表示拒绝登录；由调用方决定如何响应（SAMLError / http.Error）
+// 执行拒绝名单、允许的用户、部门过滤（回调共用）
+// 允许的用户与允许部门是并集；两者都为空表示不限制
 func ssoAuthorize(cb ssoCallback, userID string) error {
-	if err := cb.checkDept(userID); err != nil {
-		return err
-	}
 	if cb.isBlocked(userID) {
 		return errSSOBlocked
+	}
+	if cb.isAllowed(userID) {
+		return nil
+	}
+	if err := cb.checkDept(userID); err != nil {
+		return err
 	}
 	return nil
 }
@@ -84,7 +88,7 @@ type wxworkSSOCallback struct {
 }
 
 func (c *wxworkSSOCallback) getUser(code string) (string, string, error) {
-	return c.cfg.GetWeworkUser(code)
+	return c.cfg.GetUser(code)
 }
 
 func (c *wxworkSSOCallback) checkDept(userID string) error {
@@ -107,12 +111,17 @@ func (c *wxworkSSOCallback) isBlocked(userID string) bool {
 	return len(blocked) > 0 && c.cfg.CheckUserID(userID, blocked)
 }
 
+func (c *wxworkSSOCallback) isAllowed(userID string) bool {
+	allowed := c.cfg.ParseAllowedUserIDs()
+	return len(allowed) > 0 && c.cfg.CheckUserID(userID, allowed)
+}
+
 type feishuSSOCallback struct {
 	cfg *auth.FeishuConfig
 }
 
 func (c *feishuSSOCallback) getUser(code string) (string, string, error) {
-	return c.cfg.GetFeishuUser(code)
+	return c.cfg.GetUser(code)
 }
 
 func (c *feishuSSOCallback) checkDept(userID string) error {
@@ -138,13 +147,18 @@ func (c *feishuSSOCallback) isBlocked(userID string) bool {
 	return c.cfg.CheckUserID(userID, c.cfg.ParseBlockedUserIDs()) != nil
 }
 
+func (c *feishuSSOCallback) isAllowed(userID string) bool {
+	allowed := c.cfg.ParseAllowedUserIDs()
+	return len(allowed) > 0 && c.cfg.CheckUserID(userID, allowed) == nil
+}
+
 type dingtalkSSOCallback struct {
 	cfg   *auth.DingtalkConfig
-	token string // getUser 时由 GetDingtalkUser 返回，供 checkDept 使用
+	token string // getUser 时由 GetUser 返回，供 checkDept 使用
 }
 
 func (c *dingtalkSSOCallback) getUser(code string) (string, string, error) {
-	userID, name, token, err := c.cfg.GetDingtalkUser(code)
+	userID, name, token, err := c.cfg.GetUser(code)
 	c.token = token
 	return userID, name, err
 }
@@ -166,4 +180,9 @@ func (c *dingtalkSSOCallback) checkDept(userID string) error {
 
 func (c *dingtalkSSOCallback) isBlocked(userID string) bool {
 	return c.cfg.CheckUserID(userID, c.cfg.ParseBlockedUserIDs()) != nil
+}
+
+func (c *dingtalkSSOCallback) isAllowed(userID string) bool {
+	allowed := c.cfg.ParseAllowedUserIDs()
+	return len(allowed) > 0 && c.cfg.CheckUserID(userID, allowed) == nil
 }

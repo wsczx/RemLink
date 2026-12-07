@@ -9,8 +9,38 @@ import (
 // IP 与 MAC 映射的存储入口
 type IpMapStore struct{ *table[IpMap] }
 
+// 按条件分页查询
+func (st *IpMapStore) FindPage(page, pageSize int, where string, args ...any) ([]IpMap, int, error) {
+	var dest []IpMap
+	var count int
+	var err error
+	if where != "" {
+		count = st.database().CountWhere(&IpMap{}, where, args...)
+		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+	} else {
+		count = st.database().Count(&IpMap{})
+		err = st.database().Find(&dest, pageSize, page)
+	}
+	if dest == nil {
+		dest = []IpMap{}
+	}
+	return dest, count, err
+}
+
+func (st *IpMapStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // IP 与 MAC 映射的存储入口实例，由 SetDB 注入持久化实现
 var IpMaps = &IpMapStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewIpMapStore(db *DB) *IpMapStore {
+	return &IpMapStore{table: &table[IpMap]{db: db}}
+}
 
 type IpMap struct {
 	Id        int       `json:"id" xorm:"pk autoincr not null"`
@@ -53,34 +83,34 @@ func (st *IpMapStore) SetIpMap(v *IpMap) error {
 
 	v.UpdatedAt = time.Now()
 	if v.Id > 0 {
-		err = GetDB().Save(v)
+		err = st.database().Save(v)
 	} else {
-		err = GetDB().Insert(v)
+		err = st.database().Insert(v)
 	}
 	return err
 }
 
 // 按 ID 加载 IP 映射
 func (st *IpMapStore) GetByID(id int, dest *IpMap) error {
-	return GetDB().Get("Id", id, dest)
+	return st.database().Get("Id", id, dest)
 }
 
 // 按 IPv4 地址加载 IP 映射
 func (st *IpMapStore) GetByIP(ip string, dest *IpMap) error {
-	return GetDB().Get("ip_addr", ip, dest)
+	return st.database().Get("ip_addr", ip, dest)
 }
 
 // 按 IPv6 地址加载 IP 映射
 func (st *IpMapStore) GetByIP6(ip string, dest *IpMap) error {
-	return GetDB().Get("ip_addr6", ip, dest)
+	return st.database().Get("ip_addr6", ip, dest)
 }
 
 // 按 ID 删除 IP 映射
 func (st *IpMapStore) Delete(id int) error {
-	return GetDB().Delete(&IpMap{Id: id})
+	return st.database().Delete(&IpMap{Id: id})
 }
 
 // 返回 IP 映射总行数
 func (st *IpMapStore) Count() int {
-	return GetDB().Count(&IpMap{})
+	return st.database().Count(&IpMap{})
 }

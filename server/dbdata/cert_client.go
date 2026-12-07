@@ -27,11 +27,24 @@ import (
 // 客户端证书的存储入口
 type CertStore struct{ *table[ClientCertData] }
 
+func (st *CertStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 客户端证书的存储入口实例，由 SetDB 注入持久化实现
 var Certs = &CertStore{}
 
+// 创建绑定指定 DB 的存储入口
+func NewCertStore(db *DB) *CertStore {
+	return &CertStore{table: &table[ClientCertData]{db: db}}
+}
+
 // 客户端证书数据结构
 type ClientCertData struct {
+	db                   *DB                      `xorm:"-" json:"-"`
 	Id                   int                      `json:"id" xorm:"pk autoincr not null"`
 	Username             string                   `json:"username" xorm:"varchar(60)"`
 	Groupname            string                   `json:"groupname" xorm:"varchar(60)"`
@@ -97,6 +110,13 @@ const (
 )
 
 // 获取证书状态描述
+func (c *ClientCertData) database() *DB {
+	if c != nil && c.db != nil {
+		return c.db
+	}
+	return getDB()
+}
+
 func (c *ClientCertData) GetStatusText() string {
 	switch c.GetStatus() {
 	case CertStatusActive:
@@ -124,9 +144,9 @@ func (c *ClientCertData) Save() error {
 	defer c.certMux.Unlock()
 
 	if c.Id > 0 {
-		return GetDB().Save(c) // 更新现有记录
+		return c.database().Save(c) // 更新现有记录
 	}
-	return GetDB().Insert(c)
+	return c.database().Insert(c)
 }
 
 // 禁用证书
@@ -144,7 +164,7 @@ func (c *ClientCertData) Delete() error {
 	c.certMux.Lock()
 	defer c.certMux.Unlock()
 
-	return GetDB().Delete(c)
+	return c.database().Delete(c)
 }
 
 // 切换证书状态
@@ -164,7 +184,7 @@ func (c *ClientCertData) UpdateStatus(status int) error {
 	c.Status = status
 	c.certMux.Unlock()
 
-	if _, err := GetDB().Engine().ID(c.Id).Cols("status").Update(c); err != nil {
+	if _, err := c.database().Engine().ID(c.Id).Cols("status").Update(c); err != nil {
 		return fmt.Errorf("更新客户端证书状态失败: %w", err)
 	}
 	return nil
@@ -195,8 +215,8 @@ func (c *ClientCertData) BindDevice(deviceID string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	cert := &ClientCertData{}
-	has, err := GetDB().Engine().ID(c.Id).Get(cert)
+	cert := &ClientCertData{db: c.database()}
+	has, err := c.database().Engine().ID(c.Id).Get(cert)
 	if err != nil || !has {
 		return fmt.Errorf("查询证书失败")
 	}
@@ -209,7 +229,7 @@ func (c *ClientCertData) BindDevice(deviceID string) error {
 	}
 
 	cert.DeviceId = append(cert.DeviceId, deviceID)
-	if _, err := GetDB().Engine().ID(c.Id).Cols("device_id").Update(cert); err != nil {
+	if _, err := c.database().Engine().ID(c.Id).Cols("device_id").Update(cert); err != nil {
 		return fmt.Errorf("绑定设备ID失败: %w", err)
 	}
 
@@ -226,8 +246,8 @@ func (c *ClientCertData) UnbindDevice(deviceID string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	cert := &ClientCertData{}
-	has, err := GetDB().Engine().ID(c.Id).Get(cert)
+	cert := &ClientCertData{db: c.database()}
+	has, err := c.database().Engine().ID(c.Id).Get(cert)
 	if err != nil {
 		return fmt.Errorf("查询证书失败: %w", err)
 	}
@@ -247,7 +267,7 @@ func (c *ClientCertData) UnbindDevice(deviceID string) error {
 		return fmt.Errorf("未绑定")
 	}
 
-	if _, err := GetDB().Engine().ID(c.Id).Cols("device_id").Update(cert); err != nil {
+	if _, err := c.database().Engine().ID(c.Id).Cols("device_id").Update(cert); err != nil {
 		return fmt.Errorf("解绑设备ID失败: %w", err)
 	}
 
@@ -275,7 +295,7 @@ func (c *ClientCertData) CheckDevice(deviceID string) bool {
 // 获取客户端证书列表
 func (st *CertStore) GetClientCertList(pageSize, pageIndex int, username, groupname, status string) ([]ClientCertData, int64, error) {
 	var certs []ClientCertData
-	session := GetDB().Engine().NewSession()
+	session := st.database().Engine().NewSession()
 	defer session.Close()
 
 	session = session.Where("1=1")
@@ -301,13 +321,13 @@ func (st *CertStore) GetClientCertList(pageSize, pageIndex int, username, groupn
 
 // 统计指定组的有效客户端证书数量（仅统计 status=0 的有效证书）
 func (st *CertStore) CountByGroupName(groupname string) (int64, error) {
-	return GetDB().Engine().Where("groupname = ? AND status = 0", groupname).Count(&ClientCertData{})
+	return st.database().Engine().Where("groupname = ? AND status = 0", groupname).Count(&ClientCertData{})
 }
 
 // 获取客户端证书
 func (st *CertStore) GetClientCert(username, groupname string) (*ClientCertData, error) {
-	clientCert := &ClientCertData{}
-	has, err := GetDB().Engine().Where("username = ? AND groupname = ?", username, groupname).Get(clientCert)
+	clientCert := &ClientCertData{db: st.database()}
+	has, err := st.database().Engine().Where("username = ? AND groupname = ?", username, groupname).Get(clientCert)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +340,7 @@ func (st *CertStore) GetClientCert(username, groupname string) (*ClientCertData,
 // 获取用户名下所有组的客户端证书
 func (st *CertStore) GetClientCertsByUsername(username string) ([]ClientCertData, error) {
 	var certs []ClientCertData
-	err := GetDB().FindWhere(&certs, 0, 0, "username=?", username)
+	err := st.database().FindWhere(&certs, 0, 0, "username=?", username)
 	return certs, err
 }
 
@@ -368,7 +388,7 @@ func (st *CertStore) GenerateClientCert(username, groupname string, deviceBindin
 	defer mu.Unlock()
 
 	user := &User{}
-	err := GetDB().Get("Username", username, user)
+	err := st.database().Get("Username", username, user)
 	if err != nil {
 		if errors.Is(err, utils.ErrNotFound) {
 			return nil, fmt.Errorf("用户不存在: %s", username)
@@ -450,7 +470,7 @@ func (st *CertStore) GenerateClientCert(username, groupname string, deviceBindin
 	}
 
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	clientCertData := &ClientCertData{
+	clientCertData := &ClientCertData{db: st.database(),
 		Username:             username,
 		Groupname:            groupname,
 		IsCSRBased:           isCSRBased,
@@ -573,7 +593,7 @@ func (st *CertStore) ValidateClientCert(cert *x509.Certificate, deviceid string)
 	user := &User{
 		Username: cert.Subject.CommonName,
 	}
-	err := GetDB().Get("Username", user.Username, user)
+	err := st.database().Get("Username", user.Username, user)
 	if err != nil {
 		if errors.Is(err, utils.ErrNotFound) {
 			base.Error("证书验证失败：用户不存在", cert.Subject.CommonName)

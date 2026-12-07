@@ -20,8 +20,38 @@ import (
 // 用户组与外部认证源同步的存储入口
 type GroupStore struct{ *table[Group] }
 
+// 按条件分页查询
+func (st *GroupStore) FindPage(page, pageSize int, where string, args ...any) ([]Group, int, error) {
+	var dest []Group
+	var count int
+	var err error
+	if where != "" {
+		count = st.database().CountWhere(&Group{}, where, args...)
+		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+	} else {
+		count = st.database().Count(&Group{})
+		err = st.database().Find(&dest, pageSize, page)
+	}
+	if dest == nil {
+		dest = []Group{}
+	}
+	return dest, count, err
+}
+
+func (st *GroupStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 用户组与外部认证源同步的存储入口实例，由 SetDB 注入持久化实现
 var Groups = &GroupStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewGroupStore(db *DB) *GroupStore {
+	return &GroupStore{table: &table[Group]{db: db}}
+}
 
 const (
 	Allow = "allow"
@@ -64,6 +94,13 @@ func cidrOverlaps(a, b *net.IPNet) bool {
 }
 
 // 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠
+func (g *Group) database() *DB {
+	if g != nil && g.db != nil {
+		return g.db
+	}
+	return getDB()
+}
+
 func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
 
 	globalCIDR := base.GetCfg().Ipv4CIDR
@@ -78,7 +115,7 @@ func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
 
 	// 与其他组自定义网段重叠检测
 	var others []Group
-	if err := GetDB().Find(&others, 0, 0); err != nil {
+	if err := g.database().Find(&others, 0, 0); err != nil {
 
 		base.Warn("检查组网段重叠失败:", err)
 		return nil
@@ -183,7 +220,7 @@ func CheckFakeDNSDomains(domains string) error {
 // 返回所有用户组名称
 func (st *GroupStore) GetGroupNames() []string {
 	var datas []Group
-	err := GetDB().Find(&datas, 0, 0)
+	err := st.database().Find(&datas, 0, 0)
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -202,7 +239,7 @@ func (st *GroupStore) GetGroupNames() []string {
 // 用户客户端证书登录场景，hidden=1 的组不返回
 func (st *GroupStore) GetGroupNamesNormal() []string {
 	var datas []Group
-	err := GetDB().FindWhere(&datas, 0, 0, "status=1")
+	err := st.database().FindWhere(&datas, 0, 0, "status=1")
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -226,7 +263,7 @@ func (st *GroupStore) GetGroupNamesNormal() []string {
 // 返回所有启用状态的用户组
 func (st *GroupStore) GetAllGroups() ([]Group, error) {
 	var groups []Group
-	if err := GetDB().FindWhere(&groups, 0, 0, "status=1"); err != nil {
+	if err := st.database().FindWhere(&groups, 0, 0, "status=1"); err != nil {
 		base.Error(err)
 		return nil, err
 	}
@@ -236,7 +273,7 @@ func (st *GroupStore) GetAllGroups() ([]Group, error) {
 // 返回所有用户组的 ID-名称映射
 func (st *GroupStore) GetGroupNamesIds() []GroupNameId {
 	var datas []Group
-	err := GetDB().Find(&datas, 0, 0)
+	err := st.database().Find(&datas, 0, 0)
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -275,7 +312,7 @@ func (g *Group) validateBasics() error {
 	}
 	if g.PolicyId > 0 {
 		var policy Policy
-		if err := GetDB().Get("Id", g.PolicyId, &policy); err != nil {
+		if err := g.database().Get("Id", g.PolicyId, &policy); err != nil {
 			return errors.New("引用的策略不存在")
 		}
 		if policy.Status != 1 {
@@ -420,9 +457,9 @@ func (st *GroupStore) persistGroup(g *Group) error {
 	g.UpdatedAt = time.Now()
 	var err error
 	if g.Id > 0 {
-		err = GetDB().Save(g)
+		err = st.database().Save(g)
 	} else {
-		err = GetDB().Insert(g)
+		err = st.database().Insert(g)
 	}
 	return err
 }
@@ -435,8 +472,8 @@ func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) 
 	}
 
 	sources := &auth.Sources{
-		Providers:    &AuthProvidersAdapter{},
-		Certificates: &AuthCertificatesAdapter{},
+		Providers:    &AuthProviders{},
+		Certificates: &AuthCertificates{},
 	}
 	pipeline, err := auth.GetPipeline(*profile, sources)
 	if err != nil {
@@ -612,26 +649,26 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 
 // 返回引用了指定策略的用户组数量
 func (st *GroupStore) CountByPolicy(policyId int) int {
-	return GetDB().CountWhere(&Group{}, "policy_id=?", policyId)
+	return st.database().CountWhere(&Group{}, "policy_id=?", policyId)
 }
 
 // 按 ID 加载用户组
-func (st *GroupStore) Get(id int, dest *Group) error {
-	return GetDB().Get("Id", id, dest)
+func (st *GroupStore) FindByID(id int, dest *Group) error {
+	return st.database().Get("Id", id, dest)
 }
 
 // 按 ID 加载用户组，返回指针
 func (st *GroupStore) GetByID(id int) (*Group, error) {
 	var g Group
-	if err := st.Get(id, &g); err != nil {
+	if err := st.FindByID(id, &g); err != nil {
 		return nil, err
 	}
 	return &g, nil
 }
 
-func (st *GroupStore) ByName(name string) (*Group, error) {
+func (st *GroupStore) FindByName(name string) (*Group, error) {
 	g := &Group{}
-	if err := GetDB().Get("name", name, g); err != nil {
+	if err := st.database().Get("name", name, g); err != nil {
 		return nil, err
 	}
 	return g, nil
@@ -639,30 +676,36 @@ func (st *GroupStore) ByName(name string) (*Group, error) {
 
 // 按名称加载用户组
 func (st *GroupStore) GetByName(name string, dest *Group) error {
-	return GetDB().Get("Name", name, dest)
+	return st.database().Get("Name", name, dest)
 }
 
 // 返回全量用户组列表
 func (st *GroupStore) FindAll(dest *[]Group) error {
-	return GetDB().Find(dest, 0, 0)
+	return st.database().Find(dest, 0, 0)
 }
 
 // 返回启用状态的用户组数量
 func (st *GroupStore) CountActive() int {
-	return GetDB().CountWhere(&Group{}, "status=1")
+	return st.database().CountWhere(&Group{}, "status=1")
 }
 
 // 返回已分配策略的用户组数量
 func (st *GroupStore) CountWithPolicy() int {
-	return GetDB().CountWhere(&Group{}, "policy_id>0")
+	return st.database().CountWhere(&Group{}, "policy_id>0")
 }
 
 // 返回用户组总行数
 func (st *GroupStore) Count() int {
-	return GetDB().Count(&Group{})
+	return st.database().Count(&Group{})
 }
 
 // 批量把组改挂到指定策略
+// 按主键删除记录
+func (st *GroupStore) Delete(id int) error {
+	_, err := st.engine().ID(id).Delete(&Group{})
+	return err
+}
+
 func (st *GroupStore) SetPolicy(ids []int, policyID int) (int, error) {
 	count := 0
 	for _, id := range ids {

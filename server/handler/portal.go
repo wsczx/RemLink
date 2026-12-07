@@ -7,7 +7,6 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
-	"github.com/wsczx/remlink/service"
 )
 
 const portalCookieName = "portal_session"
@@ -52,7 +51,7 @@ func (p *PortalService) Me(w http.ResponseWriter, r *http.Request) {
 		portalUnauthorized(w)
 		return
 	}
-	portalOK(w, service.PortalUserInfo(user, getServerAddr(r)))
+	portalOK(w, p.svc.PortalUserInfo(user, getServerAddr(r)))
 }
 
 // 返回登录页品牌与认证方式开关，供门户、WebAuth、管理后台登录页在未登录时渲染

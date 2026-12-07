@@ -6,7 +6,7 @@ import (
 	"strconv"
 )
 
-// SSOAuth 是钉钉/飞书/企微三个 SSO provider 共用的认证状态机
+// 三方 SSO 认证状态机
 type SSOAuth struct {
 	nickname          string
 	ssoType           string

@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"github.com/wsczx/remlink/pkg/utils"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -17,10 +16,11 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
+	"github.com/wsczx/remlink/pkg/utils"
 	mail "github.com/xhit/go-simple-mail/v2"
 )
 
-func CustomCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) CustomCert(w http.ResponseWriter, r *http.Request) {
 	cert, _, err := r.FormFile("cert")
 	if err != nil {
 		RespError(w, RespInternalErr, err)
@@ -87,7 +87,7 @@ func applyUploadedCert(w http.ResponseWriter, wild bool, certBytes, keyBytes []b
 	dbdata.AdminLogs.AdminLog("证书管理", "TLS证书", "上传了自定义TLS证书", r.RemoteAddr)
 	return nil
 }
-func GetCertSetting(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GetCertSetting(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingLetsEncrypt{}
 	if err := dbdata.Settings.Get(data); err != nil {
 		if utils.CheckErrNotFound(err) {
@@ -105,7 +105,7 @@ func GetCertSetting(w http.ResponseWriter, r *http.Request) {
 	data.DNSProvider.CfCloud.AuthToken = data.DNSProvider.CfCloud.AuthToken.Masked()
 	RespSuccess(w, data)
 }
-func CreatCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) CreatCert(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -180,7 +180,7 @@ func CreatCert(w http.ResponseWriter, r *http.Request) {
 }
 
 // 查询客户端 CA 是否已初始化
-func CheckCAStatus(w http.ResponseWriter, r *http.Request) {
+func (a *Api) CheckCAStatus(w http.ResponseWriter, r *http.Request) {
 	ca := dbdata.SettingClientCA{}
 	err := dbdata.Settings.Get(&ca)
 	initialized := err == nil && ca.CertContent != "" && ca.KeyContent != ""
@@ -189,7 +189,7 @@ func CheckCAStatus(w http.ResponseWriter, r *http.Request) {
 
 // 初始化客户端 CA
 // force=true 可强制重置已有的 CA
-func InitClientCA(w http.ResponseWriter, r *http.Request) {
+func (a *Api) InitClientCA(w http.ResponseWriter, r *http.Request) {
 	force := r.FormValue("force") == "true"
 	if !force {
 		ca := dbdata.SettingClientCA{}
@@ -213,7 +213,7 @@ func InitClientCA(w http.ResponseWriter, r *http.Request) {
 }
 
 // 生成客户端证书
-func GenerateClientCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GenerateClientCert(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespInternalErr, "用户名不能为空")
@@ -269,7 +269,7 @@ func GenerateClientCert(w http.ResponseWriter, r *http.Request) {
 }
 
 // 批量生成客户端证书
-func BatchGenerateClientCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) BatchGenerateClientCert(w http.ResponseWriter, r *http.Request) {
 	raw := r.FormValue("usernames")
 	if strings.TrimSpace(raw) == "" {
 		RespError(w, RespParamErr, "用户名列表不能为空")
@@ -308,7 +308,7 @@ func BatchGenerateClientCert(w http.ResponseWriter, r *http.Request) {
 }
 
 // 续期客户端证书：删除旧证书并以相同参数重新签发
-func RenewClientCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) RenewClientCert(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespParamErr, "用户名不能为空")
@@ -338,7 +338,7 @@ func RenewClientCert(w http.ResponseWriter, r *http.Request) {
 }
 
 // 更新客户端证书的最大设备数
-func UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespInternalErr, "用户名不能为空")
@@ -390,7 +390,7 @@ func UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request) {
 }
 
 // 下载客户端 P12 证书
-func DownloadClientP12(w http.ResponseWriter, r *http.Request) {
+func (a *Api) DownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	groupname := r.FormValue("groupname")
 	password := r.FormValue("password")
@@ -435,7 +435,7 @@ func DownloadClientP12(w http.ResponseWriter, r *http.Request) {
 }
 
 // 切换客户端证书状态（禁用/启用）
-func ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespInternalErr, "用户名不能为空")
@@ -469,7 +469,7 @@ func ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // 删除客户端证书
-func DeleteClientCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) DeleteClientCert(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespInternalErr, "用户名不能为空")
@@ -502,7 +502,7 @@ type batchCertReq struct {
 	Certs []certMailItem `json:"certs"`
 }
 
-func BatchDeleteClientCert(w http.ResponseWriter, r *http.Request) {
+func (a *Api) BatchDeleteClientCert(w http.ResponseWriter, r *http.Request) {
 	var req batchCertReq
 	if err := readJSON(w, r, 1<<16, &req); err != nil {
 		return
@@ -548,7 +548,7 @@ func clientP12ZipEntryName(username string) string {
 }
 
 // 批量下载客户端证书（打包为 ZIP）
-func BatchDownloadClientP12(w http.ResponseWriter, r *http.Request) {
+func (a *Api) BatchDownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Certs    []certMailItem `json:"certs"`
 		Password string         `json:"password"`
@@ -592,12 +592,12 @@ func BatchDownloadClientP12(w http.ResponseWriter, r *http.Request) {
 }
 
 // 获取默认证书邮件模板
-func GetCertMailTemplate(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GetCertMailTemplate(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, dbdata.CertMailTemplate())
 }
 
 // 获取客户端证书列表
-func GetClientCertList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) GetClientCertList(w http.ResponseWriter, r *http.Request) {
 	pageSize := 10
 	pageIndex := 1
 
@@ -636,7 +636,7 @@ func GetClientCertList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 获取用户证书生成所需信息
-func UserCertInfo(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserCertInfo(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 
 	// 获取所有启用的用户
@@ -679,7 +679,7 @@ func UserCertInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 // 解绑特定设备
-func UnbindDevice(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UnbindDevice(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	groupname := r.FormValue("groupname")
 	deviceID := r.FormValue("device_id")
@@ -707,7 +707,7 @@ func UnbindDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // 更新客户端证书的设备绑定开关
-func UpdateClientCertDeviceBinding(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UpdateClientCertDeviceBinding(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	if username == "" {
 		RespError(w, RespInternalErr, "用户名不能为空")
@@ -762,7 +762,7 @@ type certMailItem struct {
 }
 
 // 发送证书邮件（支持批量）
-func SendClientCertMail(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 	var req sendCertMailReq
 	if err := readJSON(w, r, 1<<16, &req); err != nil {
 		return

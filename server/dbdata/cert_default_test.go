@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"crypto/tls"
 	"encoding/hex"
+	"maps"
 	"strings"
 	"testing"
 
@@ -25,9 +26,7 @@ func TestMainCertLoadSetsDefaultAndHash(t *testing.T) {
 	// 保存全局状态，避免污染同包其它测试
 	ntcMux.Lock()
 	saved := make(map[string]*tls.Certificate, len(nameToCertificate))
-	for k, v := range nameToCertificate {
-		saved[k] = v
-	}
+	maps.Copy(saved, nameToCertificate)
 	ntcMux.Unlock()
 	savedHash := GetMainCertHash()
 	t.Cleanup(func() {

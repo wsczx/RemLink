@@ -12,7 +12,7 @@ type RADIUSConfig struct {
 	NasIP  string `json:"nasip"`
 }
 
-func (c *RADIUSConfig) ValidateConfig() error {
+func (c *RADIUSConfig) Validate() error {
 	if !ipPortRe.MatchString(c.Addr) {
 		return fmt.Errorf("RADIUS 服务器地址格式有误")
 	}

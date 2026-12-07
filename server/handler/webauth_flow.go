@@ -11,7 +11,6 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 )
 
 // 执行首次认证（Authenticate）分发
@@ -114,7 +113,7 @@ func (s *WebAuthService) OnPass(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	var webVPNGrant string
-	if token, pErr := service.IssuePortalToken(user); pErr == nil {
+	if token, pErr := s.svc.IssuePortalToken(user); pErr == nil {
 		http.SetCookie(w, &http.Cookie{
 			Name:     portalCookieName,
 			Value:    token,
