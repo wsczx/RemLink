@@ -29,7 +29,12 @@ func (a *LDAPAuth) Authenticate(ctx *Context) (StepResult, error) {
 	}
 	defer conn.Close()
 
-	sr, err := a.SearchUsers(conn, ctx.Conn.Username, []string{"displayName", "cn", "name", "userAccountControl", "accountExpires", "shadowExpire"})
+	access, err := a.NewLDAPAccess(conn)
+	if err != nil {
+		return StepFail, fmt.Errorf("LDAP 访问控制初始化失败: %w", err)
+	}
+
+	sr, err := a.SearchUsers(conn, ctx.Conn.Username, []string{"displayName", "cn", "name", "memberOf", a.SearchAttr, "userAccountControl", "accountExpires", "shadowExpire"})
 	if err != nil {
 		return StepFail, fmt.Errorf("LDAP 查询失败: %w", err)
 	}
@@ -39,6 +44,10 @@ func (a *LDAPAuth) Authenticate(ctx *Context) (StepResult, error) {
 			return StepFail, fmt.Errorf("LDAP 找不到用户 %s", ctx.Conn.Username)
 		}
 		return StepFail, fmt.Errorf("LDAP 发现多个 %s 账号", ctx.Conn.Username)
+	}
+
+	if !access.Allow(sr.Entries[0]) {
+		return StepFail, fmt.Errorf("LDAP 用户 %s 不在允许的范围内", ctx.Conn.Username)
 	}
 
 	if err := CheckAccountStatus(sr); err != nil {

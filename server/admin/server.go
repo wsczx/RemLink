@@ -185,6 +185,7 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r.HandleFunc("/provider/del", api.ProviderDel).Methods(http.MethodPost)
 	r.HandleFunc("/provider/test_login", api.ProviderAuthLogin).Methods(http.MethodPost)
 	r.HandleFunc("/provider/sync_users", api.ProviderSyncUsers).Methods(http.MethodPost)
+	r.HandleFunc("/provider/ldap_directories", api.ProviderLdapDirectories).Methods(http.MethodPost)
 
 	r.HandleFunc("/set/secret/status", api.SecretStatus)
 	r.HandleFunc("/set/secret/enable", api.SecretEnable).Methods(http.MethodPost)

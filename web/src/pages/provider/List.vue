@@ -121,7 +121,9 @@
           <template v-if="ruleForm.type === 'ldap'">
             <div class="section-title"><i class="el-icon-connection"></i> LDAP 连接参数</div>
             <el-form-item label="服务器地址">
-              <el-input v-model="configForm.addr" placeholder="如 192.168.1.10:389"></el-input>
+              <el-input v-model="configForm.addr" placeholder="如 192.168.1.10:389">
+                <i slot="prefix" class="el-icon-link input-prefix-icon"></i>
+              </el-input>
             </el-form-item>
             <el-row type="flex" justify="start" :gutter="24" class="switch-row">
               <el-col :span="5">
@@ -163,20 +165,50 @@
             </el-row>
             <el-row :gutter="16">
               <el-col :span="14">
-                <el-form-item label="管理员DN">
-                  <el-input v-model="configForm.bind_name" placeholder="CN=admin,DC=abc,DC=com"></el-input>
+                <el-form-item>
+                  <template slot="label">
+                    管理员账号
+                    <el-tooltip content="填完整 DN（CN=admin,DC=abc,DC=com），或 UPN（admin@abc.com），或服务器支持的用户名" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.bind_name" placeholder="CN=admin,DC=abc,DC=com 或 admin@abc.com">
+                    <i slot="prefix" class="el-icon-user input-prefix-icon"></i>
+                  </el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="10">
                 <el-form-item label="密码" label-width="50px">
-                  <el-input type="password" v-model="configForm.bind_pwd" placeholder="管理员密码" show-password></el-input>
+                  <el-input type="password" v-model="configForm.bind_pwd" placeholder="管理员密码" show-password>
+                    <i slot="prefix" class="el-icon-lock input-prefix-icon"></i>
+                  </el-input>
                 </el-form-item>
               </el-col>
             </el-row>
             <div class="section-title"><i class="el-icon-search"></i> 用户搜索参数</div>
-            <el-form-item label="Base DN">
-              <el-input v-model="configForm.base_dn" placeholder="DC=abc,DC=com"></el-input>
+            <el-form-item>
+              <template slot="label">
+                域名
+                <el-tooltip content="填域名如 abc.com，后端自动推导 BaseDN（DC=abc,DC=com）。子域或多域场景可在下方手动指定" placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-input v-model="configForm.domain" placeholder="如 abc.com">
+                <i slot="prefix" class="el-icon-link input-prefix-icon"></i>
+              </el-input>
             </el-form-item>
+            <div class="advanced-row">
+              <el-button type="text" class="advanced-toggle" @click="showAdvanced = !showAdvanced">
+                <i :class="showAdvanced ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
+                {{ configForm.base_dn ? '手动指定 BaseDN' : '高级：手动指定 BaseDN' }}
+              </el-button>
+              <el-form-item v-if="showAdvanced" label="Base DN">
+                <el-input v-model="configForm.base_dn" placeholder="留空则按域名推导，如 DC=abc,DC=com">
+                  <el-button slot="append" @click="configForm.base_dn = ''">清空</el-button>
+                </el-input>
+                <div class="form-tip form-tip-info">手动填写后优先于域名推导，适用于子域、多域林等场景</div>
+              </el-form-item>
+            </div>
             <el-row :gutter="16">
               <el-col :span="12">
                 <el-form-item label="用户对象类">
@@ -189,16 +221,57 @@
                 </el-form-item>
               </el-col>
             </el-row>
+            <div class="section-title"><i class="el-icon-s-grid"></i> 用户筛选</div>
+            <div class="filter-hint">按 部门 → 组 → 用户 逐层收窄，每层留空则不限制</div>
             <el-row :gutter="16">
               <el-col :span="12">
                 <el-form-item>
                   <template slot="label">
-                    受限用户组
-                    <el-tooltip content="选填, 只允许指定组登入" placement="top">
+                    允许的部门
+                    <el-tooltip content="OU/部门 DN，分号分隔（DN 自身含逗号），留空不限制。如 OU=Users,DC=abc,DC=com" placement="top">
                       <i class="el-icon-question help-icon"></i>
                     </el-tooltip>
                   </template>
-                  <el-input v-model="configForm.member_of" placeholder="选填"></el-input>
+                  <el-input v-model="configForm.allowed_departments" placeholder="分号分隔，留空不限制">
+                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search" @click="openDirPicker('ou')">选择部门</el-button>
+                  </el-input>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    允许的组
+                    <el-tooltip content="组 DN，分号分隔。支持安全组/全局组和本地域组，留空不限制" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.allowed_groups" placeholder="分号分隔，留空不限制">
+                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search" @click="openDirPicker('group')">选择组</el-button>
+                  </el-input>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    允许的用户
+                    <el-tooltip content="用户 ID，逗号分隔；留空不限制" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.allowed_userids" placeholder="用户 ID，逗号分隔"></el-input>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    拒绝的用户
+                    <el-tooltip content="用户 ID，逗号分隔；优先级最高，命中即拒绝登录和同步" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.blocked_userids" placeholder="用户 ID，逗号分隔"></el-input>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -541,6 +614,34 @@
         </el-form-item>
       </el-form>
     </el-dialog>
+
+    <!-- LDAP 目录选择弹窗 -->
+    <el-dialog :close-on-click-modal="false" :title="dirPickerTitle" :visible.sync="dirPickerDialog"
+      width="560px" :append-to-body="true" center class="dir-picker-dialog">
+      <div class="dir-picker-toolbar">
+        <el-input v-model="dirFilterText" size="small" clearable
+          placeholder="搜索名称或 DN" prefix-icon="el-icon-search"></el-input>
+        <span class="dir-picker-count">{{ dirCheckedCount }} 项已选</span>
+      </div>
+      <div v-loading="dirPickerLoading" class="dir-picker-body">
+        <el-tree ref="dirTree" :data="dirTreeData" node-key="dn" show-checkbox
+          :default-expanded-keys="dirExpandedKeys" :check-strictly="true"
+          :filter-node-method="filterDirNode" :props="{ label: 'name', children: 'children' }"
+          @check="onDirCheck" empty-text="未拉取到 OU 或组">
+          <span slot-scope="{ node, data }" class="dir-node">
+            <i :class="data.type === 'ou' ? 'el-icon-folder' : 'el-icon-user-solid'" class="dir-node-icon"></i>
+            <span class="dir-node-label">{{ data.name }}</span>
+            <el-tooltip :content="data.dn" placement="top" :open-delay="400">
+              <i class="el-icon-info dir-node-dn"></i>
+            </el-tooltip>
+          </span>
+        </el-tree>
+      </div>
+      <span slot="footer">
+        <el-button @click="dirPickerDialog = false">取 消</el-button>
+        <el-button type="primary" @click="confirmDirPicker">确 定</el-button>
+      </span>
+    </el-dialog>
   </div>
 </template>
 
@@ -549,9 +650,10 @@ import axios from "axios";
 
 const configDefaults = {
   ldap: {
-    addr: "", tls: false, tls_verify: false, ldaps: false, bind_name: "", bind_pwd: "", base_dn: "",
+    addr: "", tls: false, tls_verify: false, ldaps: false, bind_name: "", bind_pwd: "", domain: "", base_dn: "",
     object_class: "person", search_attr: "sAMAccountName",
-    member_of: "", sync_user_status: false, enable_otp: false, sync_users: false
+    allowed_groups: "", allowed_departments: "", allowed_userids: "", blocked_userids: "",
+    sync_user_status: false, enable_otp: false, sync_users: false
   },
   radius: { addr: "", secret: "", nasip: "" },
   wxwork: { corp_id: "", agent_id: "", secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false, verify_file_name: "", verify_file_content: "" },
@@ -594,9 +696,18 @@ export default {
       syncForm: { group_name: "" },
       syncRules: { group_name: [{ required: true, message: '请选择用户组', trigger: 'change' }] },
       groupNames: [],
+      dirPickerDialog: false, dirPickerLoading: false, dirPickerType: 'ou', dirTreeData: [],
+      dirFilterText: '', dirExpandedKeys: [], dirCheckedCount: 0,
+      showAdvanced: false,
     };
   },
+  watch: {
+    dirFilterText(val) {
+      if (this.$refs.dirTree) this.$refs.dirTree.filter(val);
+    },
+  },
   computed: {
+    dirPickerTitle() { return this.dirPickerType === 'ou' ? '选择允许的部门' : '选择允许的组'; },
     isLdap() { return this.ruleForm.type === 'ldap'; },
     isWxwork() { return this.ruleForm.type === 'wxwork'; },
     isFeishu() { return this.ruleForm.type === 'feishu'; },
@@ -685,6 +796,7 @@ export default {
       if (!row) {
         this.ruleForm = { id: 0, name: "", type: "ldap", status: 1 };
         this.configForm = Object.assign({}, configDefaults.ldap);
+        this.showAdvanced = false;
         return;
       }
       axios.get('/provider/detail', { params: { id: row.id } }).then(resp => {
@@ -699,6 +811,10 @@ export default {
         try { cfg = typeof p.config === 'string' ? JSON.parse(p.config) : (p.config || {}); }
         catch (e) { cfg = {}; }
         this.configForm = Object.assign({}, configDefaults[this.ruleForm.type] || {}, cfg);
+        if (this.ruleForm.type === 'ldap' && !this.configForm.allowed_groups && cfg.member_of) {
+          this.configForm.allowed_groups = cfg.member_of;
+        }
+        this.showAdvanced = !!(this.configForm.base_dn && this.configForm.base_dn.trim());
         // 后端下发的回调地址基础（VPN 服务端口），用于引导在开放平台填写回调 URL
         this.detailCallbackBase = data.callbackBase || "";
       }).catch(() => {
@@ -768,6 +884,62 @@ export default {
           .finally(() => { this.syncDoLoading = false; });
       });
     },
+    openDirPicker(type) {
+      this.dirPickerType = type;
+      this.dirTreeData = [];
+      this.dirExpandedKeys = [];
+      this.dirFilterText = '';
+      this.dirCheckedCount = 0;
+      this.dirPickerDialog = true;
+      this.dirPickerLoading = true;
+      axios.post('/provider/ldap_directories', {
+        id: this.ruleForm.id,
+        config: Object.assign({}, this.configForm),
+      }).then(resp => {
+        if (resp.data.code === 0) {
+          this.dirTreeData = (resp.data.data && resp.data.data.datas) || [];
+          this.markDirDisabled(this.dirTreeData);
+          // 默认只展开第一层，避免大目录一次性渲染全部节点
+          this.dirExpandedKeys = this.dirTreeData.map(n => n.dn);
+          const current = type === 'ou'
+            ? this.configForm.allowed_departments.split(';').map(s => s.trim()).filter(Boolean)
+            : this.configForm.allowed_groups.split(';').map(s => s.trim()).filter(Boolean);
+          this.$nextTick(() => {
+            if (this.$refs.dirTree) {
+              this.$refs.dirTree.setCheckedKeys(current);
+              this.dirCheckedCount = current.length;
+            }
+          });
+        } else {
+          this.$message.error(resp.data.msg);
+        }
+      }).catch(() => this.$message.error('拉取 LDAP 目录失败'))
+        .finally(() => { this.dirPickerLoading = false; });
+    },
+    filterDirNode(value, data) {
+      if (!value) return true;
+      const v = value.toLowerCase();
+      return data.name.toLowerCase().includes(v) || data.dn.toLowerCase().includes(v);
+    },
+    onDirCheck() {
+      if (this.$refs.dirTree) this.dirCheckedCount = this.$refs.dirTree.getCheckedNodes().length;
+    },
+    markDirDisabled(nodes) {
+      nodes.forEach(n => {
+        n.disabled = n.type !== this.dirPickerType;
+        if (n.children) this.markDirDisabled(n.children);
+      });
+    },
+    confirmDirPicker() {
+      const checked = this.$refs.dirTree ? this.$refs.dirTree.getCheckedNodes() : [];
+      const dns = checked.filter(n => n.type === this.dirPickerType).map(n => n.dn);
+      if (this.dirPickerType === 'ou') {
+        this.configForm.allowed_departments = dns.join(';');
+      } else {
+        this.configForm.allowed_groups = dns.join(';');
+      }
+      this.dirPickerDialog = false;
+    },
     closeDialog() { this.editDialog = false; },
   },
 };
@@ -777,6 +949,89 @@ export default {
 /* ========== 页面整体 ========== */
 .provider-page {
   padding: 4px 0;
+}
+
+.filter-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: -4px 0 10px;
+}
+
+.advanced-row {
+  margin-bottom: 12px;
+}
+
+.advanced-toggle {
+  padding: 0;
+  height: 24px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.advanced-toggle:hover {
+  color: var(--color-primary);
+}
+
+/* LDAP 配置输入图标 */
+.input-prefix-icon {
+  color: var(--text-secondary);
+  font-size: 14px;
+  margin-left: 2px;
+}
+
+/* 目录选择按钮 */
+.dir-pick-btn {
+  color: var(--color-primary);
+  font-weight: 500;
+}
+
+/* 目录选择弹窗 */
+.dir-picker-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dir-picker-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.dir-picker-body {
+  min-height: 200px;
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.dir-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dir-node-icon {
+  color: var(--color-primary);
+  font-size: 14px;
+}
+
+.dir-node-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dir-node-dn {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: help;
 }
 
 /* Provider 页面统计卡片为 2 列 */

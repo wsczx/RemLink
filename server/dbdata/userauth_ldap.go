@@ -15,28 +15,28 @@ type AuthLdap struct {
 
 // 从 LDAP 同步用户到本地数据库
 func (a *AuthLdap) SaveUsers(g *Group) error {
-	// 建立LDAP连接
 	l, err := a.Connect()
 	if err != nil {
 		return err
 	}
 	defer l.Close()
 
-	// 搜索所有用户
+	access, err := a.NewLDAPAccess(l)
+	if err != nil {
+		return err
+	}
+
 	sr, err := a.SearchUsers(l, "", []string{
-		"displayName",
-		"mail",
-		"telephoneNumber",    // AD/OpenLDAP 手机号（标准 AD 用此属性）
-		"mobile",             // 兼容装了 Exchange / 加了 schema 扩展的 AD、以及 OpenLDAP inetOrgPerson
-		"userAccountControl", // AD用户状态
-		"accountExpires",     // AD账号过期时间
-		"shadowExpire",       // LDAP用户状态
-		a.SearchAttr,
+		"displayName", "mail", "telephoneNumber", "mobile", "memberOf",
+		"userAccountControl", "accountExpires", "shadowExpire", a.SearchAttr,
 	})
 	if err != nil {
 		return err
 	}
-	// 兼容不同目录 schema：优先 telephoneNumber，空则退 mobile
+	if len(sr.Entries) == 0 {
+		return fmt.Errorf("LDAP 搜索到的用户列表为空（可能连接失败、base DN 配置错误或搜索权限不足），组: %s", g.Name)
+	}
+
 	ldapPhone := func(entry *ldap.Entry) string {
 		if v := entry.GetAttributeValue("telephoneNumber"); v != "" {
 			return v
@@ -47,8 +47,10 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 	needOTP := a.EnableOtp || Groups.HasAuthType(g.AuthProfile, "otp")
 	remote := make(map[string]RemoteUser)
 	for _, entry := range sr.Entries {
+		if !access.Allow(entry) {
+			continue
+		}
 		if a.SyncUserStatus {
-			// 检查用户状态，只同步正常用户
 			if err := auth.CheckAccountStatus(&ldap.SearchResult{Entries: []*ldap.Entry{entry}}); err != nil {
 				continue
 			}
@@ -60,10 +62,6 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 			Phone: ldapPhone(entry),
 			Email: entry.GetAttributeValue("mail"),
 		}
-	}
-	// 判据是过滤前的原始搜索结果
-	if len(sr.Entries) == 0 {
-		return fmt.Errorf("LDAP 搜索到的用户列表为空（可能连接失败、base DN 配置错误或搜索权限不足），组: %s", g.Name)
 	}
 
 	return syncExternalUsers(a.db, g, "ldap", "LDAP", remote, needOTP, nil, true)

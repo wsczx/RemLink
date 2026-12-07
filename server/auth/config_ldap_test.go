@@ -1,21 +1,61 @@
 package auth
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/go-ldap/ldap"
 )
 
+func TestParseDNs(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"  ", nil},
+		{"ou=users,dc=abc,dc=com", []string{"ou=users,dc=abc,dc=com"}},
+		{"ou=users,dc=abc,dc=com;ou=admins,dc=abc,dc=com", []string{"ou=users,dc=abc,dc=com", "ou=admins,dc=abc,dc=com"}},
+		{" ou=users,dc=abc,dc=com ; ; ou=admins,dc=abc,dc=com ", []string{"ou=users,dc=abc,dc=com", "ou=admins,dc=abc,dc=com"}},
+	}
+	for _, tc := range cases {
+		if got := parseDNs(tc.in); !slices.Equal(got, tc.want) {
+			t.Fatalf("parseDNs(%q) = %#v, want %#v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestLDAPConfig_ResolvedBaseDN(t *testing.T) {
+	cases := []struct {
+		name   string
+		domain string
+		baseDN string
+		want   string
+	}{
+		{"域名推导", "abc.com", "", "DC=abc,DC=com"},
+		{"多级域名推导", "sub.abc.com", "", "DC=sub,DC=abc,DC=com"},
+		{"域名带空格", " abc.com ", "", "DC=abc,DC=com"},
+		{"手动优先", "abc.com", "DC=corp,DC=abc,DC=com", "DC=corp,DC=abc,DC=com"},
+		{"只有手动", "", "DC=abc,DC=com", "DC=abc,DC=com"},
+		{"都空", "", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := LDAPConfig{Domain: tc.domain, BaseDn: tc.baseDN}
+			if got := c.ResolvedBaseDN(); got != tc.want {
+				t.Fatalf("ResolvedBaseDN() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLDAPConfig_Defaults(t *testing.T) {
 	c := &LDAPConfig{}
 	c.Defaults()
-	// ObjectClass 缺省应回退为 person
 	if c.ObjectClass != "person" {
 		t.Fatalf("Defaults() ObjectClass = %q, want \"person\"", c.ObjectClass)
 	}
 
-	// 已显式设置时不应被覆盖
 	c2 := &LDAPConfig{ObjectClass: "user"}
 	c2.Defaults()
 	if c2.ObjectClass != "user" {
@@ -49,6 +89,8 @@ func TestLDAPConfig_Validate(t *testing.T) {
 		{"ObjectClass为空", func(c *LDAPConfig) { c.ObjectClass = "" }},
 		{"SearchAttr为空", func(c *LDAPConfig) { c.SearchAttr = "" }},
 		{"MemberOf格式错误", func(c *LDAPConfig) { c.MemberOf = "not-a-dn" }},
+		{"允许的部门DN格式错误", func(c *LDAPConfig) { c.AllowedDepartments = "Users,DC=abc,DC=com" }},
+		{"允许的部门不在BaseDN下", func(c *LDAPConfig) { c.AllowedDepartments = "ou=users,dc=other,dc=com" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,16 +102,15 @@ func TestLDAPConfig_Validate(t *testing.T) {
 		})
 	}
 
-	// MemberOf 为空允许，且合法 DN 通过
 	ok := base
 	ok.MemberOf = "ou=vpn,dc=example,dc=com"
+	ok.AllowedDepartments = "ou=users,dc=example,dc=com"
 	if err := ok.Validate(); err != nil {
-		t.Fatalf("带合法 MemberOf 应校验通过，实得: %v", err)
+		t.Fatalf("带合法 MemberOf 和允许的部门应校验通过，实得: %v", err)
 	}
 }
 
-// username 来自未认证的 POST / 登录请求，进入过滤器前必须转义，
-// 否则注入的 * ) ( 可改变 & 合取结构、取消 memberOf 限制（CWE-90）
+// username 来自未认证的登录请求，进入过滤器前必须转义
 func TestLDAPConfig_SearchFilter(t *testing.T) {
 	c := &LDAPConfig{
 		BaseDn:      "dc=example,dc=com",
@@ -83,16 +124,11 @@ func TestLDAPConfig_SearchFilter(t *testing.T) {
 		username string
 		expected string
 	}{
-		{"普通用户名原样通过", "zhangsan",
-			"(&(objectClass=person)(sAMAccountName=zhangsan)(memberOf:=ou=vpn,dc=example,dc=com))"},
-		{"注入通配符", "*",
-			"(&(objectClass=person)(sAMAccountName=\\2a)(memberOf:=ou=vpn,dc=example,dc=com))"},
-		{"注入永真条件", "zhangsan)(objectClass=*",
-			"(&(objectClass=person)(sAMAccountName=zhangsan\\29\\28objectClass=\\2a)(memberOf:=ou=vpn,dc=example,dc=com))"},
-		{"注入取反条件", "zhangsan)(!(memberOf=ou=vpn,dc=example,dc=com",
-			"(&(objectClass=person)(sAMAccountName=zhangsan\\29\\28!\\28memberOf=ou=vpn,dc=example,dc=com)(memberOf:=ou=vpn,dc=example,dc=com))"},
-		{"注入或运算", "a)(|(uid=",
-			"(&(objectClass=person)(sAMAccountName=a\\29\\28|\\28uid=)(memberOf:=ou=vpn,dc=example,dc=com))"},
+		{"普通用户名原样通过", "zhangsan", `(&(objectClass=person)(sAMAccountName=zhangsan))`},
+		{"注入通配符", "*", `(&(objectClass=person)(sAMAccountName=\2a))`},
+		{"注入永真条件", "zhangsan)(objectClass=*", `(&(objectClass=person)(sAMAccountName=zhangsan\29\28objectClass=\2a))`},
+		{"注入取反条件", "zhangsan)(!(memberOf=x", `(&(objectClass=person)(sAMAccountName=zhangsan\29\28!\28memberOf=x))`},
+		{"注入或运算", "a)(|(uid=", `(&(objectClass=person)(sAMAccountName=a\29\28|\28uid=))`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,31 +139,112 @@ func TestLDAPConfig_SearchFilter(t *testing.T) {
 			if _, err := ldap.CompileFilter(filter); err != nil {
 				t.Fatalf("转义后的过滤器应可编译，实得错误: %v", err)
 			}
-			// 受限组合取项必须仍在
-			if !strings.Contains(filter, "(memberOf:=ou=vpn,dc=example,dc=com)") {
-				t.Fatalf("memberOf 合取项丢失: %q", filter)
-			}
 		})
 	}
 
-	// 空用户名走存在断言分支（用户同步路径）
 	empty := c.SearchFilter("")
-	if want := "(&(objectClass=person)(sAMAccountName=*)(memberOf:=ou=vpn,dc=example,dc=com))"; empty != want {
-		t.Fatalf("SearchFilter(\"\") = %q, want %q", empty, want)
+	if want := `(&(objectClass=person)(sAMAccountName=*))`; empty != want {
+		t.Fatalf("SearchFilter 空用户名 = %q, want %q", empty, want)
 	}
+}
 
-	// 未配置 MemberOf 时不追加合取项
-	noMember := &LDAPConfig{ObjectClass: "person", SearchAttr: "sAMAccountName"}
-	if want := "(&(objectClass=person)(sAMAccountName=zhangsan))"; noMember.SearchFilter("zhangsan") != want {
-		t.Fatalf("SearchFilter() 无 MemberOf = %q, want %q", noMember.SearchFilter("zhangsan"), want)
+func TestLDAPAccess_Allow(t *testing.T) {
+	entry := func(id, dn string, groups ...string) *ldap.Entry {
+		attrs := []*ldap.EntryAttribute{{Name: "sAMAccountName", Values: []string{id}}}
+		if len(groups) > 0 {
+			attrs = append(attrs, &ldap.EntryAttribute{Name: "memberOf", Values: groups})
+		}
+		return &ldap.Entry{DN: dn, Attributes: attrs}
+	}
+	const groupDN = "CN=vpn,OU=Groups,DC=abc,DC=com"
+	const group2DN = "CN=all,OU=Groups,DC=abc,DC=com"
+	const userDN = "CN=ZhangSan,OU=Users,DC=abc,DC=com"
+	const lowerUserDN = "cn=zhangsan,ou=users,dc=abc,dc=com"
+	const deptDN = "ou=users,dc=abc,dc=com"
+
+	cases := []struct {
+		name   string
+		access LDAPAccess
+		entry  *ldap.Entry
+		want   bool
+	}{
+		{"无筛选全放行", LDAPAccess{searchAttr: "sAMAccountName"},
+			entry("zhangsan", userDN), true},
+		{"允许的用户命中", LDAPAccess{searchAttr: "sAMAccountName", allowedUsers: []string{"zhangsan"}},
+			entry("zhangsan", userDN), true},
+		{"允许的用户未命中", LDAPAccess{searchAttr: "sAMAccountName", allowedUsers: []string{"lisi"}},
+			entry("zhangsan", userDN), false},
+		{"允许的部门命中且忽略大小写", LDAPAccess{searchAttr: "sAMAccountName", allowedDepts: []string{deptDN}},
+			entry("zhangsan", userDN), true},
+		{"允许的部门未命中", LDAPAccess{searchAttr: "sAMAccountName", allowedDepts: []string{"ou=admins,dc=abc,dc=com"}},
+			entry("zhangsan", userDN), false},
+		{"允许的组命中成员属性", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedGroups: []string{groupDN},
+			memberDNs: map[string]struct{}{lowerUserDN: {}},
+		}, entry("zhangsan", userDN), true},
+		{"允许的组命中用户memberOf且忽略大小写", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedGroups: []string{groupDN},
+		}, entry("zhangsan", userDN, "cn=vpn,ou=groups,dc=abc,dc=com"), true},
+		{"多个组命中第二个", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedGroups: []string{groupDN, group2DN},
+		}, entry("zhangsan", userDN, group2DN), true},
+		{"不在任何允许的组", LDAPAccess{searchAttr: "sAMAccountName", allowedGroups: []string{groupDN, group2DN}},
+			entry("zhangsan", userDN, "CN=other,OU=Groups,DC=abc,DC=com"), false},
+		{"部门过关但组不过关", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedDepts: []string{deptDN}, allowedGroups: []string{groupDN},
+		}, entry("zhangsan", userDN), false},
+		{"组过关但部门不过关", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedDepts: []string{"ou=admins,dc=abc,dc=com"},
+			allowedGroups: []string{groupDN},
+		}, entry("zhangsan", userDN, groupDN), false},
+		{"部门组用户三层全过关", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedDepts: []string{deptDN},
+			allowedGroups: []string{groupDN}, allowedUsers: []string{"zhangsan"},
+		}, entry("zhangsan", userDN, groupDN), true},
+		{"部门组过关但用户不在允许名单", LDAPAccess{
+			searchAttr: "sAMAccountName", allowedDepts: []string{deptDN},
+			allowedGroups: []string{groupDN}, allowedUsers: []string{"lisi"},
+		}, entry("zhangsan", userDN, groupDN), false},
+		{"拒绝名单优先级最高", LDAPAccess{
+			searchAttr: "sAMAccountName", blockedUsers: []string{"zhangsan"},
+			allowedDepts: []string{deptDN}, allowedGroups: []string{groupDN},
+			allowedUsers: []string{"zhangsan"},
+		}, entry("zhangsan", userDN, groupDN), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.access.Allow(tc.entry); got != tc.want {
+				t.Fatalf("Allow() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLDAPConfig_ParseAllowedGroups(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  LDAPConfig
+		want []string
+	}{
+		{"新字段优先", LDAPConfig{AllowedGroups: "CN=a,DC=x;CN=b,DC=x", MemberOf: "CN=old,DC=x"},
+			[]string{"CN=a,DC=x", "CN=b,DC=x"}},
+		{"兼容旧字段", LDAPConfig{MemberOf: "CN=old,DC=x"}, []string{"CN=old,DC=x"}},
+		{"都空返回nil", LDAPConfig{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.ParseAllowedGroups(); !slices.Equal(got, tc.want) {
+				t.Fatalf("ParseAllowedGroups() = %#v, want %#v", got, tc.want)
+			}
+		})
 	}
 }
 
 func TestCheckAccountStatus(t *testing.T) {
 	cases := []struct {
 		name    string
-		uac     string // userAccountControl，空=不设置该属性
-		shadow  string // shadowExpire，空=不设置
+		uac     string
+		shadow  string
 		wantErr bool
 	}{
 		{"正常账号(NORMAL=512)", "512", "", false},
@@ -153,5 +270,40 @@ func TestCheckAccountStatus(t *testing.T) {
 				t.Fatalf("场景 %q 应通过但报错: %v", tc.name, err)
 			}
 		})
+	}
+}
+
+func TestBuildDirectoryTree(t *testing.T) {
+	entry := func(dn, name, typ string) *ldap.Entry {
+		attr := "ou"
+		if typ == "group" {
+			attr = "cn"
+		}
+		return &ldap.Entry{DN: dn, Attributes: []*ldap.EntryAttribute{
+			{Name: attr, Values: []string{name}},
+		}}
+	}
+	sr := &ldap.SearchResult{Entries: []*ldap.Entry{
+		entry("CN=研发组,OU=研发,DC=abc,DC=com", "研发组", "group"),
+		entry("OU=研发,DC=abc,DC=com", "研发", "ou"),
+		entry("OU=行政,DC=abc,DC=com", "行政", "ou"),
+		entry("CN=全员组,DC=abc,DC=com", "全员组", "group"),
+	}}
+
+	tree := buildDirectoryTree(sr)
+	if len(tree) != 3 {
+		t.Fatalf("根节点数 = %d, want 3: %#v", len(tree), tree)
+	}
+	if tree[0].Name != "全员组" || tree[0].Type != "group" {
+		t.Fatalf("排序后首节点应为空中组，实得 %#v", tree[0])
+	}
+	if tree[1].Name != "研发" || len(tree[1].Children) != 1 {
+		t.Fatalf("研发节点应有一个子组，实得 %#v", tree[1])
+	}
+	if tree[1].Children[0].Name != "研发组" || tree[1].Children[0].Type != "group" {
+		t.Fatalf("研发的子节点应是研发组，实得 %#v", tree[1].Children[0])
+	}
+	if tree[2].Name != "行政" {
+		t.Fatalf("排序后末节点应为行政，实得 %#v", tree[2])
 	}
 }

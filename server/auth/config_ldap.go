@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-ldap/ldap"
@@ -23,19 +26,24 @@ var (
 )
 
 type LDAPConfig struct {
-	Addr           string `json:"addr"`
-	Tls            bool   `json:"tls"`
-	Ldaps          bool   `json:"ldaps"`
-	BindName       string `json:"bind_name"`
-	BindPwd        string `json:"bind_pwd"`
-	BaseDn         string `json:"base_dn"`
-	ObjectClass    string `json:"object_class"`
-	SearchAttr     string `json:"search_attr"`
-	MemberOf       string `json:"member_of"`
-	SyncUserStatus bool   `json:"sync_user_status"`
-	EnableOtp      bool   `json:"enable_otp"` // 同步用户时启用 OTP
-	SyncUsers      bool   `json:"sync_users"` // 定时自动同步用户
-	TlsVerify      bool   `json:"tls_verify"`
+	Addr               string `json:"addr"`
+	Tls                bool   `json:"tls"`
+	Ldaps              bool   `json:"ldaps"`
+	BindName           string `json:"bind_name"`
+	BindPwd            string `json:"bind_pwd"`
+	Domain             string `json:"domain"`  // 域名，如 abc.com；未填 BaseDn 时自动推导
+	BaseDn             string `json:"base_dn"` // 手动指定时优先于域名推导
+	ObjectClass        string `json:"object_class"`
+	SearchAttr         string `json:"search_attr"`
+	AllowedGroups      string `json:"allowed_groups"`      // 允许的组 DN，分号分隔，留空不限制
+	MemberOf           string `json:"member_of"`           // 旧字段，兼容读取
+	AllowedDepartments string `json:"allowed_departments"` // 允许的 OU/部门 DN，分号分隔，留空不限制
+	AllowedUserIDs     string `json:"allowed_userids"`     // 允许的用户 ID，逗号分隔，留空不限制
+	BlockedUserIDs     string `json:"blocked_userids"`     // 拒绝的用户 ID，逗号分隔
+	SyncUserStatus     bool   `json:"sync_user_status"`
+	EnableOtp          bool   `json:"enable_otp"` // 同步用户时启用 OTP
+	SyncUsers          bool   `json:"sync_users"` // 定时自动同步用户
+	TlsVerify          bool   `json:"tls_verify"`
 }
 
 // 填充 LDAP 默认值
@@ -43,6 +51,26 @@ func (c *LDAPConfig) Defaults() {
 	if c.ObjectClass == "" {
 		c.ObjectClass = "person"
 	}
+}
+
+// 返回实际搜索根：手动 BaseDn 优先，否则由域名推导
+func (c *LDAPConfig) ResolvedBaseDN() string {
+	if strings.TrimSpace(c.BaseDn) != "" {
+		return strings.TrimSpace(c.BaseDn)
+	}
+	return domainToBaseDN(c.Domain)
+}
+
+// 将 abc.com 转为 DC=abc,DC=com
+func domainToBaseDN(domain string) string {
+	parts := strings.Split(strings.TrimSpace(domain), ".")
+	dcs := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			dcs = append(dcs, "DC="+p)
+		}
+	}
+	return strings.Join(dcs, ",")
 }
 
 // 验证 LDAP 配置参数
@@ -56,8 +84,9 @@ func (c *LDAPConfig) Validate() error {
 	if c.BindPwd == "" {
 		return fmt.Errorf("管理员密码不能为空")
 	}
-	if c.BaseDn == "" || !validateDN(c.BaseDn) {
-		return fmt.Errorf("base DN 格式有误")
+	baseDN := c.ResolvedBaseDN()
+	if baseDN == "" || !validateDN(baseDN) {
+		return fmt.Errorf("base DN 格式有误（填域名如 abc.com，或手动指定 BaseDN）")
 	}
 	if c.ObjectClass == "" {
 		return fmt.Errorf("用户对象类不能为空")
@@ -65,8 +94,19 @@ func (c *LDAPConfig) Validate() error {
 	if c.SearchAttr == "" {
 		return fmt.Errorf("用户唯一 ID 不能为空")
 	}
-	if c.MemberOf != "" && !validateDN(c.MemberOf) {
-		return fmt.Errorf("受限用户组格式有误")
+	for _, group := range c.ParseAllowedGroups() {
+		if !validateDN(group) {
+			return fmt.Errorf("允许的组 DN 格式有误: %s", group)
+		}
+	}
+	for _, dept := range c.ParseAllowedDepartments() {
+		if !validateDN(dept) {
+			return fmt.Errorf("允许的部门 DN 格式有误: %s", dept)
+		}
+		if !strings.EqualFold(dept, baseDN) &&
+			!strings.HasSuffix(strings.ToLower(dept), ","+strings.ToLower(baseDN)) {
+			return fmt.Errorf("允许的部门 %s 不在 BaseDN %s 之下", dept, baseDN)
+		}
 	}
 	return nil
 }
@@ -121,10 +161,124 @@ func (c *LDAPConfig) SearchFilter(username string) string {
 	} else {
 		f += "(" + c.SearchAttr + "=*)"
 	}
-	if c.MemberOf != "" {
-		f += "(memberOf:=" + c.MemberOf + ")"
-	}
 	return "(&" + f + ")"
+}
+
+// 解析允许的组 DN 列表，兼容旧 member_of 字段
+func (c *LDAPConfig) ParseAllowedGroups() []string {
+	if c.AllowedGroups != "" {
+		return parseDNs(c.AllowedGroups)
+	}
+	return parseDNs(c.MemberOf)
+}
+
+// 解析允许的部门（OU/部门 DN）列表
+func (c *LDAPConfig) ParseAllowedDepartments() []string {
+	return parseDNs(c.AllowedDepartments)
+}
+
+// 解析允许的用户 ID 列表
+func (c *LDAPConfig) ParseAllowedUserIDs() []string {
+	return parseNames(c.AllowedUserIDs)
+}
+
+// 解析拒绝的用户 ID 列表
+func (c *LDAPConfig) ParseBlockedUserIDs() []string {
+	return parseNames(c.BlockedUserIDs)
+}
+
+// ResolveGroupMembers 通过组 DN 查找组对象的 member 属性，返回成员 DN 列表
+// 本地域组（domain local group）的成员关系记录在组对象的 member 属性，而非用户的 memberOf
+func (c *LDAPConfig) ResolveGroupMembers(l *ldap.Conn, groupDN string) ([]string, error) {
+	searchRequest := ldap.NewSearchRequest(
+		groupDN,
+		ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 30, false,
+		"(objectClass=*)",
+		[]string{"member"},
+		nil,
+	)
+	sr, err := l.Search(searchRequest)
+	if err != nil {
+		return nil, err
+	}
+	if len(sr.Entries) == 0 {
+		return nil, fmt.Errorf("未找到组对象: %s", groupDN)
+	}
+	return sr.Entries[0].GetAttributeValues("member"), nil
+}
+
+// LDAPAccess 保存名单与允许组成员的预解析结果，登录和同步共用
+type LDAPAccess struct {
+	searchAttr    string
+	blockedUsers  []string
+	allowedUsers  []string
+	allowedDepts  []string
+	allowedGroups []string
+	memberDNs     map[string]struct{}
+}
+
+// NewLDAPAccess 预解析名单与允许组成员 DN
+func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
+	a := &LDAPAccess{
+		searchAttr:    c.SearchAttr,
+		blockedUsers:  c.ParseBlockedUserIDs(),
+		allowedUsers:  c.ParseAllowedUserIDs(),
+		allowedDepts:  c.ParseAllowedDepartments(),
+		allowedGroups: c.ParseAllowedGroups(),
+		memberDNs:     make(map[string]struct{}),
+	}
+	for _, groupDN := range a.allowedGroups {
+		dns, err := c.ResolveGroupMembers(l, groupDN)
+		if err != nil {
+			return nil, err
+		}
+		for _, dn := range dns {
+			a.memberDNs[strings.ToLower(dn)] = struct{}{}
+		}
+	}
+	return a, nil
+}
+
+// Allow 按部门 → 组 → 用户逐层收窄，每层留空则跳过
+func (a *LDAPAccess) Allow(entry *ldap.Entry) bool {
+	if len(a.allowedDepts) > 0 {
+		inDept := false
+		for _, deptDN := range a.allowedDepts {
+			if strings.EqualFold(entry.DN, deptDN) ||
+				strings.HasSuffix(strings.ToLower(entry.DN), ","+strings.ToLower(deptDN)) {
+				inDept = true
+				break
+			}
+		}
+		if !inDept {
+			return false
+		}
+	}
+
+	if len(a.allowedGroups) > 0 {
+		_, inGroup := a.memberDNs[strings.ToLower(entry.DN)]
+		if !inGroup {
+			userGroups := entry.GetAttributeValues("memberOf")
+			for _, groupDN := range a.allowedGroups {
+				if slices.ContainsFunc(userGroups, func(dn string) bool { return strings.EqualFold(dn, groupDN) }) {
+					inGroup = true
+					break
+				}
+			}
+		}
+		if !inGroup {
+			return false
+		}
+	}
+
+	id := entry.GetAttributeValue(a.searchAttr)
+	if slices.Contains(a.blockedUsers, id) {
+		return false
+	}
+	if len(a.allowedUsers) > 0 && !slices.Contains(a.allowedUsers, id) {
+		return false
+	}
+	return true
 }
 
 // 搜索 LDAP 用户
@@ -133,7 +287,7 @@ func (c *LDAPConfig) SearchUsers(l *ldap.Conn, username string, attributes []str
 	pagingControl := ldap.NewControlPaging(100)
 
 	searchRequest := ldap.NewSearchRequest(
-		c.BaseDn,
+		c.ResolvedBaseDN(),
 		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 30, false,
 		filter,
 		attributes,
@@ -141,6 +295,73 @@ func (c *LDAPConfig) SearchUsers(l *ldap.Conn, username string, attributes []str
 	)
 
 	return l.SearchWithPaging(searchRequest, 100)
+}
+
+// LDAP 目录树节点，用于配置页选择部门或组
+type LDAPDirectory struct {
+	DN       string           `json:"dn"`
+	Name     string           `json:"name"`
+	Type     string           `json:"type"`
+	Children []*LDAPDirectory `json:"children"`
+}
+
+// 拉取 BaseDN 下的 OU 与组，按 DN 层级组装成树
+func (c *LDAPConfig) SearchDirectories(l *ldap.Conn) ([]*LDAPDirectory, error) {
+	filter := "(|(objectClass=organizationalUnit)(objectClass=group)(objectClass=posixGroup))"
+	searchRequest := ldap.NewSearchRequest(
+		c.ResolvedBaseDN(),
+		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 30, false,
+		filter, []string{"ou", "cn"}, nil,
+	)
+	sr, err := l.Search(searchRequest)
+	if err != nil {
+		return nil, err
+	}
+	return buildDirectoryTree(sr), nil
+}
+
+func buildDirectoryTree(sr *ldap.SearchResult) []*LDAPDirectory {
+	nodes := make(map[string]*LDAPDirectory)
+	for _, entry := range sr.Entries {
+		name := entry.GetAttributeValue("ou")
+		typ := "ou"
+		if name == "" {
+			name = entry.GetAttributeValue("cn")
+			typ = "group"
+		}
+		nodes[strings.ToLower(entry.DN)] = &LDAPDirectory{
+			DN:       entry.DN,
+			Name:     name,
+			Type:     typ,
+			Children: []*LDAPDirectory{},
+		}
+	}
+
+	var roots []*LDAPDirectory
+	for key, node := range nodes {
+		parentKey := parentDN(key)
+		if parent := nodes[parentKey]; parent != nil && parent != node {
+			parent.Children = append(parent.Children, node)
+		} else {
+			roots = append(roots, node)
+		}
+	}
+	sortDirectories(roots)
+	return roots
+}
+
+func parentDN(dn string) string {
+	if _, after, ok := strings.Cut(dn, ","); ok {
+		return after
+	}
+	return ""
+}
+
+func sortDirectories(nodes []*LDAPDirectory) {
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
+	for _, n := range nodes {
+		sortDirectories(n.Children)
+	}
 }
 
 func validateAddr(addr string) bool {

@@ -129,12 +129,12 @@ func (c *WXWorkConfig) GetUser(code string) (string, string, error) {
 
 // 解析拒绝的用户ID列表
 func (c *WXWorkConfig) ParseBlockedUserIDs() []string {
-	return parseCSVList(c.BlockedUserIDs)
+	return parseNames(c.BlockedUserIDs)
 }
 
 // 解析允许的用户 ID 列表
 func (c *WXWorkConfig) ParseAllowedUserIDs() []string {
-	return parseCSVList(c.AllowedUserIDs)
+	return parseNames(c.AllowedUserIDs)
 }
 
 // 检查用户ID是否在拒绝列表中（列表为空表示不限制）

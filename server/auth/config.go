@@ -52,10 +52,10 @@ func ParseAuthProfile(raw json.RawMessage) (*GroupAuthProfile, error) {
 	if profile.Step[0].Type == "otp" {
 		return nil, fmt.Errorf("第一步不能是 OTP 认证，OTP 依赖前置步骤提供用户名")
 	}
-	if hasRadiusAndOTP(profile.Step) {
+	if radiusWithOTP(profile.Step) {
 		return nil, fmt.Errorf("radius 和 otp 不能同时配置: Radius 服务端自带 TOTP 时会与 remlink 本地 OTP 冲突")
 	}
-	if hasSSOAndCredential(profile.Step) {
+	if ssoWithCredential(profile.Step) {
 		return nil, fmt.Errorf("SSO 认证(企业微信/飞书)不能与本地密码、LDAP、RADIUS 等凭据认证同时使用：SSO 由第三方身份提供，不产生登录密码，无法与需要密码的步骤组合")
 	}
 	return &profile, nil
@@ -71,7 +71,7 @@ func GetProviderConfigFromMap(cfg map[string]any, target any) error {
 }
 
 // 按逗号切分并去除空白与空项，无有效项时返回 nil
-func parseCSVList(s string) []string {
+func parseNames(s string) []string {
 	var out []string
 	for part := range strings.SplitSeq(s, ",") {
 		if p := strings.TrimSpace(part); p != "" {
@@ -81,8 +81,19 @@ func parseCSVList(s string) []string {
 	return out
 }
 
+// 按分号切分 DN 列表，DN 自身含逗号不能用逗号分隔
+func parseDNs(s string) []string {
+	var out []string
+	for part := range strings.SplitSeq(s, ";") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // 检查是否同时配置 RADIUS 和 OTP
-func hasRadiusAndOTP(steps []AuthMethodConfig) bool {
+func radiusWithOTP(steps []AuthMethodConfig) bool {
 	hasRadius, hasOtp := false, false
 	for _, s := range steps {
 		if s.Type == "radius" {
@@ -97,7 +108,7 @@ func hasRadiusAndOTP(steps []AuthMethodConfig) bool {
 
 // 检查认证管道是否同时包含 SSO 类型与需要密码的凭据类型
 // 由第三方身份提供、不产生登录密码，无法与需要密码的步骤(local/ldap/radius)组合
-func hasSSOAndCredential(steps []AuthMethodConfig) bool {
+func ssoWithCredential(steps []AuthMethodConfig) bool {
 	hasSSO, hasCred := false, false
 	for _, s := range steps {
 		if Registry.IsSSOType(s.Type) {

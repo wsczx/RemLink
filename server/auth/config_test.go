@@ -19,13 +19,13 @@ func TestHasSSOAndCredential(t *testing.T) {
 	defer cleanup()
 
 	// SSO + 凭据 应被判定为冲突
-	ast.True(hasSSOAndCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "local"}}))
-	ast.True(hasSSOAndCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "ldap"}}))
-	ast.True(hasSSOAndCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "radius"}}))
+	ast.True(ssoWithCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "local"}}))
+	ast.True(ssoWithCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "ldap"}}))
+	ast.True(ssoWithCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "radius"}}))
 	// SSO + otp / 纯 SSO / 纯凭据 不应冲突
-	ast.False(hasSSOAndCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "otp"}}))
-	ast.False(hasSSOAndCredential([]AuthMethodConfig{{Type: "mock_sso"}}))
-	ast.False(hasSSOAndCredential([]AuthMethodConfig{{Type: "local"}, {Type: "otp"}}))
+	ast.False(ssoWithCredential([]AuthMethodConfig{{Type: "mock_sso"}, {Type: "otp"}}))
+	ast.False(ssoWithCredential([]AuthMethodConfig{{Type: "mock_sso"}}))
+	ast.False(ssoWithCredential([]AuthMethodConfig{{Type: "local"}, {Type: "otp"}}))
 }
 
 func TestParseAuthProfile_SSORejected(t *testing.T) {
