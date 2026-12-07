@@ -39,17 +39,17 @@ func (c *DingtalkConfig) Validate() error {
 
 // 解析允许的部门 ID 列表
 func (c *DingtalkConfig) ParseDepartments() []string {
-	return parseCSVList(c.AllowedDepartments)
+	return parseNames(c.AllowedDepartments)
 }
 
 // 解析允许的用户 ID 列表
 func (c *DingtalkConfig) ParseAllowedUserIDs() []string {
-	return parseCSVList(c.AllowedUserIDs)
+	return parseNames(c.AllowedUserIDs)
 }
 
 // 解析拒绝的用户 ID 列表
 func (c *DingtalkConfig) ParseBlockedUserIDs() []string {
-	return parseCSVList(c.BlockedUserIDs)
+	return parseNames(c.BlockedUserIDs)
 }
 
 // 命中拒绝名单时返回 error

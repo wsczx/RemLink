@@ -7,6 +7,7 @@ import (
 
 	"github.com/wsczx/remlink/pkg/utils"
 
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/mask"
@@ -165,6 +166,50 @@ func (a *Api) ProviderSet(w http.ResponseWriter, r *http.Request) {
 	}
 	dbdata.AdminLogs.AdminLog("Provider管理", v.Name, "创建/修改了认证源", r.RemoteAddr)
 	RespSuccess(w, nil)
+}
+
+// 预览 LDAP 目录树（OU + 组），未保存的新配置也能用
+func (a *Api) ProviderLdapDirectories(w http.ResponseWriter, r *http.Request) {
+	req := &struct {
+		Id     int             `json:"id"`
+		Config auth.LDAPConfig `json:"config"`
+	}{}
+	if err := readJSON(w, r, 1<<16, req); err != nil {
+		return
+	}
+	cfg := req.Config
+	cfg.Defaults()
+
+	if req.Id > 0 && mask.IsPlaceholder(cfg.BindPwd) {
+		old := &dbdata.Provider{}
+		if err := dbdata.Providers.GetByID(req.Id, old); err != nil {
+			RespError(w, RespInternalErr, err)
+			return
+		}
+		var m map[string]any
+		if json.Unmarshal(old.Config.Data, &m) == nil {
+			if pwd, ok := m["bind_pwd"].(string); ok {
+				cfg.BindPwd = pwd
+			}
+		}
+	}
+
+	l, err := cfg.Connect()
+	if err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	defer l.Close()
+
+	datas, err := cfg.SearchDirectories(l)
+	if err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	if datas == nil {
+		datas = []*auth.LDAPDirectory{}
+	}
+	RespSuccess(w, map[string]any{"datas": datas})
 }
 
 // 删除 Provider

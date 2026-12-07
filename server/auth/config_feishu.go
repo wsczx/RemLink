@@ -50,12 +50,12 @@ func (c *FeishuConfig) ParseDepartments() []string {
 
 // 解析拒绝的用户 ID 列表
 func (c *FeishuConfig) ParseBlockedUserIDs() []string {
-	return parseCSVList(c.BlockedUserIDs)
+	return parseNames(c.BlockedUserIDs)
 }
 
 // 解析允许的用户 ID 列表
 func (c *FeishuConfig) ParseAllowedUserIDs() []string {
-	return parseCSVList(c.AllowedUserIDs)
+	return parseNames(c.AllowedUserIDs)
 }
 
 // 校验用户是否在拒绝名单中
