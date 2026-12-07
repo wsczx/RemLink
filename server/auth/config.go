@@ -34,7 +34,7 @@ func (p *GroupAuthProfile) HasMultiStep() bool {
 
 // 配置的统一接口
 type ProviderConfig interface {
-	ValidateConfig() error
+	Validate() error
 }
 
 // 解析认证配置

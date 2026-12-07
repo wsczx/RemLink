@@ -129,7 +129,7 @@ func TestServiceResume_ChallengeRetry(t *testing.T) {
 }
 
 // 验证码按挂起步骤投递：OTP 步骤收到动态码
-func TestServiceResume_CodeRoutedByPendingStep(t *testing.T) {
+func TestServiceResume_CodeRoutedByChallengeStep(t *testing.T) {
 	var otpCode string
 	Registry.Register("route_otp", func() Authenticator {
 		return &inputAuth{name: "otp", code: &otpCode}

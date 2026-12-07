@@ -16,7 +16,7 @@ func TestRemoveGroupFromUsers(t *testing.T) {
 	u2 := User{Type: "local", Username: "rgf-u2", Groups: []string{"keep2", "todelete"}, Status: 1}
 	u3 := User{Type: "local", Username: "rgf-u3", Groups: []string{"other"}, Status: 1}
 	for _, u := range []*User{&u0, &u1, &u2, &u3} {
-		ast.Nil(GetDB().Insert(u))
+		ast.Nil(getDB().Insert(u))
 	}
 
 	ast.Nil(Users.RemoveGroupFromUsers("todelete"))
@@ -39,7 +39,7 @@ func TestRemoveGroupFromUsers_LastGroup(t *testing.T) {
 	defer closeIpdata()
 
 	u := User{Type: "local", Username: "rgf-solo", Groups: []string{"todelete"}, Status: 1}
-	ast.Nil(GetDB().Insert(&u))
+	ast.Nil(getDB().Insert(&u))
 
 	ast.Nil(Users.RemoveGroupFromUsers("todelete"))
 

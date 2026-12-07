@@ -25,10 +25,10 @@ func setupDB(t *testing.T) {
 	dbtest.SetupDB(t)
 	// 每个用例使用独立库：重置 manager 缓存，避免读到上一个库的会话
 	sources := &auth.Sources{
-		Users:        &dbdata.AuthUsersAdapter{},
-		Groups:       &dbdata.AuthGroupsAdapter{},
-		Providers:    &dbdata.AuthProvidersAdapter{},
-		Certificates: &dbdata.AuthCertificatesAdapter{},
+		Users:        &dbdata.AuthUsers{},
+		Groups:       &dbdata.AuthGroups{},
+		Providers:    &dbdata.AuthProviders{},
+		Certificates: &dbdata.AuthCertificates{},
 	}
 	testAuthSvc = auth.NewService(sources)
 	testManager = NewManager()
@@ -43,7 +43,7 @@ func setupDB(t *testing.T) {
 func TestSessionClearDomainMatchesIssue(t *testing.T) {
 	setupDB(t)
 
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	m := testManager
 	host := "app.wv.example.com"
@@ -90,7 +90,7 @@ func TestExchangeGrantRevokedUser(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	// 1. 签发 grant（此时未吊销，可兑换）
 	w1 := httptest.NewRecorder()
@@ -115,7 +115,7 @@ func TestExchangeGrantRevokedFallsBackToPortalSession(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "carol", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "carol", Status: 1}))
 
 	// 先签发 grant，再整用户吊销，使该 grant 明确早于吊销阈值
 	grantResp := httptest.NewRecorder()
@@ -153,7 +153,7 @@ func TestExchangeGrantWorksWithoutPortalSessionCookie(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "grant-user", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "grant-user", Status: 1}))
 	grantResp := httptest.NewRecorder()
 	grantReq := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)
 	_, err := m.Session().IssueGrant(grantResp, grantReq, &dbdata.User{Username: "grant-user"}, "portal-jti")
@@ -170,7 +170,7 @@ func TestExchangeGrantCookieRequiresClientIP(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	w1 := httptest.NewRecorder()
 	r1 := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)
@@ -228,7 +228,7 @@ func TestExchangeGrantConcurrentConsume(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "race-user", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "race-user", Status: 1}))
 	portalToken, err := jwt.SetJwtData(map[string]any{}, time.Now().Add(time.Hour).Unix())
 	require.NoError(t, err)
 	portalJTI, err := jwt.JtiOf(portalToken)
@@ -271,7 +271,7 @@ func TestExchangeGrantConsumes(t *testing.T) {
 
 	m := testManager
 	// 用独立用户名，避免受前序踢出测试的吊销阈值影响
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{Username: "bob", Status: 1}))
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "bob", Status: 1}))
 
 	// 签发门户会话，再用其 jti 绑定 grant
 	portalToken, err := jwt.SetJwtData(map[string]any{"portal_user": "bob"}, time.Now().Add(time.Hour).Unix())
@@ -303,7 +303,7 @@ func TestExpiredUserCannotExchangeGrant(t *testing.T) {
 
 	m := testManager
 	expired := time.Now().Add(-time.Hour)
-	require.NoError(t, dbdata.GetDB().Insert(&dbdata.User{
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{
 		Username: "expired-user", Status: 1, LimitTime: &expired,
 	}))
 

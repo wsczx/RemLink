@@ -8,7 +8,6 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 func TestMain(m *testing.M) {
@@ -22,8 +21,8 @@ func TestNewHoldsUI(t *testing.T) {
 	if a == nil {
 		t.Fatal("New 应返回非 nil")
 	}
-	if a.DB != nil {
-		t.Error("未 OpenStore 时 Store 应为 nil")
+	if a.db != nil {
+		t.Error("未 OpenStore 时 db 应为 nil")
 	}
 }
 
@@ -59,19 +58,5 @@ func TestInitRegistersProvidersBeforeConfigParse(t *testing.T) {
 	_, err := auth.ParseAuthProfile(json.RawMessage(`{"step":[{"type":"wxwork"},{"type":"local"}]}`))
 	if err == nil {
 		t.Fatal("SSO 与凭据组合应被拒绝")
-	}
-}
-
-func TestSetDBInjectsStore(t *testing.T) {
-	base.Test()
-	// SetDB 会改写 dbdata 的全局 store 与聚合绑定，用例结束后恢复，避免污染同进程后续用例
-	orig := dbdata.GetDB()
-	t.Cleanup(func() { dbdata.SetDB(orig) })
-
-	a := New(embed.FS{})
-	s := &dbdata.DB{}
-	a.SetDB(s)
-	if a.DB != s {
-		t.Error("SetDB 未写入 App.Store")
 	}
 }

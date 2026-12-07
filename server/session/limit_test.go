@@ -1,0 +1,50 @@
+package session
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/wsczx/remlink/base"
+)
+
+func TestLimitClient(t *testing.T) {
+	assert := assert.New(t)
+	base.SetCfgForTest(&base.ServerConfig{MaxClient: 2, MaxUserClient: 1})
+	l := NewClientLimiter()
+
+	res1 := l.LimitClient("user1", false)
+	res2 := l.LimitClient("user1", false)
+	res3 := l.LimitClient("user2", false)
+	res4 := l.LimitClient("user3", false)
+	res5 := l.LimitClient("user1", true)
+
+	assert.True(res1)
+	assert.False(res2)
+	assert.True(res3)
+	assert.False(res4)
+	assert.True(res5)
+
+}
+
+func TestLimitWait(t *testing.T) {
+	assert := assert.New(t)
+	// rate=1 Byte/s, burst=1
+	limit := NewLimitRater(1)
+	// Wait(2): WaitN(1)立即 + WaitN(1)等1秒
+	err := limit.Wait(2)
+	assert.Nil(err)
+	start := time.Now()
+	// Wait(2): WaitN(1)等1秒 + WaitN(1)等1秒 = 2秒
+	err = limit.Wait(2)
+	assert.Nil(err)
+	// Wait(1): 等1秒
+	err = limit.Wait(1)
+	assert.Nil(err)
+	end := time.Now()
+	sub := end.Sub(start)
+	// 理论3秒，允许 ±0.5 秒误差
+	assert.GreaterOrEqual(sub.Seconds(), 2.5)
+	assert.LessOrEqual(sub.Seconds(), 3.5)
+}

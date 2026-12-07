@@ -33,7 +33,7 @@ func (st *UserStore) NicknameMap(usernames []string) map[string]string {
 		return m
 	}
 	var users []User
-	if err := GetDB().Engine().In("username", uniq).Cols("username", "nickname").Find(&users); err != nil {
+	if err := st.database().Engine().In("username", uniq).Cols("username", "nickname").Find(&users); err != nil {
 		return m
 	}
 	for _, u := range users {

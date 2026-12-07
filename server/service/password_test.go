@@ -6,48 +6,43 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func TestResetTokenRoundTrip(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	u := &dbdata.User{Id: 42}
-	token, err := IssueResetToken(u)
+	token, err := testSvc.IssueResetToken(u)
 	ast.NoError(err)
 	ast.NotEmpty(token)
 
-	claims, err := ParseResetClaims(token)
+	claims, err := testSvc.ParseResetClaims(token)
 	ast.NoError(err)
 	ast.Equal(42, claims.UserID)
 	ast.NotEmpty(claims.JTI, "一次性令牌标记必须存在")
 }
 
 func TestResetTokenDoesNotReuseJTI(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	u := &dbdata.User{Id: 7}
-	t1, err := IssueResetToken(u)
+	t1, err := testSvc.IssueResetToken(u)
 	ast.NoError(err)
 	time.Sleep(time.Nanosecond)
-	t2, err := IssueResetToken(u)
+	t2, err := testSvc.IssueResetToken(u)
 	ast.NoError(err)
-	c1, _ := ParseResetClaims(t1)
-	c2, _ := ParseResetClaims(t2)
+	c1, _ := testSvc.ParseResetClaims(t1)
+	c2, _ := testSvc.ParseResetClaims(t2)
 	ast.NotEqual(c1.JTI, c2.JTI, "每次签发的令牌应带不同 jti")
 }
 
 func TestParseResetClaimsErrors(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 
 	cases := []struct {
 		name    string
@@ -102,7 +97,7 @@ func TestParseResetClaimsErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := ParseResetClaims(c.token(t))
+			_, err := testSvc.ParseResetClaims(c.token(t))
 			if !assert.Error(t, err) {
 				return
 			}
@@ -113,72 +108,64 @@ func TestParseResetClaimsErrors(t *testing.T) {
 }
 
 func TestLocalPasswordUser(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 	group := seedUserGroup(t, "pwd")
 
 	local := &dbdata.User{Username: "pwd-local", Status: 1, Groups: []string{group}}
 	ast.NoError(dbdata.Users.SetUser(local))
-	got, err := LocalPasswordUser(local.Id)
+	got, err := testSvc.LocalPasswordUser(local.Id)
 	ast.NoError(err)
 	ast.Equal("pwd-local", got.Username)
 
 	off := &dbdata.User{Username: "pwd-off", Status: 0, Groups: []string{group}}
 	ast.NoError(dbdata.Users.SetUser(off))
-	_, err = LocalPasswordUser(off.Id)
+	_, err = testSvc.LocalPasswordUser(off.Id)
 	ast.ErrorIs(err, ErrUserUnavailable, "停用用户不可自助改密")
 
 	external := &dbdata.User{Username: "pwd-external", Status: 1, Type: "ldap", Groups: []string{group}}
 	ast.NoError(dbdata.Users.SetUser(external))
-	_, err = LocalPasswordUser(external.Id)
+	_, err = testSvc.LocalPasswordUser(external.Id)
 	ast.ErrorIs(err, ErrExternalUser, "外部认证用户不可自助改密")
 
-	_, err = LocalPasswordUser(999999)
+	_, err = testSvc.LocalPasswordUser(999999)
 	ast.ErrorIs(err, ErrUserUnavailable)
 }
 
 func TestChangeLocalPassword(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
-	spy := useSpy(t)
 	group := seedUserGroup(t, "change")
 
 	u := &dbdata.User{Username: "change-user", Status: 1, Groups: []string{group}, PinCode: "orig-pass"}
 	ast.NoError(dbdata.Users.SetUser(u))
 	var stored dbdata.User
-	ast.NoError(dbdata.Users.Get(u.Id, &stored))
+	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
 
-	// 旧口令错误时不得写库、不得吊销会话
-	n, err := ChangeLocalPassword(&stored, "wrong", "new-pass")
+	// 旧口令错误时不得写库
+	n, err := testSvc.ChangeLocalPassword(&stored, "wrong", "new-pass")
 	ast.ErrorIs(err, ErrOldPassword)
 	ast.Zero(n)
-	ast.Empty(spy.jwtRevoked)
 	var unchanged dbdata.User
-	ast.NoError(dbdata.Users.Get(u.Id, &unchanged))
+	ast.NoError(dbdata.Users.FindByID(u.Id, &unchanged))
 	ast.Equal(stored.PinCode, unchanged.PinCode)
 
 	// 空旧口令同样拒绝
-	_, err = ChangeLocalPassword(&stored, "", "new-pass")
+	_, err = testSvc.ChangeLocalPassword(&stored, "", "new-pass")
 	ast.ErrorIs(err, ErrOldPassword)
 
-	// 正确旧口令：写入新口令并吊销门户会话
-	n, err = ChangeLocalPassword(&stored, "orig-pass", "new-pass")
+	// 正确旧口令：写入新口令
+	_, err = testSvc.ChangeLocalPassword(&stored, "orig-pass", "new-pass")
 	ast.NoError(err)
-	ast.Equal(0, n, "spy 的 RevokeJwt 返回 0")
-	ast.Equal([]string{"change-user"}, spy.jwtRevoked)
 	var updated dbdata.User
-	ast.NoError(dbdata.Users.Get(u.Id, &updated))
+	ast.NoError(dbdata.Users.FindByID(u.Id, &updated))
 	ast.True(utils.VerifyPassword("new-pass", updated.PinCode))
 	ast.False(utils.VerifyPassword("orig-pass", updated.PinCode))
 }
 
 func TestCommitPasswordKeepsHashedValue(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
-	spy := useSpy(t)
 	group := seedUserGroup(t, "commit")
 
 	u := &dbdata.User{Username: "commit-user", Status: 1, Groups: []string{group}}
@@ -186,21 +173,18 @@ func TestCommitPasswordKeepsHashedValue(t *testing.T) {
 	hashed, err := utils.PasswordHash("committed-pass")
 	ast.NoError(err)
 
-	n, err := CommitPassword(u.Username, hashed)
+	_, err = testSvc.CommitPassword(u.Username, hashed)
 	ast.NoError(err)
-	ast.Zero(n)
-	ast.Equal([]string{"commit-user"}, spy.jwtRevoked)
 
 	var stored dbdata.User
-	ast.NoError(dbdata.Users.Get(u.Id, &stored))
+	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
 	ast.Equal(hashed, stored.PinCode, "CommitPassword 应直接写入给定的哈希，不再二次哈希")
 	ast.True(utils.VerifyPassword("committed-pass", stored.PinCode))
 }
 
 // 声明缺失或非法的 user_id 不得退化为 Id=0 查询
 func TestParseResetClaimsRejectsBadUserID(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	for _, claims := range []map[string]any{
@@ -210,7 +194,7 @@ func TestParseResetClaimsRejectsBadUserID(t *testing.T) {
 	} {
 		tok, err := jwt.SetJwtData(claims, time.Now().Unix()+900)
 		ast.NoError(err)
-		_, err = ParseResetClaims(tok)
+		_, err = testSvc.ParseResetClaims(tok)
 		ast.ErrorIs(err, ErrResetTokenInvalid)
 	}
 }

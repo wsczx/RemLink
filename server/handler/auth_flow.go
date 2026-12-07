@@ -30,7 +30,7 @@ type Flow struct {
 	Session    *AuthSession // 非 nil 时，savePendingState 在写回断点后持久化会话
 
 	locks        *auth.LockManager
-	authSessions authSessionStore
+	authSessions authSessions
 	authSvc      *auth.Service
 }
 
@@ -40,7 +40,7 @@ func (f *Flow) Run(w http.ResponseWriter, r *http.Request) {
 	f.dispatch(w, r, result)
 }
 
-// 统一记录认证失败日志，文案由 authFailMessage 生成，
+// 认证失败日志与审计
 func (f *Flow) RecordFail() {
 	info := authFailMessage(f.Result.Err)
 	if f.Source != "" {
@@ -49,7 +49,6 @@ func (f *Flow) RecordFail() {
 	recordFailAudit(f.Conn, f.Username, f.RemoteAddr, info, f.Source == "门户")
 }
 
-// 供 RecordFail 与 WebAuth 锁定前置拦截点共用
 func recordFailAudit(conn auth.ConnInfo, username, remoteAddr, info string, isPortal ...bool) {
 	u := dbdata.UserActLog{
 		Username:        username,
@@ -76,7 +75,6 @@ func (f *Flow) Dispatch(w http.ResponseWriter, r *http.Request, result *auth.Pip
 	f.dispatch(w, r, result)
 }
 
-// 统一处理锁定计数并按终态调用对应回调
 func (f *Flow) dispatch(w http.ResponseWriter, r *http.Request, result *auth.PipelineResult) {
 	f.Result = result
 	f.RemoteAddr = r.RemoteAddr

@@ -13,6 +13,11 @@ type AccessAuditStore struct{ *table[AccessAudit] }
 // 访问审计与管理日志的存储入口实例，由 SetDB 注入持久化实现
 var Audits = &AccessAuditStore{}
 
+// 创建绑定指定 DB 的存储入口
+func NewAccessAuditStore(db *DB) *AccessAuditStore {
+	return &AccessAuditStore{table: &table[AccessAudit]{db: db}}
+}
+
 func (st *AccessAuditStore) GetAuditSession(values url.Values) *xorm.Session {
 	session := st.engine().Where("1=1")
 	if v := values.Get("search[username]"); v != "" {

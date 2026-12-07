@@ -13,7 +13,6 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 	"github.com/xlzd/gotp"
 )
 
@@ -69,7 +68,7 @@ func (p *PortalService) MyGroups(w http.ResponseWriter, r *http.Request) {
 		portalUnauthorized(w)
 		return
 	}
-	portalOK(w, service.PortalGroupsDetail(user.Groups, user.PolicyId))
+	portalOK(w, p.svc.PortalGroupsDetail(user.Groups, user.PolicyId))
 }
 
 func (p *PortalService) OTPStatus(w http.ResponseWriter, r *http.Request) {
@@ -125,13 +124,13 @@ func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
 		portalError(w, "请输入当前密码确认")
 		return
 	}
-	if err := service.VerifyLocalPassword(user, req.Password); err != nil {
+	if err := p.svc.VerifyLocalPassword(user, req.Password); err != nil {
 		portalError(w, "密码错误")
 		return
 	}
 
 	secret := gotp.RandomSecret(32)
-	if err := dbdata.GetDB().Update("Id", user.Id, &dbdata.User{OtpSecret: secret, DisableOtp: false}); err != nil {
+	if err := dbdata.Users.ResetOTP(user.Username, secret); err != nil {
 		base.Error("用户门户重置 OTP 失败:", err)
 		portalError(w, "重置失败")
 		return
@@ -291,7 +290,7 @@ func (p *PortalService) Devices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessions := p.sessions.GetOnlineSess("username", user.Username, false)
+	sessions := p.sessions.ListOnline("username", user.Username, false)
 	type deviceItem struct {
 		Token            string `json:"token"`
 		Ip               string `json:"ip"`
@@ -350,7 +349,7 @@ func (p *PortalService) DeviceOffline(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 校验该 session 属于当前用户
-	sessions := p.sessions.GetOnlineSess("username", user.Username, false)
+	sessions := p.sessions.ListOnline("username", user.Username, false)
 	found := false
 	for _, s := range sessions {
 		if s.Token == req.Token {

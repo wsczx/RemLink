@@ -21,13 +21,13 @@ type ChallengeInput struct {
 	TLS         *tls.ConnectionState
 }
 
-// SSOIdentity 是 SSO 已验证的身份标识
+// 已验证的 SSO 身份
 type SSOIdentity struct {
 	UserID string // SSO 返回的用户 ID
 	Type   string // SSO 类型："wxwork"|"feishu" 等
 }
 
-// SSOInfo 是 SSO 待回调会话的对外摘要
+// SSO 回调会话摘要
 type SSOInfo struct {
 	Type          string
 	From          string
@@ -38,7 +38,7 @@ type SSOInfo struct {
 	UserID        string
 }
 
-// Service 是认证域对外门面：装上下文、跑管道、保管挑战中间态
+// 认证服务
 type Service struct {
 	sources *Sources
 	store   *ChallengeStore
@@ -454,7 +454,7 @@ func (s *Service) applyCode(ctx *Context, input ChallengeInput) {
 		ctx.GetSMS().Code = input.Code
 		return
 	}
-	switch ctx.PendingStep() {
+	switch ctx.ChallengeStep() {
 	case "otp":
 		ctx.GetOTP().Code = input.OTPCode
 	case "radius":
@@ -483,11 +483,11 @@ func (s *Service) pipelineResult(ctx *Context, result StepResult, err error, pip
 			pr.Challenge = c.Challenge()
 			decorateChallenge(pr.Challenge, ctx)
 		}
-		idx := pipeline.PendingStep()
+		idx := pipeline.ChallengeStep()
 		ctx.SetStepIdx(idx)
 		ctx.SetPassedSteps(ctx.PassedSteps())
 		if idx >= 0 && idx < len(pipeline.Steps) {
-			ctx.SetPendingStep(pipeline.Steps[idx].Name())
+			ctx.SetChallengeStep(pipeline.Steps[idx].Name())
 		}
 		pr.State = PipelineState{StepIdx: idx, PassedSteps: ctx.PassedSteps()}
 	}

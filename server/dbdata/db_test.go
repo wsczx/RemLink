@@ -36,7 +36,7 @@ func preIpData(t *testing.T) {
 }
 
 func closeIpdata() {
-	GetDB().Engine().Close()
+	getDB().Engine().Close()
 	// DB 文件由 t.TempDir() 自动清理
 }
 
@@ -46,7 +46,7 @@ func TestDb(t *testing.T) {
 	defer closeIpdata()
 
 	u := User{Username: "a"}
-	err := GetDB().Insert(&u)
+	err := getDB().Insert(&u)
 	ast.Nil(err)
 
 	ast.Equal(u.Id, 1)

@@ -75,7 +75,7 @@ func buildResult(ctx *Context, result StepResult, err error, pipeline *Pipeline,
 			pr.Challenge = c.Challenge()
 		}
 		pr.State = PipelineState{
-			StepIdx:     pipeline.PendingStep(),
+			StepIdx:     pipeline.ChallengeStep(),
 			PassedSteps: ctx.passedSteps,
 		}
 	}

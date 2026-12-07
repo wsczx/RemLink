@@ -31,14 +31,14 @@ type SyslogHistoryEntry struct {
 var syslogLineRe = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})\s+([^:\s]+:\d+):\s+\[(\w+)\]\s+(.*)$`)
 
 // 返回历史日志是否可用（后台已配置 log_path）
-func SyslogHistoryEnabled(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SyslogHistoryEnabled(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, map[string]any{
 		"enabled": base.GetCfg().LogPath != "",
 	})
 }
 
 // 列出 log_path 下按天切割的日志日期
-func SyslogHistoryDates(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SyslogHistoryDates(w http.ResponseWriter, r *http.Request) {
 	cfg := base.GetCfg()
 	if cfg.LogPath == "" {
 		RespError(w, RespInternalErr, "未配置文件日志路径，无法查看历史日志")
@@ -74,7 +74,7 @@ func SyslogHistoryDates(w http.ResponseWriter, r *http.Request) {
 }
 
 // 按天查询历史日志，支持级别过滤、关键字匹配与分页
-func SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 	cfg := base.GetCfg()
 	if cfg.LogPath == "" {
 		RespError(w, RespInternalErr, "未配置文件日志路径，无法查看历史日志")

@@ -78,7 +78,7 @@ func TestRunForcePasswordChange(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	username := "forcepwd-unit"
-	_ = dbdata.GetDB().Delete(&dbdata.User{Username: username})
+	_ = dbtest.DB().Delete(&dbdata.User{Username: username})
 	u, _ := createPortalPasswordUser(t, username, "OldPass@123")
 	u.ForcePwd = true
 	_ = dbdata.Users.SetUser(u)
@@ -103,7 +103,7 @@ func TestRunForcePasswordChange(t *testing.T) {
 	assert.NotNil(t, info)
 	assert.False(t, info.ForcePwd)
 
-	_ = dbdata.GetDB().Delete(&dbdata.User{Username: username})
+	_ = dbtest.DB().Delete(&dbdata.User{Username: username})
 }
 
 // 拒绝不合策略的密码

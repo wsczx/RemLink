@@ -33,7 +33,7 @@ func getUpgradeSource() string {
 }
 
 // 检查是否有新版本
-func CheckUpgrade(w http.ResponseWriter, r *http.Request) {
+func (a *Api) CheckUpgrade(w http.ResponseWriter, r *http.Request) {
 	info, needUpgrade, err := base.CheckUpdate(getUpgradeSource())
 	if err != nil {
 		RespError(w, RespInternalErr, "检查更新失败: ", err)
@@ -49,7 +49,7 @@ func CheckUpgrade(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, data)
 }
 
-func StartUpgrade(w http.ResponseWriter, r *http.Request) {
+func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 	upgradeMux.Lock()
 	if upgradeState != nil && upgradeState.Running {
 		upgradeMux.Unlock()
@@ -125,7 +125,7 @@ func StartUpgrade(w http.ResponseWriter, r *http.Request) {
 }
 
 // 升级状态轮询
-func UpgradeStatusHandler(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UpgradeStatusHandler(w http.ResponseWriter, r *http.Request) {
 	upgradeMux.Lock()
 	state := upgradeState
 	var (

@@ -61,7 +61,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 
 	if !p.locks.Check(req.Phone, r.RemoteAddr) {
 		portalError(w, "验证过于频繁，请稍后重试")
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "验证过于频繁，请稍后重试", IsLockedFail: true}, r.UserAgent(), true)
+		portalRecordFail(r, "", "验证过于频繁，请稍后重试", true)
 		return
 	}
 
@@ -69,14 +69,14 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		p.locks.Fail(req.Phone, r.RemoteAddr)
 		portalError(w, err.Error())
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "门户登录失败"}, r.UserAgent(), true)
+		portalRecordFail(r, "", "门户登录失败")
 		return
 	}
 
 	user := &dbdata.User{}
 	if err := dbdata.Users.GetByPhone(req.Phone, user); err != nil || user.Status != 1 {
 		portalError(w, "用户不存在或已禁用")
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "门户登录失败"}, r.UserAgent(), true)
+		portalRecordFail(r, "", "门户登录失败")
 		return
 	}
 
@@ -84,7 +84,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 	resp := p.portalIssueLoginResponse(w, r, user, "短信验证码登录成功")
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: user.Username, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "门户登录失败"}, r.UserAgent(), true)
+		portalRecordFail(r, user.Username, "门户登录失败")
 		return
 	}
 	portalOK(w, resp.Data)

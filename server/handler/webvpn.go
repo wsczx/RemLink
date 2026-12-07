@@ -33,7 +33,7 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 		return false
 	}
 	// 门户相关路径一律禁止在 WebVPN 子域下访问（防止跨子域携带通配 portal_session cookie 越权调用门户接口）：
-	// 仅放行 GET /portal（登录页）与白名单内的登录前置接口（见 portalLoginEndpoints）
+	// 仅放行 GET /portal（登录页）与白名单内的登录前置接口（见 PortalLoginEndpoints）
 	if r.URL.Path == "/portal" && r.Method == http.MethodGet {
 		return false
 	}
@@ -117,7 +117,6 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 		return true
 	}
 
-	// 认证与免登兑换已完成，后续查应用/续期/授权/反代/审计统一交给 webVpnProxy
 	webVpnProxy(mgr, w, r, prefix)
 	return true
 }
@@ -263,8 +262,8 @@ func (rw *webVpnRespWriter) Unwrap() http.ResponseWriter { return rw.ResponseWri
 // WebVPN 子域名登录所放行的门户接口唯一来源：
 // initRoute 据此注册路由（见 server.go），WebVpnHandler 据此判断放行。新增子域名登录
 // 必需的门户接口只需改此处
-func portalLoginEndpoints(p *PortalService) []portalLoginEndpoint {
-	return []portalLoginEndpoint{
+func PortalLoginEndpoints(p *PortalService) []PortalLoginEndpoint {
+	return []PortalLoginEndpoint{
 		{"/portal/api/login", http.MethodPost, p.Login},
 		{"/portal/api/verify", http.MethodPost, p.Verify},
 		{"/portal/api/sms/send", http.MethodPost, p.SendSMS},

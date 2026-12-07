@@ -26,7 +26,13 @@ func (f *ForcePwd) Name() string { return "forcepwd" }
 func (f *ForcePwd) Authenticate(ctx *Context) (StepResult, error) {
 	f.ctx = ctx
 	if ctx.UserInfo == nil {
-		// ForcePwd 本身不加载用户信息，由前置步骤（local）完成；此处仅做防御
+		if ctx.Sources != nil && ctx.Sources.Users != nil && ctx.Conn.Username != "" {
+			if u, err := ctx.Sources.Users.Get(ctx.Conn.Username); err == nil {
+				ctx.SetUserInfo(loginUserToAuthInfo(ctx.Conn.Username, &u))
+			}
+		}
+	}
+	if ctx.UserInfo == nil {
 		return StepFail, fmt.Errorf("查询用户失败")
 	}
 	// 仅本地用户参与强制改密；外部认证用户密码在外部系统，透明放行

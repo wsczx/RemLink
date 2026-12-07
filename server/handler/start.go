@@ -12,11 +12,12 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/service"
+	"github.com/wsczx/remlink/session"
+	"github.com/wsczx/remlink/tunnel"
 	"github.com/wsczx/remlink/webvpn"
 )
 
-// 标记 handler 生命周期是否已启动
 var started atomic.Bool
 
 // 聚合本进程全部监听服务实例，停止时由 App 显式关闭
@@ -26,21 +27,22 @@ type Servers struct {
 	DTLS  net.Listener // 服务监听（可选，按配置启用）
 }
 
-// handler 启动依赖，由 App 逐一构造注入
 type Services struct {
 	SyslogHub    *SyslogHub
-	AccessAudit  *AccessAudit
-	Sessions     *sessdata.SessionManager
+	AccessAudit  *tunnel.AccessAudit
+	Sessions     *session.SessionManager
 	Locks        *auth.LockManager
 	Webvpn       *webvpn.WebVPNManager
 	AuthSessions *AuthSessionManager
-	Tunnel       *Tunnel
-	Tap          *TapLink
-	DTLSLimiter  *DTLSHandshakeLimiter
+	Tunnel       *tunnel.Tunnel
+	Tap          *tunnel.TapLink
+	DTLSLimiter  *tunnel.DTLSHandshakeLimiter
 	Portal       *PortalService
 	LinkAuth     *LinkAuthService
 	WebAuth      *WebAuthService
 	SSO          *SSOHandler
+	Service      *service.Service
+	Admin        *admin.Api
 }
 
 // 优雅关闭全部监听服务，超时由 ctx 控制
@@ -65,7 +67,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	if started.Swap(true) {
 		return nil, errors.New("服务已启动")
 	}
-	auditInstance = services.AccessAudit
+	tunnel.AuditInstance = services.AccessAudit
 	var (
 		subsystemsStarted bool
 		adminSrv          *http.Server
@@ -91,7 +93,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 		started.Store(false)
 		return nil, err
 	}
-	if err := sessdata.Start(ctx, services.Sessions); err != nil {
+	if err := session.Start(ctx, services.Sessions); err != nil {
 		return fail(err)
 	}
 
@@ -102,58 +104,24 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	subsystemsStarted = true
 
 	// 开启服务器转发
-	err := sysctlSet("net.ipv4.ip_forward", "1")
-	if err != nil {
-		base.Warn(err)
+	var err error
+	if err = tunnel.EnableIPv4Forwarding(); err != nil {
+		return fail(err)
 	}
-
-	val, err := sysctlGet("net.ipv4.ip_forward")
-	if err != nil {
-		return fail(fmt.Errorf("读取 IP 转发状态失败: %w", err))
-	}
-	if val != "1" {
-		return fail(errors.New("请执行 sysctl -w net.ipv4.ip_forward=1 开启IP转发"))
-	}
-
-	// 启用 IPv6 转发，并允许主网卡接收 RA
 	if base.GetCfg().Ipv6CIDR != "" {
-		// 确保 IPv6 在已有接口和新建接口上启用
-		if err := sysctlSet("net.ipv6.conf.all.disable_ipv6", "0"); err != nil {
-			base.Warn(err)
-		}
-		if err := sysctlSet("net.ipv6.conf.default.disable_ipv6", "0"); err != nil {
-			base.Warn(err)
-		}
-		if err := sysctlSet("net.ipv6.conf."+base.GetCfg().MasterDev+".disable_ipv6", "0"); err != nil {
-			base.Warn(err)
-		}
-		if err := sysctlSet("net.ipv6.conf."+base.GetCfg().MasterDev+".accept_ra", "2"); err != nil {
-			base.Warn(err)
-		}
-		// 同时设置 default 和 all，确保新建及已有接口都能转发 IPv6
-		if err := sysctlSet("net.ipv6.conf.default.forwarding", "1"); err != nil {
-			base.Warn(err)
-		}
-		if err := sysctlSet("net.ipv6.conf.all.forwarding", "1"); err != nil {
-			base.Warn(err)
-		}
-		val, err := sysctlGet("net.ipv6.conf.all.forwarding")
-		if err != nil {
-			return fail(fmt.Errorf("读取 IPv6 转发状态失败: %w", err))
-		}
-		if val != "1" {
-			return fail(errors.New("请执行 sysctl -w net.ipv6.conf.all.forwarding=1 开启IPv6转发"))
+		if err = tunnel.EnableIPv6Forwarding(base.GetCfg().MasterDev); err != nil {
+			return fail(err)
 		}
 	}
 
 	var linkErr error
 	switch base.GetCfg().LinkMode {
 	case base.LinkModeTUN:
-		linkErr = testTun(services.Sessions.Firewall().Get())
+		linkErr = tunnel.TestTun(services.Sessions.Firewall().Get())
 	case base.LinkModeTAP:
-		linkErr = services.Tap.checkAndSetGateway()
+		linkErr = services.Tap.CheckAndSetGateway()
 	case base.LinkModeMacvtap:
-		linkErr = testMacvtap(services.Tap)
+		linkErr = tunnel.TestMacvtap(services.Tap)
 	default:
 		linkErr = errors.New("LinkMode 配置错误")
 	}
@@ -163,11 +131,11 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 
 	// 系统日志 WebSocket Hub 与审计批量写入
 	StartSyslogHub(ctx, services.SyslogHub)
-	base.SafeGo(func() { logAuditBatch(ctx, services.AccessAudit) })
+	base.SafeGo(func() { tunnel.LogAuditBatch(ctx, services.AccessAudit) })
 
 	adminSrv, err = admin.StartAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		HandleSyslogWS(services.SyslogHub, w, r)
-	}), &admin.Api{Sessions: services.Sessions, Locks: services.Locks})
+	}), services.Admin)
 	if err != nil {
 		return fail(fmt.Errorf("管理后台启动失败: %w", err))
 	}
@@ -175,7 +143,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	if err != nil {
 		return fail(err)
 	}
-	dtlsLn, err = startDTLS(ctx, services)
+	dtlsLn, err = tunnel.StartDTLS(ctx, tunnel.DTLSServices{Sessions: services.Sessions, DTLSLimiter: services.DTLSLimiter})
 	if err != nil {
 		return fail(err)
 	}
@@ -190,10 +158,10 @@ func Stop(services Services) {
 	services.Locks.Stop()        // 停止防暴力破解清理协程
 	services.Webvpn.Stop()       // 停止 WebVPN 子系统
 	dbdata.Stop()                // 停止数据库
-	destroyVtap()                // 销毁虚拟网卡
+	tunnel.DestroyVtap()         // 销毁虚拟网卡
 	services.Sessions.StopFakeDNS()
 	// 清理全局NAT规则
-	if fw := services.Sessions.Firewall().GetFirewallInstance(); fw != nil {
+	if fw := services.Sessions.Firewall().Instance(); fw != nil {
 		fw.CleanupGlobal()
 	}
 }

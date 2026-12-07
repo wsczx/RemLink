@@ -703,3 +703,4 @@ func (s *stubSSOCallbackX) getUser(code string) (string, string, error) {
 func (s *stubSSOCallbackX) checkDept(userID string) error { return nil }
 
 func (s *stubSSOCallbackX) isBlocked(userID string) bool { return false }
+func (s *stubSSOCallbackX) isAllowed(userID string) bool { return false }

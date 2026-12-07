@@ -5,9 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
 )
 
@@ -32,25 +30,23 @@ func TestPortalDnsList(t *testing.T) {
 }
 
 func TestPortalPolicyInfo(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
-	ast.Nil(portalPolicyInfo(0), "policyId<=0 时无策略信息")
-	ast.Nil(portalPolicyInfo(-1))
+	ast.Nil(testSvc.PortalPolicyInfo(0), "policyId<=0 时无策略信息")
+	ast.Nil(testSvc.PortalPolicyInfo(-1))
 
 	pt := &dbdata.Policy{Name: "view-plcy", Status: 1, Bandwidth: 100, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
 	ast.Nil(dbdata.Policies.SetPolicy(pt))
 
-	info := portalPolicyInfo(pt.Id)
+	info := testSvc.PortalPolicyInfo(pt.Id)
 	ast.NotNil(info)
 	ast.Equal("view-plcy", info["name"])
 	ast.Equal(100, info["bandwidth"])
 }
 
 func TestPortalGroupsDetail(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	pt := &dbdata.Policy{Name: "view-grp-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
@@ -61,7 +57,7 @@ func TestPortalGroupsDetail(t *testing.T) {
 	}
 	ast.Nil(dbdata.Groups.SetGroup(g))
 
-	details := PortalGroupsDetail([]string{"view-group", "不存在"}, 0)
+	details := testSvc.PortalGroupsDetail([]string{"view-group", "不存在"}, 0)
 	ast.Len(details, 1, "不存在的组应被跳过")
 	d := details[0]
 	ast.Equal("view-group", d["name"])
@@ -69,14 +65,13 @@ func TestPortalGroupsDetail(t *testing.T) {
 	ast.NotNil(d["policy"], "用户未指定策略时应带上组策略")
 
 	// 用户自带策略时不再挂组策略
-	details2 := PortalGroupsDetail([]string{"view-group"}, pt.Id)
+	details2 := testSvc.PortalGroupsDetail([]string{"view-group"}, pt.Id)
 	ast.Len(details2, 1)
 	ast.Nil(details2[0]["policy"])
 }
 
 func TestPortalUserInfo(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	pt := &dbdata.Policy{Name: "view-user-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
@@ -90,7 +85,7 @@ func TestPortalUserInfo(t *testing.T) {
 	}
 	ast.Nil(dbdata.Users.SetUser(u))
 
-	info := PortalUserInfo(u, "https://vpn.example.com:8800")
+	info := testSvc.PortalUserInfo(u, "https://vpn.example.com:8800")
 	ast.Equal(u.Id, info["id"])
 	ast.Equal("view-user", info["username"])
 	ast.Equal("昵称", info["name"])
@@ -103,18 +98,17 @@ func TestPortalUserInfo(t *testing.T) {
 func TestCheckLocalPassword(t *testing.T) {
 	ast := assert.New(t)
 	u := &dbdata.User{Username: "u", PinCode: "plain-pass"}
-	ast.NoError(VerifyLocalPassword(u, "plain-pass"))
-	ast.Error(VerifyLocalPassword(u, "wrong"))
-	ast.Error(VerifyLocalPassword(u, ""), "空密码应拒绝")
+	ast.NoError(testSvc.VerifyLocalPassword(u, "plain-pass"))
+	ast.Error(testSvc.VerifyLocalPassword(u, "wrong"))
+	ast.Error(testSvc.VerifyLocalPassword(u, ""), "空密码应拒绝")
 }
 
 func TestIssuePortalToken(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	u := &dbdata.User{Id: 7, Username: "token-user", Type: "local", Groups: []string{"g1"}}
-	token, err := IssuePortalToken(u)
+	token, err := testSvc.IssuePortalToken(u)
 	ast.NoError(err)
 	ast.NotEmpty(token)
 
@@ -129,22 +123,21 @@ func TestIssuePortalToken(t *testing.T) {
 }
 
 func TestPreparePortalLogin(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	group := seedUserGroup(t, "precheck")
 	u := &dbdata.User{Username: "precheck-user", Status: 1, Type: "local", Groups: []string{group}}
 	ast.NoError(dbdata.Users.SetUser(u))
 
-	pre, err := PreparePortalLogin("precheck-user")
+	pre, err := testSvc.PreparePortalLogin("precheck-user")
 	ast.NoError(err)
 	ast.True(pre.UserExists)
 	ast.Equal("precheck-user", pre.User.Username)
 	ast.Contains(pre.Groups, group)
 
 	// 不存在的用户给出空壳对象，供管道尝试外部认证
-	pre, err = PreparePortalLogin("precheck-unknown")
+	pre, err = testSvc.PreparePortalLogin("precheck-unknown")
 	ast.NoError(err)
 	ast.False(pre.UserExists)
 	ast.Equal("precheck-unknown", pre.User.Username)
@@ -152,15 +145,14 @@ func TestPreparePortalLogin(t *testing.T) {
 }
 
 func TestPreparePortalLoginPropagatesStateError(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupServiceTest(t)
 	ast := assert.New(t)
 
 	group := seedUserGroup(t, "precheck-err")
 	expired := &dbdata.User{Username: "precheck-expired", Status: 2, Groups: []string{group}}
 	ast.NoError(dbdata.Users.SetUser(expired))
 
-	pre, err := PreparePortalLogin("precheck-expired")
+	pre, err := testSvc.PreparePortalLogin("precheck-expired")
 	ast.Nil(pre)
 	ast.EqualError(err, "用户已过期")
 }

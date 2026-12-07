@@ -39,7 +39,7 @@ type deviceID struct {
 	Value           string `xml:",chardata"`
 }
 
-// 返回设备操作系统标识：优先文本chardata，device-type 属性兜底
+// 操作系统标识取 chardata，空则取 device-type
 func (d deviceID) OS() string {
 	raw := d.Value
 	if raw == "" {
@@ -48,7 +48,7 @@ func (d deviceID) OS() string {
 	return strings.TrimSpace(raw)
 }
 
-// 返回客户端机型/设备标识：优先 device-type 属性，<device-id> 文本兜底
+// 机型取 device-type，空则取 <device-id>
 func (d deviceID) Type() string {
 	if d.DeviceType != "" {
 		return d.DeviceType

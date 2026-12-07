@@ -81,18 +81,18 @@ func setOtherEdit(data any, w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, data)
 }
 
-func SetOtherSmtp(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSmtp(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSmtp{}
 	setOtherGet(data, w)
 }
 
-func SetOtherSmtpEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSmtpEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSmtp{}
 	setOtherEdit(data, w, r)
 	dbdata.AdminLogs.AdminLog("系统设置", "SMTP配置", "修改了SMTP配置", r.RemoteAddr)
 }
 
-func SetOtherSmtpTest(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSmtpTest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		To string `json:"to"`
 	}
@@ -121,18 +121,18 @@ func SetOtherSmtpTest(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, "邮件发送成功")
 }
 
-func SetOther(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOther(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingOther{}
 	setOtherGet(data, w)
 }
 
-func SetOtherEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingOther{}
 	setOtherEdit(data, w, r)
 	dbdata.AdminLogs.AdminLog("系统设置", "通用设置", "修改了通用设置", r.RemoteAddr)
 }
 
-func SetOtherAuditLog(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherAuditLog(w http.ResponseWriter, r *http.Request) {
 	data, err := dbdata.Settings.GetAuditLog()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
@@ -148,7 +148,7 @@ func SetOtherAuditLog(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, resp)
 }
 
-func SetOtherAuditLogEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherAuditLogEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingAuditLog{}
 	if err := readJSON(w, r, 1<<21, data); err != nil {
 		return
@@ -170,28 +170,28 @@ func SetOtherAuditLogEdit(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, data)
 }
 
-func SetOtherSms(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSms(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSms{}
 	setOtherGet(data, w)
 }
 
-func SetOtherSmsEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSmsEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSms{}
 	setOtherEdit(data, w, r)
 	dbdata.AdminLogs.AdminLog("系统设置", "短信配置", "修改了短信配置", r.RemoteAddr)
 }
 
-func SetPortalBrand(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetPortalBrand(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalBrand{}
 	setOtherGet(data, w)
 }
 
-func SetPortalBrandEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetPortalBrandEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalBrand{}
 	setOtherEdit(data, w, r)
 	dbdata.AdminLogs.AdminLog("系统设置", "品牌展示", "修改了品牌展示配置", r.RemoteAddr)
 }
-func SetPortalDashboard(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetPortalDashboard(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalDashboard{}
 	err := dbdata.Settings.Get(data)
 	if err != nil {
@@ -205,13 +205,13 @@ func SetPortalDashboard(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, data)
 }
 
-func SetPortalDashboardEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetPortalDashboardEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalDashboard{}
 	setOtherEdit(data, w, r)
 	dbdata.AdminLogs.AdminLog("系统设置", "门户首页", "修改了门户首页配置", r.RemoteAddr)
 }
 
-func SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Phone string `json:"phone"`
@@ -242,7 +242,7 @@ func SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回品牌展示配置，供管理后台侧边栏与登录页直接加载
-func AdminPortalLoginConfig(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminPortalLoginConfig(w http.ResponseWriter, r *http.Request) {
 	brand := dbdata.SettingPortalBrand{}
 	// 品牌配置缺失时用零值
 	_ = dbdata.Settings.Get(&brand)

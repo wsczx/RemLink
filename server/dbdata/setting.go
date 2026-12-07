@@ -16,8 +16,20 @@ import (
 // 系统设置的存储入口
 type SettingStore struct{ *table[Setting] }
 
+func (st *SettingStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // 系统设置的存储入口实例，由 SetDB 注入持久化实现
 var Settings = &SettingStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewSettingStore(db *DB) *SettingStore {
+	return &SettingStore{table: &table[Setting]{db: db}}
+}
 
 type SettingInstall struct {
 	Installed bool `json:"installed"`
@@ -197,22 +209,22 @@ func (st *SettingStore) Save(data any) error {
 		return fmt.Errorf("marshal %s: %w", name, err)
 	}
 	// 尝试插入
-	_, err = GetDB().Engine().InsertOne(&Setting{Name: name, Data: v})
+	_, err = st.database().Engine().InsertOne(&Setting{Name: name, Data: v})
 	if err == nil {
 		return nil
 	}
 	// 插入失败，回退到更新
 	exist := &Setting{}
-	if getErr := GetDB().Get("name", name, exist); getErr != nil {
+	if getErr := st.database().Get("name", name, exist); getErr != nil {
 		return getErr
 	}
-	_, err = GetDB().Engine().ID(exist.Id).Cols("Data").Update(&Setting{Id: exist.Id, Data: v})
+	_, err = st.database().Engine().ID(exist.Id).Cols("Data").Update(&Setting{Id: exist.Id, Data: v})
 	return err
 }
 func (st *SettingStore) Get(data any) error {
 	name := utils.StructName(data)
 	s := &Setting{}
-	err := GetDB().Get("name", name, s)
+	err := st.database().Get("name", name, s)
 	if err != nil {
 		return err
 	}

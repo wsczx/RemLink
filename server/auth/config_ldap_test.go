@@ -23,7 +23,7 @@ func TestLDAPConfig_Defaults(t *testing.T) {
 	}
 }
 
-func TestLDAPConfig_ValidateConfig(t *testing.T) {
+func TestLDAPConfig_Validate(t *testing.T) {
 	base := LDAPConfig{
 		Addr:        "ldap.example.com:389",
 		BindName:    "cn=admin,dc=example,dc=com",
@@ -33,7 +33,7 @@ func TestLDAPConfig_ValidateConfig(t *testing.T) {
 		SearchAttr:  "cn",
 	}
 
-	if err := base.ValidateConfig(); err != nil {
+	if err := base.Validate(); err != nil {
 		t.Fatalf("合法配置应校验通过，实得错误: %v", err)
 	}
 
@@ -54,7 +54,7 @@ func TestLDAPConfig_ValidateConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := base
 			tc.mutate(&c)
-			if err := c.ValidateConfig(); err == nil {
+			if err := c.Validate(); err == nil {
 				t.Fatalf("场景 %q 应校验失败，但未报错", tc.name)
 			}
 		})
@@ -63,7 +63,7 @@ func TestLDAPConfig_ValidateConfig(t *testing.T) {
 	// MemberOf 为空允许，且合法 DN 通过
 	ok := base
 	ok.MemberOf = "ou=vpn,dc=example,dc=com"
-	if err := ok.ValidateConfig(); err != nil {
+	if err := ok.Validate(); err != nil {
 		t.Fatalf("带合法 MemberOf 应校验通过，实得: %v", err)
 	}
 }

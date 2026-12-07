@@ -13,16 +13,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gorilla/mux"
 	"github.com/pires/go-proxyproto"
-	"github.com/wsczx/remlink/admin"
+
+	"github.com/gorilla/mux"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func startTls(services Services) (*http.Server, error) {
-
 	var (
 		err error
 
@@ -123,10 +122,10 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/", services.LinkAuth.Handle).Methods(http.MethodPost)
 	r.HandleFunc("/portal", services.Portal.Home).Methods(http.MethodGet)
 	r.HandleFunc("/portal/", services.Portal.Home).Methods(http.MethodGet)
-	// 子域名登录可放行的门户接口：与 WebVpnHandler 的放行判断共用 portalLoginEndpoints 单一来源，
-	// 新增子域名登录必需的门户接口只需改 portalLoginEndpoints（webvpn.go）
-	for _, ep := range portalLoginEndpoints(services.Portal) {
-		r.HandleFunc(ep.path, ep.handler).Methods(ep.method)
+	// 子域名登录可放行的门户接口：与 WebVpnHandler 的放行判断共用 PortalLoginEndpoints 单一来源，
+	// 新增子域名登录必需的门户接口只需改 PortalLoginEndpoints（webvpn.go）
+	for _, ep := range PortalLoginEndpoints(services.Portal) {
+		r.HandleFunc(ep.Path, ep.Handler).Methods(ep.Method)
 	}
 	r.HandleFunc("/portal/api/my_groups", services.Portal.MyGroups).Methods(http.MethodGet)
 	r.HandleFunc("/portal/api/change_password", services.Portal.ChangePassword).Methods(http.MethodPost)
@@ -141,10 +140,10 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/portal/api/devices", services.Portal.Devices).Methods(http.MethodGet)
 	r.HandleFunc("/portal/api/devices/offline", services.Portal.DeviceOffline).Methods(http.MethodPost)
 	// WebVPN 用户侧端点（独立会话：webvpn_session）
-	r.HandleFunc("/webvpn/login-config", webVpnLoginConfig).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/me", func(w http.ResponseWriter, r *http.Request) { webVpnMe(services.Webvpn, w, r) }).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/my-apps", func(w http.ResponseWriter, r *http.Request) { webVpnMyApps(services.Webvpn, w, r) }).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/logout", func(w http.ResponseWriter, r *http.Request) { webVpnLogout(services.Webvpn, w, r) }).Methods(http.MethodGet, http.MethodPost)
+	r.HandleFunc("/webvpn/login-config", WebVpnLoginConfig).Methods(http.MethodGet)
+	r.HandleFunc("/webvpn/me", func(w http.ResponseWriter, r *http.Request) { WebVpnMe(services.Webvpn, w, r) }).Methods(http.MethodGet)
+	r.HandleFunc("/webvpn/my-apps", func(w http.ResponseWriter, r *http.Request) { WebVpnMyApps(services.Webvpn, w, r) }).Methods(http.MethodGet)
+	r.HandleFunc("/webvpn/logout", func(w http.ResponseWriter, r *http.Request) { WebVpnLogout(services.Webvpn, w, r) }).Methods(http.MethodGet, http.MethodPost)
 	// WebAuth 端点
 	r.HandleFunc("/web-auth/start", services.WebAuth.Start).Methods(http.MethodGet)
 	r.HandleFunc("/web-auth/identify", services.WebAuth.Identify).Methods(http.MethodPost)
@@ -156,7 +155,7 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/web-auth/complete", services.WebAuth.Complete).Methods(http.MethodGet)
 	r.HandleFunc("/web-auth/change_password", services.WebAuth.ChangePassword).Methods(http.MethodPost)
 	r.HandleFunc("/+CSCOE+/web-auth/sp/login", services.WebAuth.SPLogin).Methods(http.MethodGet)
-	r.PathPrefix("/ui/").Handler(admin.ServeUI())
+	r.PathPrefix("/ui/").Handler(services.Admin.ServeUI())
 	r.HandleFunc("/CSCOSSLC/tunnel", services.Tunnel.OpenCSTP).Methods(http.MethodConnect)
 	r.HandleFunc("/otp_qr", services.LinkAuth.OTPQR).Methods(http.MethodGet)
 	r.HandleFunc("/otp-verification", services.LinkAuth.LinkAuthOTP).Methods(http.MethodPost)
@@ -174,7 +173,7 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/DingtalkAuth/callback", services.SSO.DingtalkCallback).Methods(http.MethodGet)
 	// 企业微信验证路由（运行时动态匹配文件名，遍历启用的 wxwork 认证源）
 	r.MatcherFunc(func(r *http.Request, rm *mux.RouteMatch) bool {
-		_, ok := wxworkVerifyFileByPath(r.URL.Path)
+		_, ok := WxworkVerifyFileByPath(r.URL.Path)
 		return ok
 	}).HandlerFunc(services.SSO.SAMLTest).Methods(http.MethodGet)
 
@@ -207,7 +206,7 @@ func initRoute(services Services) http.Handler {
 		name := filepath.Join(baseDir, strings.TrimPrefix(r.URL.Path, "/files/"))
 		if !strings.HasPrefix(name, baseDir+string(os.PathSeparator)) {
 			if r.Method == http.MethodGet {
-				admin.ServeIndex(w, r)
+				services.Admin.ServeIndex(w, r)
 			} else {
 				notFound(w, r)
 			}
@@ -215,7 +214,7 @@ func initRoute(services Services) http.Handler {
 		}
 		if fi, err := os.Stat(name); err != nil || fi.IsDir() {
 			if r.Method == http.MethodGet {
-				admin.ServeIndex(w, r)
+				services.Admin.ServeIndex(w, r)
 			} else {
 				notFound(w, r)
 			}
@@ -232,7 +231,7 @@ func initRoute(services Services) http.Handler {
 	r.PathPrefix("/portal/").HandlerFunc(services.Portal.Home)
 	r.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			admin.ServeIndex(w, r)
+			services.Admin.ServeIndex(w, r)
 			return
 		}
 		notFound(w, r)

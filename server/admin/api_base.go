@@ -127,7 +127,7 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // 管理员修改自身密码
-func ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
+func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		OldPassword string `json:"old_password"`
@@ -187,7 +187,7 @@ func ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 // 查看管理员 OTP 密钥二维码
 // GET：仅返回启用状态（供前端检查 OTP 是否已启用）
 // POST：需提交密码+当前动态验证码，验证通过后返回密钥和二维码
-func AdminOtpQr(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminOtpQr(w http.ResponseWriter, r *http.Request) {
 	cfg := base.GetCfg()
 	if cfg.AdminOtp == "" {
 		RespError(w, RespParamErr, "OTP 未启用")
@@ -241,7 +241,7 @@ func AdminOtpQr(w http.ResponseWriter, r *http.Request) {
 }
 
 // 生成新的管理员 OTP 密钥（预览模式，不持久化）
-func AdminOtpGenerate(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminOtpGenerate(w http.ResponseWriter, r *http.Request) {
 	cfg := base.GetCfg()
 	secret := gotp.RandomSecret(32)
 
@@ -266,7 +266,7 @@ func AdminOtpGenerate(w http.ResponseWriter, r *http.Request) {
 // 验证 OTP 动态码并启用两步验证
 // 首次绑定：仅需验证新密钥的动态码
 // 重新绑定（已启用 OTP 时）：额外要求输入管理员密码 + 当前 OTP 动态码
-func AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		OtpCode        string `json:"otp_code"`
@@ -348,7 +348,7 @@ func AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 // 禁用管理员两步验证（必须输入当前动态验证码）
-func AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		OtpCode string `json:"otp_code"`
@@ -444,7 +444,7 @@ func issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
 }
 
 // 验证当前登录态，返回管理员用户名
-func AuthCheck(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AuthCheck(w http.ResponseWriter, r *http.Request) {
 	jwtToken := getJwt(r)
 	data, err := jwt.GetJwtData(jwtToken)
 	if err != nil || base.GetCfg().AdminUser != fmt.Sprint(data["admin_user"]) {
@@ -457,7 +457,7 @@ func AuthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 // 管理员退出登录，清除 JWT HttpOnly Cookie
-func Logout(w http.ResponseWriter, r *http.Request) {
+func (a *Api) Logout(w http.ResponseWriter, r *http.Request) {
 	// 吊销当前 JWT，避免登出后令牌仍可用于管理后台
 	if cc, err := r.Cookie("jwt"); err == nil && cc.Value != "" {
 		jwt.RevokeJwtToken(cc.Value)

@@ -10,7 +10,7 @@ import (
 func runInitDataTx(t *testing.T) base.ServerConfig {
 	t.Helper()
 
-	sess := GetDB().Engine().NewSession()
+	sess := getDB().Engine().NewSession()
 	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	cfg, err := addInitDataTx(sess)
@@ -26,9 +26,9 @@ func TestInitDefaults_Idempotent(t *testing.T) {
 	// 第一次：正常首装
 	runInitDataTx(t)
 
-	settingN := GetDB().Count(new(Setting))
-	policyN := GetDB().Count(new(Policy))
-	groupN := GetDB().Count(new(Group))
+	settingN := getDB().Count(new(Setting))
+	policyN := getDB().Count(new(Policy))
+	groupN := getDB().Count(new(Group))
 	require.Positive(t, settingN)
 	require.Equal(t, 2, policyN)
 	require.Equal(t, 2, groupN)
@@ -37,9 +37,9 @@ func TestInitDefaults_Idempotent(t *testing.T) {
 	runInitDataTx(t)
 
 	// 重跑不应新增重复行
-	require.Equal(t, settingN, GetDB().Count(new(Setting)))
-	require.Equal(t, 2, GetDB().Count(new(Policy)))
-	require.Equal(t, 2, GetDB().Count(new(Group)))
+	require.Equal(t, settingN, getDB().Count(new(Setting)))
+	require.Equal(t, 2, getDB().Count(new(Policy)))
+	require.Equal(t, 2, getDB().Count(new(Group)))
 
 	// 重跑后内置组仍应正确引用到内置策略（PolicyId 未被写成 0）
 	all := &Group{}
@@ -98,8 +98,8 @@ func TestInitData_SkipsWhenInstalled(t *testing.T) {
 	require.NoError(t, initData())
 
 	// 跳过初始化：未播种任何内置策略/组
-	require.Zero(t, GetDB().Count(new(Policy)))
-	require.Zero(t, GetDB().Count(new(Group)))
+	require.Zero(t, getDB().Count(new(Policy)))
+	require.Zero(t, getDB().Count(new(Group)))
 }
 
 // 校验 Setting.SessUpsert
@@ -107,7 +107,7 @@ func TestSettingSessUpsert_Idempotent(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	sess := GetDB().Engine().NewSession()
+	sess := getDB().Engine().NewSession()
 	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	require.NoError(t, Settings.SessUpsert(sess, &SettingAuditLog{LifeDay: 1, ClearTime: "01:00"}))
@@ -119,5 +119,5 @@ func TestSettingSessUpsert_Idempotent(t *testing.T) {
 	require.Equal(t, 7, got.LifeDay)
 	require.Equal(t, "05:00", got.ClearTime)
 	// 不应出现重复行
-	require.Equal(t, 1, GetDB().CountWhere(new(Setting), "name = ?", "SettingAuditLog"))
+	require.Equal(t, 1, getDB().CountWhere(new(Setting), "name = ?", "SettingAuditLog"))
 }

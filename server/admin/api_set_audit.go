@@ -1,16 +1,17 @@
 package admin
 
 import (
-	"github.com/wsczx/remlink/pkg/utils"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/wsczx/remlink/pkg/utils"
 
 	"github.com/gocarina/gocsv"
 	"github.com/wsczx/remlink/dbdata"
 )
 
-func SetAuditList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetAuditList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.AccessAudit
@@ -57,7 +58,7 @@ type accessAuditExportRow struct {
 	CreatedAt      time.Time `csv:"创建时间"`
 }
 
-func SetAuditExport(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetAuditExport(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	var datas []dbdata.AccessAudit
 	maxNum := 1000000
@@ -125,7 +126,7 @@ func auditAccessProtocolName(protocol, accessProto uint8) string {
 	return strconv.Itoa(int(accessProto))
 }
 
-func UserActLogList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.UserActLog
@@ -162,7 +163,7 @@ func UserActLogList(w http.ResponseWriter, r *http.Request) {
 }
 
 // 管理员操作日志分页查询
-func AdminOpLogList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) AdminOpLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.AdminOpLog

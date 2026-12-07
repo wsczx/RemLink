@@ -10,6 +10,7 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/webvpn"
 )
 
@@ -20,7 +21,7 @@ const (
 
 // WebAuthService 所需的会话存储契约；*AuthSessionManager 隐式实现
 // 依赖接口而非具体管理器，便于替换为测试桩或换实现
-type authSessionStore interface {
+type authSessions interface {
 	Save(id string, data *AuthSession)
 	Get(id string) (*AuthSession, error)
 	Delete(id string)
@@ -28,15 +29,16 @@ type authSessionStore interface {
 
 // 处理浏览器认证端点
 type WebAuthService struct {
-	sessions authSessionStore
+	sessions authSessions
 	locks    *auth.LockManager
 	webvpn   *webvpn.WebVPNManager
 	sso      *SSOHandler
 	authSvc  *auth.Service
+	svc      *service.Service
 }
 
-func NewWebAuthService(sessions authSessionStore, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler, authSvc *auth.Service) *WebAuthService {
-	return &WebAuthService{sessions: sessions, locks: locks, webvpn: webvpnMgr, sso: sso, authSvc: authSvc}
+func NewWebAuthService(sessions authSessions, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler, authSvc *auth.Service, svc *service.Service) *WebAuthService {
+	return &WebAuthService{sessions: sessions, locks: locks, webvpn: webvpnMgr, sso: sso, authSvc: authSvc, svc: svc}
 }
 
 // AnyConnect 弹出系统浏览器打开认证页面 sso-v2-login URL 指向 WebAuth 认证地址

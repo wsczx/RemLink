@@ -17,8 +17,20 @@ import (
 // WebVPN 应用、会话与吊销的存储入口
 type WebVpnStore struct{ *table[WebVpnApp] }
 
+func (st *WebVpnStore) database() *DB {
+	if st.table != nil && st.table.db != nil {
+		return st.table.db
+	}
+	return getDB()
+}
+
 // WebVPN 应用、会话与吊销的存储入口实例，由 SetDB 注入持久化实现
 var WebVpn = &WebVpnStore{}
+
+// 创建绑定指定 DB 的存储入口
+func NewWebVpnStore(db *DB) *WebVpnStore {
+	return &WebVpnStore{table: &table[WebVpnApp]{db: db}}
+}
 
 var (
 	errWebVpnEmptyName      = errors.New("应用名称不能为空")
@@ -217,13 +229,13 @@ func (st *WebVpnStore) AppList(pageSize, page int, name string) ([]WebVpnApp, in
 	var datas []WebVpnApp
 	name = strings.TrimSpace(name)
 	if name == "" {
-		count := GetDB().Count(&WebVpnApp{})
-		err := GetDB().Find(&datas, pageSize, page)
+		count := st.database().Count(&WebVpnApp{})
+		err := st.database().Find(&datas, pageSize, page)
 		return datas, count, err
 	}
 	like := "%" + utils.EscapeLike(name) + "%"
-	count := GetDB().CountWhere(&WebVpnApp{}, "name LIKE ? OR note LIKE ?", like, like)
-	err := GetDB().FindWhere(&datas, pageSize, page, "name LIKE ? OR note LIKE ?", like, like)
+	count := st.database().CountWhere(&WebVpnApp{}, "name LIKE ? OR note LIKE ?", like, like)
+	err := st.database().FindWhere(&datas, pageSize, page, "name LIKE ? OR note LIKE ?", like, like)
 	return datas, count, err
 }
 
@@ -249,7 +261,7 @@ func (st *WebVpnStore) SetApp(a *WebVpnApp) error {
 	var oldUsers, oldGroups []string
 	if a.Id > 0 {
 		var old WebVpnApp
-		if err := GetDB().Get("Id", a.Id, &old); err == nil {
+		if err := st.database().Get("Id", a.Id, &old); err == nil {
 			oldUsers, oldGroups = old.Users, old.Groups
 		}
 	}
@@ -257,13 +269,13 @@ func (st *WebVpnStore) SetApp(a *WebVpnApp) error {
 	var err error
 	if a.Id > 0 {
 
-		err = GetDB().Save(a)
+		err = st.database().Save(a)
 	} else {
 
 		if a.Status == 0 {
 			a.Status = 1
 		}
-		err = GetDB().Insert(a)
+		err = st.database().Insert(a)
 	}
 	if err == nil {
 		st.InvalidateAppCache()
@@ -281,10 +293,10 @@ func (st *WebVpnStore) DelApp(id int) error {
 	// 删除前取出授权范围，删除后吊销相关用户会话
 	var delUsers, delGroups []string
 	var old WebVpnApp
-	if err := GetDB().Get("Id", id, &old); err == nil {
+	if err := st.database().Get("Id", id, &old); err == nil {
 		delUsers, delGroups = old.Users, old.Groups
 	}
-	err := GetDB().Delete(&WebVpnApp{Id: id})
+	err := st.database().Delete(&WebVpnApp{Id: id})
 	if err == nil {
 		st.InvalidateAppCache()
 		st.revokeAffected(delUsers, delGroups, nil, nil)
@@ -295,7 +307,7 @@ func (st *WebVpnStore) DelApp(id int) error {
 // 返回全部启用中的应用（不分页、无过滤）
 func (st *WebVpnStore) EnabledApps() ([]WebVpnApp, error) {
 	var apps []WebVpnApp
-	err := GetDB().FindWhere(&apps, 0, 0, "status=1")
+	err := st.database().FindWhere(&apps, 0, 0, "status=1")
 	return apps, err
 }
 
@@ -310,7 +322,7 @@ func (st *WebVpnStore) GetAppByName(name string) (*WebVpnApp, error) {
 	}
 
 	a := &WebVpnApp{}
-	if err := GetDB().Get("Name", name, a); err != nil {
+	if err := st.database().Get("Name", name, a); err != nil {
 		if utils.CheckErrNotFound(err) {
 
 			webVpnAppCache.mu.Lock()
@@ -386,13 +398,13 @@ func (st *WebVpnStore) AuditList(pageSize, page int, search WebVpnAuditSearch) (
 			st.And("created_at BETWEEN ? AND ?", search.Date[0], search.Date[1])
 		}
 	}
-	countSession := GetDB().Engine().Where("1=1")
+	countSession := st.database().Engine().Where("1=1")
 	buildCond(countSession)
 	count, err := countSession.Count(&WebVpnAudit{})
 	if err != nil {
 		return nil, 0, err
 	}
-	listSession := GetDB().Engine().Where("1=1")
+	listSession := st.database().Engine().Where("1=1")
 	buildCond(listSession)
 	if err := listSession.OrderBy("id desc").Limit(pageSize, (page-1)*pageSize).Find(&datas); err != nil {
 		return nil, 0, err
@@ -401,7 +413,7 @@ func (st *WebVpnStore) AuditList(pageSize, page int, search WebVpnAuditSearch) (
 }
 func (st *WebVpnStore) AuditExportList(search WebVpnAuditSearch) ([]WebVpnAudit, error) {
 	var datas []WebVpnAudit
-	session := GetDB().Engine().Where("1=1")
+	session := st.database().Engine().Where("1=1")
 	if search.Username != "" {
 		session.And("username = ?", search.Username)
 	}
@@ -425,7 +437,7 @@ func (st *WebVpnStore) AuditExportList(search WebVpnAuditSearch) ([]WebVpnAudit,
 
 // 返回导出查询命中总数（用于上限校验）
 func (st *WebVpnStore) AuditExportCount(search WebVpnAuditSearch) (int64, error) {
-	session := GetDB().Engine().Where("1=1")
+	session := st.database().Engine().Where("1=1")
 	if search.Username != "" {
 		session.And("username = ?", search.Username)
 	}
@@ -446,14 +458,14 @@ func (st *WebVpnStore) AddBatchAudit(datas []WebVpnAudit) error {
 	if len(datas) == 0 {
 		return nil
 	}
-	_, err := GetDB().Engine().Insert(&datas)
+	_, err := st.database().Engine().Insert(&datas)
 	return err
 }
 
 // 在服务启动时将 DB 中的吊销记录加载到内存缓存，保证重启后旧 token 仍按上次吊销阈值失效
 func (st *WebVpnStore) LoadRevoke() {
 	var rows []WebVpnRevoke
-	if err := GetDB().Engine().Find(&rows); err != nil {
+	if err := st.database().Engine().Find(&rows); err != nil {
 		base.Error("加载 WebVPN 吊销记录失败:", err)
 		return
 	}
@@ -483,10 +495,10 @@ func (st *WebVpnStore) RevokeUser(username string) error {
 	rec := &WebVpnRevoke{Username: username, RevokedAt: ts}
 	var probe WebVpnRevoke
 	var err error
-	if e := GetDB().Get("Username", username, &probe); e == nil {
-		err = GetDB().Update("Username", username, rec)
+	if e := st.database().Get("Username", username, &probe); e == nil {
+		err = st.database().Update("Username", username, rec)
 	} else {
-		err = GetDB().Insert(rec)
+		err = st.database().Insert(rec)
 	}
 	if err != nil {
 		webVpnRevokeBeforeMu.Lock()
@@ -514,7 +526,7 @@ func (st *WebVpnStore) RevokeBeforeOf(username string) int64 {
 		return ts
 	}
 	rec := &WebVpnRevoke{}
-	if err := GetDB().Get("Username", username, rec); err != nil {
+	if err := st.database().Get("Username", username, rec); err != nil {
 		return 0
 	}
 
@@ -579,7 +591,7 @@ func (st *WebVpnStore) UsernamesOfGroup(groupName string) []string {
 		return nil
 	}
 	var users []User
-	if err := GetDB().Find(&users, -1, 0); err != nil {
+	if err := st.database().Find(&users, -1, 0); err != nil {
 		base.Error("查询用户组成员失败:", err)
 		return nil
 	}
@@ -594,5 +606,5 @@ func (st *WebVpnStore) UsernamesOfGroup(groupName string) []string {
 
 // 按 ID 加载 WebVPN 应用
 func (st *WebVpnStore) GetApp(id int, dest *WebVpnApp) error {
-	return GetDB().Get("Id", id, dest)
+	return st.database().Get("Id", id, dest)
 }

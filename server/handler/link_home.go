@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/wsczx/remlink/admin"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
@@ -59,5 +58,5 @@ func (s *LinkAuthService) OTPQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	admin.UserOtpQr(w, r)
+	s.otpQR(w, r)
 }

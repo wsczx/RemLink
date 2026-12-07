@@ -15,7 +15,6 @@ import (
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 	"github.com/xlzd/gotp"
 )
 
@@ -204,7 +203,7 @@ func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.
 	err = dbdata.Users.SetUser(u)
 	ast.Nil(err)
 
-	token, err := service.IssuePortalToken(u)
+	token, err := testSvc.IssuePortalToken(u)
 	ast.Nil(err)
 	return u, token
 }
@@ -379,7 +378,7 @@ func TestPortalChangePassword_ExternalUser(t *testing.T) {
 	err := dbdata.Users.SetUser(u)
 	ast.Nil(err)
 
-	token, err := service.IssuePortalToken(u)
+	token, err := testSvc.IssuePortalToken(u)
 	ast.Nil(err)
 
 	body := `{"old_password":"old","new_password":"newpass123"}`

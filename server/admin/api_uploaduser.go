@@ -16,7 +16,7 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-func UserUpload(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserUpload(w http.ResponseWriter, r *http.Request) {
 	r.ParseMultipartForm(8 << 20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -46,7 +46,7 @@ func UserUpload(w http.ResponseWriter, r *http.Request) {
 		os.Remove(fileName)
 		return
 	}
-	if err = UploadUser(newFile.Name()); err != nil {
+	if err = uploadUser(newFile.Name()); err != nil {
 		RespError(w, RespInternalErr, err)
 		os.Remove(fileName)
 		return
@@ -56,7 +56,7 @@ func UserUpload(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, "批量添加成功")
 }
 
-func UploadUser(file string) error {
+func uploadUser(file string) error {
 	f, err := excelize.OpenFile(file)
 	if err != nil {
 		return err
@@ -122,7 +122,7 @@ func UploadUser(file string) error {
 			// CreatedAt:  createdAt,
 			// UpdatedAt:  updatedAt,
 		}
-		if err := dbdata.GetDB().InsertBatch(user); err != nil {
+		if err := dbdata.Users.InsertBatch(user); err != nil {
 			return fmt.Errorf("请检查第%d行数据是否导入有重复用户", index)
 		}
 		user.PinCode = row[4]
@@ -136,7 +136,7 @@ func UploadUser(file string) error {
 }
 
 // 动态生成用户批量导入模版文件并下载
-func UserUploadTemplate(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserUploadTemplate(w http.ResponseWriter, r *http.Request) {
 	f := excelize.NewFile()
 	defer f.Close()
 

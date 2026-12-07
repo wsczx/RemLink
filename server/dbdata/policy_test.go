@@ -202,7 +202,7 @@ func TestResetTrafficUsed(t *testing.T) {
 	ast.NotNil(u2.TrafficResetAt)
 
 	pastTime := time.Now().Add(-1 * time.Hour)
-	_, err = GetDB().Engine().Where("username=?", "reset-user").
+	_, err = getDB().Engine().Where("username=?", "reset-user").
 		Cols("traffic_reset_at").Update(&User{TrafficResetAt: &pastTime})
 	ast.Nil(err)
 	Policies.AddTrafficUsed("reset-user", 200)

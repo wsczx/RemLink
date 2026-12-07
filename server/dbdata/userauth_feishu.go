@@ -10,6 +10,7 @@ import (
 
 // 飞书认证配置（嵌入共享 FeishuConfig）
 type AuthFeishu struct {
+	db *DB
 	auth.FeishuConfig
 }
 
@@ -60,7 +61,7 @@ func (a *AuthFeishu) SaveUsers(g *Group) error {
 			if isBlocked(uid) {
 				continue
 			}
-			info, err := a.GetFeishuUserDetail(accessToken, uid)
+			info, err := a.GetUserDetail(accessToken, uid)
 			if err != nil {
 				base.Warn("补拉允许的用户失败:", uid, err)
 				continue
@@ -80,7 +81,7 @@ func (a *AuthFeishu) SaveUsers(g *Group) error {
 		if isBlocked(id) {
 			continue
 		}
-		if detail, derr := a.GetFeishuUserDetail(accessToken, id); derr == nil {
+		if detail, derr := a.GetUserDetail(accessToken, id); derr == nil {
 			if detail.Data.Mobile != "" {
 				ru.Phone = detail.Data.Mobile
 			}
@@ -97,13 +98,13 @@ func (a *AuthFeishu) SaveUsers(g *Group) error {
 		return fmt.Errorf("飞书拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
-	return syncExternalUsers(g, "feishu", "飞书", remote, needOTP, isBlocked, false)
+	return syncExternalUsers(a.db, g, "feishu", "飞书", remote, needOTP, isBlocked, false)
 }
 
 // 从组的 AuthProfile 中获取飞书认证配置
 func (st *GroupStore) GetAuthFeishu(groupName string) (*AuthFeishu, error) {
 	groupData := &Group{}
-	if err := GetDB().Get("Name", groupName, groupData); err != nil {
+	if err := st.database().Get("Name", groupName, groupData); err != nil {
 		return nil, fmt.Errorf("用户组错误: %w", err)
 	}
 	return st.ResolveFeishuConfig(groupData)
@@ -128,10 +129,10 @@ func (st *GroupStore) ResolveFeishuConfig(g *Group) (*AuthFeishu, error) {
 
 // 同步所有飞书认证源用户（按各飞书认证源的 sync_users 独立控制）
 func (st *GroupStore) SyncFeishuUsers() {
-	syncExternalUsersBySource(extSyncSource{
+	syncExternalUsersBySource(st.database(), extSyncSource{
 		authType: "feishu",
 		name:     "飞书",
-		resolve: func(g *Group) (bool, func(*Group) error, error) {
+		resolve: func(db *DB, g *Group) (bool, func(*Group) error, error) {
 			cfg, err := st.ResolveFeishuConfig(g)
 			if err != nil {
 				return false, nil, err

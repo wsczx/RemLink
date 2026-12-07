@@ -125,7 +125,7 @@ func TestBackupFileRead_InvalidFilename(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Backups.NewImporter(GetDB().Engine()).ReadFile(tt.filename)
+			_, err := Backups.NewImporter(getDB().Engine()).ReadFile(tt.filename)
 			if tt.wantErr {
 				ast.Error(err, "expected error for %q", tt.filename)
 			} else {
@@ -185,7 +185,7 @@ func TestCreateBackup_Full(t *testing.T) {
 	defer cleanupBackupFiles(t)
 
 	u := User{Username: "backup_test_user", Nickname: "测试用户"}
-	_ = GetDB().Insert(&u)
+	_ = getDB().Insert(&u)
 
 	filename, err := Backups.Exporter().Create("full", nil)
 	require.NoError(t, err)
@@ -307,7 +307,7 @@ func TestBackup_RoundTrip(t *testing.T) {
 		{Username: "rt_user2", Nickname: "还原测试2"},
 	}
 	for i := range users {
-		require.NoError(t, GetDB().Insert(&users[i]))
+		require.NoError(t, getDB().Insert(&users[i]))
 		ast.NotZero(users[i].Id)
 	}
 
@@ -321,20 +321,20 @@ func TestBackup_RoundTrip(t *testing.T) {
 	userIds := []int{users[0].Id, users[1].Id}
 	groupId := g.Id
 
-	sess := GetDB().Engine().NewSession()
+	sess := getDB().Engine().NewSession()
 	defer sess.Close()
 	require.NoError(t, sess.Begin())
-	require.NoError(t, Backups.NewImporter(GetDB().Engine()).ClearTable(sess, "user"))
-	require.NoError(t, Backups.NewImporter(GetDB().Engine()).ClearTable(sess, "group"))
+	require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess, "user"))
+	require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess, "group"))
 	require.NoError(t, sess.Commit())
 
 	ast.Zero(Backups.TableCount("user"))
 	ast.Zero(Backups.TableCount("group"))
 
-	data, err := Backups.NewImporter(GetDB().Engine()).ReadFile(filename)
+	data, err := Backups.NewImporter(getDB().Engine()).ReadFile(filename)
 	require.NoError(t, err)
 
-	sess2 := GetDB().Engine().NewSession()
+	sess2 := getDB().Engine().NewSession()
 	defer sess2.Close()
 	require.NoError(t, sess2.Begin())
 
@@ -345,8 +345,8 @@ func TestBackup_RoundTrip(t *testing.T) {
 		}
 		exist, _ := sess2.IsTableExist(bt.newPtr())
 		if exist {
-			require.NoError(t, Backups.NewImporter(GetDB().Engine()).ClearTable(sess2, name))
-			require.NoError(t, Backups.NewImporter(GetDB().Engine()).ImportTable(sess2, name, raw))
+			require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess2, name))
+			require.NoError(t, Backups.NewImporter(getDB().Engine()).ImportTable(sess2, name, raw))
 		}
 	}
 	require.NoError(t, sess2.Commit())
@@ -355,14 +355,14 @@ func TestBackup_RoundTrip(t *testing.T) {
 	ast.Equal(int64(1), Backups.TableCount("group"))
 
 	var restoredUsers []User
-	ast.NoError(GetDB().Engine().Where("id IN (?, ?)", userIds[0], userIds[1]).Find(&restoredUsers))
+	ast.NoError(getDB().Engine().Where("id IN (?, ?)", userIds[0], userIds[1]).Find(&restoredUsers))
 	ast.Len(restoredUsers, 2)
 	for _, u := range restoredUsers {
 		ast.True(u.Username == "rt_user1" || u.Username == "rt_user2")
 	}
 
 	var restoredGroup Group
-	_, err = GetDB().Engine().Where("id = ?", groupId).Get(&restoredGroup)
+	_, err = getDB().Engine().Where("id = ?", groupId).Get(&restoredGroup)
 	ast.NoError(err)
 	ast.Equal("rt_group", restoredGroup.Name)
 }
@@ -378,13 +378,13 @@ func TestRestoreBackup_NoTables(t *testing.T) {
 	filename, err := Backups.Exporter().Create("config", nil)
 	require.NoError(t, err)
 
-	data, err := Backups.NewImporter(GetDB().Engine()).ReadFile(filename)
+	data, err := Backups.NewImporter(getDB().Engine()).ReadFile(filename)
 	require.NoError(t, err)
 	ast.Nil(data.Tables)
 
-	sess := GetDB().Engine().NewSession()
+	sess := getDB().Engine().NewSession()
 	defer sess.Close()
-	cfg, err := Backups.NewImporter(GetDB().Engine()).restoreToSession(sess, data)
+	cfg, err := Backups.NewImporter(getDB().Engine()).restoreToSession(sess, data)
 	ast.NoError(err)
 
 	ast.NotNil(cfg)
@@ -453,7 +453,7 @@ func TestBackupData_VersionMismatch(t *testing.T) {
 	filePath := filepath.Join(backupFileDir, filename)
 	require.NoError(t, os.WriteFile(filePath, b, 0600))
 
-	_, err = Backups.NewImporter(GetDB().Engine()).ReadFile(filename)
+	_, err = Backups.NewImporter(getDB().Engine()).ReadFile(filename)
 	ast.Error(err)
 	ast.Contains(err.Error(), "版本不兼容")
 }

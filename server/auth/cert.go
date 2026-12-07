@@ -58,6 +58,9 @@ func (a *CertAuth) Authenticate(ctx *Context) (StepResult, error) {
 			base.Info("用户已过期，拒绝证书认证:", username)
 			return StepFail, fmt.Errorf("用户已过期")
 		}
+		ctx.SetUserInfo(loginUserToAuthInfo(username, &u))
+		ctx.Conn.Nickname = u.Nickname
+		base.Info("用户通过证书认证:", ctx.Sources.Users.Label(username, u.Nickname))
 	}
 
 	return StepPass, nil

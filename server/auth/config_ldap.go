@@ -46,7 +46,7 @@ func (c *LDAPConfig) Defaults() {
 }
 
 // 验证 LDAP 配置参数
-func (c *LDAPConfig) ValidateConfig() error {
+func (c *LDAPConfig) Validate() error {
 	if !validateAddr(c.Addr) {
 		return fmt.Errorf("LDAP 服务器地址格式有误")
 	}

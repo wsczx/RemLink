@@ -76,8 +76,8 @@ func (r *PipelineResult) IsChallengeRetry() bool {
 }
 
 type Pipeline struct {
-	Steps       []Authenticator
-	pendingStep int // 返回 StepPending 的步骤索引
+	Steps         []Authenticator
+	challengeStep int // 返回 StepPending 的步骤索引
 }
 
 // 根据配置创建认证管道
@@ -128,13 +128,13 @@ func (p *Pipeline) Resume(ctx *Context, fromStep int) (StepResult, error) {
 	return p.runFrom(ctx, fromStep)
 }
 
-func (p *Pipeline) PendingStep() int {
-	return p.pendingStep
+func (p *Pipeline) ChallengeStep() int {
+	return p.challengeStep
 }
 
 func (p *Pipeline) GetChallenger() Challenger {
-	if p.pendingStep >= 0 && p.pendingStep < len(p.Steps) {
-		if c, ok := p.Steps[p.pendingStep].(Challenger); ok {
+	if p.challengeStep >= 0 && p.challengeStep < len(p.Steps) {
+		if c, ok := p.Steps[p.challengeStep].(Challenger); ok {
 			return c
 		}
 	}
@@ -142,7 +142,7 @@ func (p *Pipeline) GetChallenger() Challenger {
 }
 
 func (p *Pipeline) runFrom(ctx *Context, start int) (StepResult, error) {
-	p.pendingStep = -1
+	p.challengeStep = -1
 
 	for i := start; i < len(p.Steps); i++ {
 		step := p.Steps[i]
@@ -156,7 +156,7 @@ func (p *Pipeline) runFrom(ctx *Context, start int) (StepResult, error) {
 		case StepFail:
 			return StepFail, nil
 		case StepPending:
-			p.pendingStep = i
+			p.challengeStep = i
 			return StepPending, nil
 		case StepPass:
 			if step.Name() != "forcepwd" {

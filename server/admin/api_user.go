@@ -20,11 +20,10 @@ import (
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/notify"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 	mail "github.com/xhit/go-simple-mail/v2"
 )
 
-func UserList(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	prefix := strings.TrimSpace(r.FormValue("prefix"))
 	userType := strings.TrimSpace(r.FormValue("type"))
@@ -67,11 +66,10 @@ func UserList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	where := strings.Join(wheres, " AND ")
-	datas, count, ok := findPage(w, &dbdata.User{}, page, pageSize, where, args...)
-	if !ok {
+	datas, count, err := dbdata.Users.FindPage(page, pageSize, where, args...)
+	if !checkPageError(w, err) {
 		return
 	}
-
 	// 统计卡片按"当前筛选条件下的全量数据"聚合，不受分页影响
 	stats, err := userListStats(wheres, args)
 	if err != nil && !utils.CheckErrNotFound(err) {
@@ -103,11 +101,16 @@ func userListStats(wheres []string, args []any) (dbdata.UserStats, error) {
 	return dbdata.Users.StatsWhere(where, args...)
 }
 
-func UserDetail(w http.ResponseWriter, r *http.Request) {
-	detailByID[dbdata.User](w, r, "用户名错误")
+func (a *Api) UserDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "用户名错误")
+	if !ok {
+		return
+	}
+	data, err := dbdata.Users.GetByID(id)
+	detailResp(w, data, err, "用户名错误")
 }
 
-func UserSet(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserSet(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 
 	data := &dbdata.User{}
@@ -121,7 +124,7 @@ func UserSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	plainpwd, pwdChanged, err := service.SaveUser(data)
+	plainpwd, pwdChanged, err := a.Service.SaveUser(data)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -138,18 +141,30 @@ func UserSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	service.ApplyUserChange(data, pwdChanged)
+	a.Service.ApplyUserChange(data, pwdChanged)
 	RespSuccess(w, nil)
 }
 
-func UserDel(w http.ResponseWriter, r *http.Request) {
-	delByID(w, r, "用户id错误", func(user *dbdata.User) {
-		service.DeleteUser(user)
-		dbdata.AdminLogs.AdminLog("用户管理", user.Username, "删除了用户", r.RemoteAddr)
-	})
+func (a *Api) UserDel(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "用户id错误")
+	if !ok {
+		return
+	}
+	user, err := dbdata.Users.GetByID(id)
+	if err != nil {
+		RespError(w, RespParamErr, "用户id错误")
+		return
+	}
+	if err := dbdata.Users.Delete(id); err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	a.Service.DeleteUser(user)
+	dbdata.AdminLogs.AdminLog("用户管理", user.Username, "删除了用户", r.RemoteAddr)
+	RespSuccess(w, nil)
 }
 
-func UserOtpQr(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserOtpQr(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	b64S := r.FormValue("b64")
 	idS := r.FormValue("id")
@@ -168,7 +183,7 @@ func UserOtpQr(w http.ResponseWriter, r *http.Request) {
 
 func userOtpQr(uid int, b64 bool) (string, error) {
 	var user dbdata.User
-	err := dbdata.Users.Get(uid, &user)
+	err := dbdata.Users.FindByID(uid, &user)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +213,7 @@ func (a *Api) UserOnline(w http.ResponseWriter, r *http.Request) {
 	search_text := r.FormValue("search_text")
 	show_sleeper := r.FormValue("show_sleeper")
 	showSleeper, _ := strconv.ParseBool(show_sleeper)
-	datas := a.Sessions.GetOnlineSess(search_cate, search_text, showSleeper)
+	datas := a.Sessions.ListOnline(search_cate, search_text, showSleeper)
 
 	data := map[string]any{
 		"count":     len(datas),
@@ -225,7 +240,7 @@ func (a *Api) UserReline(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, nil)
 }
 
-func UserResetTraffic(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserResetTraffic(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	username := strings.TrimSpace(r.FormValue("username"))
 	if username == "" {
@@ -251,7 +266,7 @@ func UserResetTraffic(w http.ResponseWriter, r *http.Request) {
 }
 
 // 批量发送邮件
-func UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserIds []int `json:"user_ids"`
 	}
@@ -282,7 +297,7 @@ func UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-concurrencyLimiter }()
 
 			user := &dbdata.User{}
-			err := dbdata.Users.Get(uid, user)
+			err := dbdata.Users.FindByID(uid, user)
 			if err != nil {
 				base.Error("批量发送邮件失败，获取用户信息错误:", uid, err)
 				mu.Lock()
@@ -316,7 +331,7 @@ func UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 // 批量删除用户
-func UserBatchDelete(w http.ResponseWriter, r *http.Request) {
+func (a *Api) UserBatchDelete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserIds []int `json:"user_ids"`
 	}
@@ -359,7 +374,7 @@ func UserBatchDelete(w http.ResponseWriter, r *http.Request) {
 
 	// 删除后统一吊销 WebVPN、门户 JWT 与在线会话
 	if len(usernames) > 0 {
-		service.RevokeDeletedUsers(usernames)
+		a.Service.RevokeDeletedUsers(usernames)
 	}
 
 	dbdata.AdminLogs.AdminLog("用户管理", "批量操作", "批量删除了"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)

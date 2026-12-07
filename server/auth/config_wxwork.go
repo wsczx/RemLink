@@ -25,7 +25,7 @@ type WXWorkConfig struct {
 	VerifyFileContent  string `json:"verify_file_content"` // 企微回调域名验证文件内容
 }
 
-func (c *WXWorkConfig) ValidateConfig() error {
+func (c *WXWorkConfig) Validate() error {
 	if c.CorpID == "" {
 		return fmt.Errorf("企业 ID 不能为空")
 	}
@@ -110,7 +110,7 @@ func (c *WXWorkConfig) GetAccessToken() (string, error) {
 }
 
 // 通过 code 获取企微用户 ID
-func (c *WXWorkConfig) GetWeworkUser(code string) (string, string, error) {
+func (c *WXWorkConfig) GetUser(code string) (string, string, error) {
 	accessToken, err := c.GetAccessToken()
 	if err != nil {
 		return "", "", err

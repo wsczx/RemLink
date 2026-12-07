@@ -31,7 +31,7 @@ var serverStartTime = time.Now()
 func (a *Api) SetHome(w http.ResponseWriter, r *http.Request) {
 	data := make(map[string]any)
 
-	sess := a.Sessions.GetOnlineSess("", "", false)
+	sess := a.Sessions.ListOnline("", "", false)
 
 	data["counts"] = map[string]int{
 		"online": len(sess),
@@ -106,7 +106,7 @@ func (a *Api) SetSystem(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, data)
 }
 
-func SetSoft(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetSoft(w http.ResponseWriter, r *http.Request) {
 	data := base.GetConfigMeta()
 	// 为 master_dev 注入动态物理网卡选项
 	for i, item := range data {
@@ -139,7 +139,7 @@ type setProfileReq struct {
 	Content string `json:"content"`
 }
 
-func SetSoftStatus(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetSoftStatus(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, map[string]any{
 		"warnings": base.GetSystemWarnings(),
 	})
@@ -212,7 +212,7 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 // 批量保存 IPv4 网络配置（网段/网关/起始/结束一起提交）
-func SetIPv4Config(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Ipv4CIDR    string `json:"ipv4_cidr"`
 		Ipv4Gateway string `json:"ipv4_gateway"`
@@ -257,7 +257,7 @@ func SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func SetProfile(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetProfile(w http.ResponseWriter, r *http.Request) {
 	profile, err := dbdata.Settings.GetProfile()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
@@ -274,7 +274,7 @@ func SetProfile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func SetProfileEdit(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetProfileEdit(w http.ResponseWriter, r *http.Request) {
 	req := &setProfileReq{}
 	if err := readJSON(w, r, 1<<16, req); err != nil {
 		return
@@ -337,7 +337,7 @@ func (a *Api) SetRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 // 返回各表行数，供前端展示并决定排除哪些大表
-func SetDbTableSizes(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbTableSizes(w http.ResponseWriter, r *http.Request) {
 	sizes := dbdata.Backups.GetTableSizes()
 	RespSuccess(w, sizes)
 }
@@ -348,7 +348,7 @@ type setDbBackupReq struct {
 }
 
 // 创建备份
-func SetDbBackup(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbBackup(w http.ResponseWriter, r *http.Request) {
 
 	req := &setDbBackupReq{}
 	if err := readJSON(w, r, 1<<16, req); err != nil {
@@ -383,7 +383,7 @@ func SetDbBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 // 列出备份文件
-func SetDbBackups(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbBackups(w http.ResponseWriter, r *http.Request) {
 	list, err := dbdata.Backups.ListBackups()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
@@ -400,7 +400,7 @@ type setDbRestoreReq struct {
 }
 
 // 从备份文件还原
-func SetDbRestore(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbRestore(w http.ResponseWriter, r *http.Request) {
 
 	req := &setDbRestoreReq{}
 	if err := readJSON(w, r, 1<<16, req); err != nil {
@@ -427,7 +427,7 @@ type setDbBackupDeleteReq struct {
 }
 
 // 删除备份文件
-func SetDbBackupDelete(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbBackupDelete(w http.ResponseWriter, r *http.Request) {
 
 	req := &setDbBackupDeleteReq{}
 	if err := readJSON(w, r, 1<<16, req); err != nil {
@@ -457,7 +457,7 @@ type setDbTestConnReq struct {
 }
 
 // 测试新数据库连接是否可达
-func SetDbTestConnection(w http.ResponseWriter, r *http.Request) {
+func (a *Api) SetDbTestConnection(w http.ResponseWriter, r *http.Request) {
 
 	req := &setDbTestConnReq{}
 	if err := readJSON(w, r, 1<<16, req); err != nil {

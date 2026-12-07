@@ -55,10 +55,10 @@ type Context struct {
 	RADIUS *RADIUSState
 	SSO    *SSOState
 
-	info        string
-	passedSteps []string
-	stepIdx     int    // 管道暂停步号（Resume 断点），由域内在 StepPending 时记录
-	pendingStep string // 挂起的步骤名，用于把挑战输入投递到对应认证器
+	info          string
+	passedSteps   []string
+	stepIdx       int    // 管道暂停步号（Resume 断点），由域内在 StepPending 时记录
+	challengeStep string // 挂起的步骤名，用于把挑战输入投递到对应认证器
 }
 
 func (c *Context) SetInfo(s string) {
@@ -158,11 +158,11 @@ func (c *Context) StepIdx() int {
 }
 
 // 记录挂起的步骤名
-func (c *Context) SetPendingStep(name string) {
-	c.pendingStep = name
+func (c *Context) SetChallengeStep(name string) {
+	c.challengeStep = name
 }
 
 // 挂起的步骤名
-func (c *Context) PendingStep() string {
-	return c.pendingStep
+func (c *Context) ChallengeStep() string {
+	return c.challengeStep
 }

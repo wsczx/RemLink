@@ -19,7 +19,7 @@ func TestSearchAudit(t *testing.T) {
 	CreatedAt, _ := time.ParseInLocation("2006-01-02 15:04:05", currDateVal, time.Local)
 
 	user := User{Username: "Test", Nickname: "测试用户"}
-	ast.Nil(GetDB().Insert(&user))
+	ast.Nil(getDB().Insert(&user))
 
 	dataTest := AccessAudit{
 		Username:    user.Username,
@@ -32,7 +32,7 @@ func TestSearchAudit(t *testing.T) {
 		Info:        "www.google.com",
 		CreatedAt:   CreatedAt,
 	}
-	err := GetDB().Insert(dataTest)
+	err := getDB().Insert(dataTest)
 	ast.Nil(err)
 
 	var datas []AccessAudit

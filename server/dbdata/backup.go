@@ -68,6 +68,7 @@ func backupTableByNameMap() map[string]backupTable {
 
 // 备份/还原子系统的中心对象（单例），持有表清单及其索引
 type BackupManager struct {
+	db          *DB
 	Tables      []backupTable
 	TableByName map[string]backupTable
 }
@@ -77,16 +78,24 @@ var Backups *BackupManager
 
 func SetBackups(m *BackupManager) { Backups = m }
 
-func NewBackupManager() *BackupManager {
+func NewBackupManager(db *DB) *BackupManager {
 	return &BackupManager{
+		db:          db,
 		Tables:      backupTables,
 		TableByName: backupTableByNameMap(),
 	}
 }
 
-// 返回默认引擎（GetDB().Engine()）的备份导出器
+// 返回当前绑定引擎的备份导出器
+func (m *BackupManager) database() *DB {
+	if m != nil && m.db != nil {
+		return m.db
+	}
+	return getDB()
+}
+
 func (m *BackupManager) Exporter() *Exporter {
-	return NewExporter(GetDB().Engine())
+	return NewExporter(m.database().Engine())
 }
 
 // 返回绑定指定引擎的备份导入器
@@ -94,9 +103,9 @@ func (m *BackupManager) NewImporter(engine *xorm.Engine) *Importer {
 	return NewImporter(engine)
 }
 
-// 还原到默认引擎（GetDB().Engine()），成功后热加载配置
+// 还原到默认引擎（m.database().Engine()），成功后热加载配置
 func (m *BackupManager) Restore(filename string) error {
-	return NewImporter(GetDB().Engine()).Restore(filename)
+	return NewImporter(m.database().Engine()).Restore(filename)
 }
 
 // 返回所有已注册备份表的名称（已排序）
@@ -140,7 +149,7 @@ func (m *BackupManager) TableCount(name string) int64 {
 	if !ok {
 		return 0
 	}
-	n, err := GetDB().Engine().Count(bt.newPtr())
+	n, err := m.database().Engine().Count(bt.newPtr())
 	if err != nil {
 		base.Error("TableCount:", name, err)
 		return 0
@@ -318,7 +327,7 @@ func NewImporter(engine *xorm.Engine) *Importer {
 	return &Importer{engine: engine}
 }
 
-// 还原到默认引擎（GetDB().Engine()），并在成功后热加载配置
+// 还原到当前绑定引擎，并在成功后热加载配置
 func (im *Importer) Restore(filename string) error {
 	data, err := im.ReadFile(filename)
 	if err != nil {

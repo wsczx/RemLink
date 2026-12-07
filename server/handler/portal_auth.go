@@ -9,7 +9,6 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 )
 
 func (p *PortalService) Login(w http.ResponseWriter, r *http.Request) {
@@ -24,13 +23,13 @@ func (p *PortalService) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		portalError(w, "参数错误")
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: req.Username, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "[门户]参数解析失败"}, r.UserAgent(), true)
+		portalRecordFail(r, req.Username, "[门户]参数解析失败")
 		return
 	}
 	resp := p.portalStartAuth(w, req.Username, req.Password, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: req.Username, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "[门户]" + resp.Msg, IsLockedFail: resp.IsLocked}, r.UserAgent(), true)
+		portalRecordFail(r, req.Username, "[门户]"+resp.Msg, resp.IsLocked)
 		return
 	}
 	portalOK(w, resp.Data)
@@ -53,7 +52,7 @@ func (p *PortalService) Verify(w http.ResponseWriter, r *http.Request) {
 	resp := p.portalResumeAuth(w, req.SessionID, req.Code, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		dbdata.UserActLogIns.Add(dbdata.UserActLog{RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "[门户]" + resp.Msg}, r.UserAgent(), true)
+		portalRecordFail(r, "", "[门户]"+resp.Msg)
 		return
 	}
 	portalOK(w, resp.Data)
@@ -113,7 +112,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 		return resp
 	}
 
-	pre, err := service.PreparePortalLogin(username)
+	pre, err := p.svc.PreparePortalLogin(username)
 	if err != nil {
 		return portalAuthError(err.Error())
 	}
@@ -139,7 +138,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 			authSvc:      p.authSvc,
 			Callbacks: FlowCallbacks{
 				OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
-					portalUser, err := service.ResolvePortalUser(username, group, user, userExists)
+					portalUser, err := p.svc.ResolvePortalUser(username, group, user, userExists)
 					if err != nil {
 						lastErr = err
 						return
@@ -200,12 +199,12 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				p.authSessions.Delete(sessionID)
-				user, userExists, err := service.LoadPortalUser(fl.Result.Username)
+				user, userExists, err := p.svc.LoadPortalUser(fl.Result.Username)
 				if err != nil {
 					resp = portalAuthError(err.Error())
 					return
 				}
-				portalUser, err := service.ResolvePortalUser(fl.Result.Username, fl.Result.GroupName, user, userExists)
+				portalUser, err := p.svc.ResolvePortalUser(fl.Result.Username, fl.Result.GroupName, user, userExists)
 				if err != nil {
 					resp = portalAuthError(err.Error())
 					return
@@ -281,7 +280,7 @@ func (p *PortalService) portalIssueLoginResponse(w http.ResponseWriter, r *http.
 		Info:       logInfo,
 	}, r.UserAgent(), true)
 
-	token, err := service.IssuePortalToken(user)
+	token, err := p.svc.IssuePortalToken(user)
 	if err != nil {
 		return portalAuthError("登录失败")
 	}
@@ -311,7 +310,7 @@ func (p *PortalService) portalIssueLoginResponse(w http.ResponseWriter, r *http.
 	data := map[string]any{
 		"status": "pass",
 		"token":  token,
-		"user":   service.PortalUserInfo(user, getServerAddr(r)),
+		"user":   p.svc.PortalUserInfo(user, getServerAddr(r)),
 	}
 	if webVPNGrant != "" {
 		data["webvpn_grant"] = webVPNGrant
@@ -321,4 +320,18 @@ func (p *PortalService) portalIssueLoginResponse(w http.ResponseWriter, r *http.
 
 func portalAuthError(msg string) portalAuthResponse {
 	return portalAuthResponse{Code: 1, Msg: msg}
+}
+
+// 统一记录门户认证失败审计日志
+func portalRecordFail(r *http.Request, username, info string, isLocked ...bool) {
+	u := dbdata.UserActLog{
+		Username:   username,
+		RemoteAddr: r.RemoteAddr,
+		Status:     dbdata.UserAuthFail,
+		Info:       info,
+	}
+	if len(isLocked) > 0 && isLocked[0] {
+		u.IsLockedFail = true
+	}
+	dbdata.UserActLogIns.Add(u, r.UserAgent(), true)
 }

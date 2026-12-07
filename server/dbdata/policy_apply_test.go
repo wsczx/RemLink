@@ -57,7 +57,7 @@ func TestGroupsSetPolicy(t *testing.T) {
 
 	for _, id := range []int{g1.Id, g2.Id} {
 		var g dbdata.Group
-		ast.NoError(dbdata.GetDB().Get("Id", id, &g))
+		ast.NoError(dbtest.DB().Get("Id", id, &g))
 		ast.Equal(newID, g.PolicyId)
 	}
 }
@@ -78,7 +78,7 @@ func TestUsersSetPolicy(t *testing.T) {
 	ast.Equal(1, n)
 
 	var stored dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Id", u.Id, &stored))
+	ast.NoError(dbtest.DB().Get("Id", u.Id, &stored))
 	ast.Equal(newID, stored.PolicyId)
 }
 
@@ -97,8 +97,8 @@ func TestGroupsClearPolicy(t *testing.T) {
 	ast.Equal(1, n, "只清除引用目标策略的组")
 
 	var g1, g2 dbdata.Group
-	ast.NoError(dbdata.GetDB().Get("Id", mine.Id, &g1))
-	ast.NoError(dbdata.GetDB().Get("Id", other.Id, &g2))
+	ast.NoError(dbtest.DB().Get("Id", mine.Id, &g1))
+	ast.NoError(dbtest.DB().Get("Id", other.Id, &g2))
 	ast.Zero(g1.PolicyId)
 	ast.Equal(otherID, g2.PolicyId, "引用其他策略的组不得误清")
 }
@@ -121,8 +121,8 @@ func TestUsersClearPolicy(t *testing.T) {
 	ast.Equal(1, n)
 
 	var u1, u2 dbdata.User
-	ast.NoError(dbdata.GetDB().Get("Id", mine.Id, &u1))
-	ast.NoError(dbdata.GetDB().Get("Id", other.Id, &u2))
+	ast.NoError(dbtest.DB().Get("Id", mine.Id, &u1))
+	ast.NoError(dbtest.DB().Get("Id", other.Id, &u2))
 	ast.Zero(u1.PolicyId)
 	ast.Equal(otherID, u2.PolicyId, "引用其他策略的用户不得误清")
 }

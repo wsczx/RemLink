@@ -256,14 +256,14 @@ func TestCheckCidrOverlap(t *testing.T) {
 	mustOverlap("127.1.2.0/24", g, false)
 
 	setGlobal("10.8.0.0/24", "")
-	ast.NoError(GetDB().Insert(&Group{Name: "g2", ClientCidr: "172.16.0.0/24"}))
+	ast.NoError(getDB().Insert(&Group{Name: "g2", ClientCidr: "172.16.0.0/24"}))
 	other := &Group{Id: 0, Name: "g3"}
 	mustOverlap("172.16.0.128/25", other, false)
 	mustOK("172.17.0.0/24", other, false)
 
 	existing := &Group{Name: "g4", ClientCidr: "172.18.0.0/24"}
-	ast.NoError(GetDB().Insert(existing))
-	self, err := Groups.ByName("g4")
+	ast.NoError(getDB().Insert(existing))
+	self, err := Groups.FindByName("g4")
 	ast.NoError(err)
 	mustOK("172.18.0.0/24", self, false)
 

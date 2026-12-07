@@ -17,7 +17,8 @@ import (
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/sessdata"
+	"github.com/wsczx/remlink/service"
+	"github.com/wsczx/remlink/session"
 	"github.com/xlzd/gotp"
 )
 
@@ -138,7 +139,7 @@ func TestLinkAuthOTP(t *testing.T) {
 	validOtp := totp.Now()
 
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
+	svc := NewLinkAuthService(session.NewSessionManager(nil), authSessions, auth.NewLockManager(), nil, testAuthSvc, service.New(nil, session.NewSessionManager(nil)), nil)
 
 	// 真实流程走到 OTP 挑战：local 通过 → forcepwd 通过 → otp 挂起
 	newPending := func() string {
@@ -298,7 +299,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 
 	ssoToken := "test-sso-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
+	svc := NewLinkAuthService(session.NewSessionManager(nil), authSessions, auth.NewLockManager(), nil, testAuthSvc, service.New(nil, session.NewSessionManager(nil)), nil)
 	authSessions.Save(ssoToken, &AuthSession{
 		SessionID: ssoToken,
 		Kind:      AuthKindSSODone,
@@ -349,7 +350,7 @@ func TestHandleSSOTokenRejectsPipelineSession(t *testing.T) {
 	// 模拟攻击者已拿到的“等待 OTP”的管道会话：第一因素已过，断点停留在 OTP 步骤
 	pipelineToken := "pipeline-otp-pending-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(sessdata.NewSessionManager(), authSessions, auth.NewLockManager(), nil, testAuthSvc)
+	svc := NewLinkAuthService(session.NewSessionManager(nil), authSessions, auth.NewLockManager(), nil, testAuthSvc, service.New(nil, session.NewSessionManager(nil)), nil)
 	authSessions.Save(pipelineToken, &AuthSession{
 		SessionID: pipelineToken,
 		Kind:      AuthKindPipeline,

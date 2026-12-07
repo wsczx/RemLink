@@ -148,9 +148,9 @@ func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
 	assert.NoError(t, dbdata.WebVpn.SetApp(got))
 
 	alice := &dbdata.User{Username: "alice", Type: "local", Status: 1}
-	assert.NoError(t, dbdata.GetDB().Insert(alice))
+	assert.NoError(t, dbtest.DB().Insert(alice))
 	bob := &dbdata.User{Username: "bob", Type: "local", Status: 1}
-	assert.NoError(t, dbdata.GetDB().Insert(bob))
+	assert.NoError(t, dbtest.DB().Insert(bob))
 
 	dbdata.WebVpn.RevokeReset()
 	testWebvpn.Session().ResetCache()
@@ -406,7 +406,7 @@ func TestWebVpnRevokeAllForUser(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "alice", u.Username)
 
-	testWebvpn.Revoker().User("alice")
+	testWebvpn.Session().RevokeUser("alice")
 	_, ok = testWebvpn.Session().UserFromToken(token)
 	assert.False(t, ok, "踢出后旧会话应立即失效")
 }
@@ -674,7 +674,7 @@ func TestWebVpnLogoutRevokesSession(t *testing.T) {
 	logoutReq := httptest.NewRequest(http.MethodPost, "/webvpn/logout", nil)
 	logoutReq.AddCookie(&http.Cookie{Name: webVpnSessionCookie, Value: token})
 	logoutRec := httptest.NewRecorder()
-	webVpnLogout(testWebvpn, logoutRec, logoutReq)
+	WebVpnLogout(testWebvpn, logoutRec, logoutReq)
 
 	req2, rec2, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true})
 	req2.AddCookie(&http.Cookie{Name: webVpnSessionCookie, Value: token})
@@ -789,7 +789,7 @@ func TestWebVpnRevokedPersistAcrossRestart(t *testing.T) {
 	ast.True(ok, "未吊销前会话应可用")
 	ast.Equal("alice", u.Username)
 
-	testWebvpn.Revoker().User("alice")
+	testWebvpn.Session().RevokeUser("alice")
 
 	_, ok = testWebvpn.Session().UserFromToken(tok)
 	ast.False(ok, "踢出后同进程内旧会话应立即失效")
@@ -810,7 +810,7 @@ func TestWebVpnRevokedBeforeThreshold(t *testing.T) {
 		time.Now().Add(-10*time.Minute).Unix(), time.Now().Add(2*time.Hour).Unix())
 	ast.True(webVpnUserFromTokenOK(oldTok), "踢出前旧会话应可用")
 
-	testWebvpn.Revoker().User("bob")
+	testWebvpn.Session().RevokeUser("bob")
 
 	ast.False(webVpnUserFromTokenOK(oldTok), "踢出后旧会话应失效")
 
@@ -1220,7 +1220,7 @@ func TestWebVpnRevokedSessionDeniedOnEveryApp(t *testing.T) {
 	_, _, token := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", user: "alice"})
 	ast.NotEmpty(token)
 
-	testWebvpn.Revoker().User("alice")
+	testWebvpn.Session().RevokeUser("alice")
 
 	req1, rec1, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true})
 	req1.AddCookie(&http.Cookie{Name: webVpnSessionCookie, Value: token})

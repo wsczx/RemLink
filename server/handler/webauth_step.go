@@ -107,7 +107,7 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groupData, err := dbdata.Groups.ByName(req.Group)
+	groupData, err := dbdata.Groups.FindByName(req.Group)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			s.WriteError(w, "用户组不存在")
@@ -356,7 +356,7 @@ func (s *WebAuthService) Step(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// 构造 WebAuth 端 Flow（统一封装三端回调：通过/失败/挑战）
+// WebAuth 端 Flow
 func (s *WebAuthService) newFlow(state string, pending *AuthSession, username string) *Flow {
 	return &Flow{
 		Token:        state,
