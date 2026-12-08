@@ -9,7 +9,7 @@
 handler/link_auth*.go          ← 入口：解析 XML/JSON → 构造 *Flow（注入 OnPass/OnChallenge/OnFail 回调）
     │
     ▼
-handler/authflow.go            ← AuthFlow 状态机（三端共用收口）：
+handler/auth_flow.go            ← AuthFlow 状态机（三端共用收口）：
     │                             调 Service.Authenticate/Resume → 统一锁定计数 → 按终态分发到回调
     ▼
 auth/service.go                ← 编排层 Service（零 dbdata 依赖，取数一律走 ctx.Sources）：
@@ -29,7 +29,7 @@ StepPass / StepPending / StepFail
             输入额外信息     返回错误
 ```
 
-> **AuthFlow 收口（2026-08-11 落地）**：此前门户 / WebAuth / 原生 XML 三端各自写一套「跑管道 → `switch result.Result` 分发 → 统一锁计数 → `savePendingState`」，三份同构代码。现统一收口到 `handler/authflow.go` 的 `Flow`：
+> **AuthFlow 收口（2026-08-11 落地）**：此前门户 / WebAuth / 原生 XML 三端各自写一套「跑管道 → `switch result.Result` 分发 → 统一锁计数 → `savePendingState`」，三份同构代码。现统一收口到 `handler/auth_flow.go` 的 `Flow`：
 > - `Flow.Run(w, r)`：首次认证，内部调 `authSvc.Authenticate(token, conn)` 后分发。
 > - `Flow.Resume(w, r, input)`：从挂起断点恢复，内部调 `authSvc.Resume(token, input)` 后分发。
 > - `Flow.Dispatch(w, r, result)`：**仅分发**一个已计算好的 `result`，**不重跑管道**——原生 XML 端点（`link_auth_pipeline.go`）在早已手动拿到 `result` 处使用，避免重复执行（曾因误用 Run/Resume 重跑导致 OTP 续验测试失败）。
@@ -48,7 +48,7 @@ StepPass / StepPending / StepFail
 
 - 核心 `auth` 不 import `dbdata`/`handler`，是稳定的契约叶子（`go list -deps ./auth/...` 无 dbdata）。
 - 管道编排在核心 `auth` 内（`auth.Service`），取数只经 `ctx.Sources`（`Users`/`Groups`/`Providers`/`Certificates` 四个窄接口），不直接依赖 dbdata。
-- `dbdata` 侧用过渡适配器（`dbdata/contract_adapter.go`，`AuthUsersAdapter`/`AuthGroupsAdapter`/`AuthProvidersAdapter`/`AuthCertificatesAdapter`）实现这四个接口，由 `app` 构造 `auth.Sources` 后注入 handler。
+- `dbdata` 侧用适配器（`dbdata/sources.go`，`AuthUsers`/`AuthGroups`/`AuthProviders`/`AuthCertificates`）实现这四个接口，由 `app` 构造 `auth.Sources` 后注入认证服务。
 - **handler 只认识 `auth.Service`**：handler 生产代码不出现 `auth.Context` / `auth.Sources`（`grep -rn "auth\.Context\|auth\.Sources" handler/` 为零）。认证中间态（连接信息、用户信息、各认证器中间态、管道断点）由 `auth` 域按 **挑战 token** 保管，handler 只持有 token 与渲染所需的连接快照。
 
 ### 核心 auth 包文件职责
@@ -498,11 +498,11 @@ GetProviderConfigFromMap 反序列化到认证器实例
 ## 设计原则
 
 - **核心 `auth` 为稳定契约叶子**：`sources.go`/`types.go`/`context.go`/`pipeline.go`/`challenge.go`/`registry.go`/`config*.go`/`lock.go` 不依赖 `dbdata`/`handler`，可独立测试与复用。
-- **工厂注册**：每个认证器在 `auth/providers.go` 的 `providers` 列表登记一项，由 `app.Init` 调 `auth.RegisterProviders` 显式注册；新增认证器需改这一处，不会因包加载产生副作用。
+- **工厂注册**：每个认证器在 `auth/providers.go` 的 `providers` 列表登记一项，由 `app.Init` 调 `auth.Registry.RegisterBuiltin()` 显式注册；新增认证器需改这一处，不会因包加载产生副作用。
 - **配置解耦**：认证器不关心配置从哪来（数据库/文件），由 `GetPipeline` 经 `ctx.Sources.Providers` 注入。
-- **取数收敛到 `ctx.Sources`**：核心 `auth`（含编排层 `auth.Service`）不直接依赖 `dbdata`；所有用户/组/Provider/证书取数都走 `ctx.Sources` 的四个窄接口（`Users`/`Groups`/`Providers`/`Certificates`），dbdata 侧以过渡适配器实现这些接口（`dbdata/contract_adapter.go`，P3 删除）。
+- **取数收敛到 `ctx.Sources`**：核心 `auth`（含编排层 `auth.Service`）不直接依赖 `dbdata`；所有用户/组/Provider/证书取数都走 `ctx.Sources` 的四个窄接口（`Users`/`Groups`/`Providers`/`Certificates`），dbdata 侧以适配器实现（`dbdata/sources.go`）。
 - **并发安全**：认证器实例在 `GetPipeline` 时创建一次，管道单次执行中复用。认证器本身应无内部可变状态（跨请求的缓存如 SMS 验证码、admin OTP 防重放用包级带锁 map 单独管理）。
-- **handler 边界**：handler 只负责 XML/JSON 解析、会话管理（`AuthSession`/`SessionStore`）、构造 `Flow` 并注入三端回调（`OnPass`/`OnChallenge`/`OnFail`）、渲染响应。**「跑管道 → 按结果分发 → 统一锁定计数 → 存挑战断点」已由 `handler/authflow.go` 的 AuthFlow 统一收口**，三端不再各自写分发；认证编排逻辑仍全部在 `auth` 包内（`auth.Service`）。
+- **handler 边界**：handler 只负责 XML/JSON 解析、会话管理（`AuthSession`/`SessionStore`）、构造 `Flow` 并注入三端回调（`OnPass`/`OnChallenge`/`OnFail`）、渲染响应。**「跑管道 → 按结果分发 → 统一锁定计数 → 存挑战断点」已由 `handler/auth_flow.go` 的 AuthFlow 统一收口**，三端不再各自写分发；认证编排逻辑仍全部在 `auth` 包内（`auth.Service`）。
 
 ### 会话层（handler 侧）
 
@@ -524,13 +524,13 @@ type AuthSession struct {
 
 ```
 handler/
-├── authflow.go             # AuthFlow 状态机（三端共用收口）：跑管道 + 统一锁定计数 + 分发到回调
+├── auth_flow.go            # AuthFlow 状态机（三端共用收口）：跑管道 + 统一锁定计数 + 分发到回调
 ├── link_auth.go            # 入口 + init/SSO 分流 + 证书自动认证
 ├── link_auth_pipeline.go   # 原生 XML 端点：构造 Flow（OnPass=建VPN会话/OnChallenge=渲染XML）→ Dispatch 预计算结果
 ├── link_auth_tpl.go        # XML 模板 + RequestData
 ├── link_auth_otp.go        # AuthSession + 会话 CRUD
 ├── link_auth_saml.go       # SAML/企微/飞书/钉钉 SSO 端点
-├── link_auth_webauth.go    # WebAuth 端点：构造 Flow（JSON 渲染）→ Run/Resume
+├── webauth*.go             # WebAuth 端点：构造 Flow（JSON 渲染）→ Run/Resume
 ├── portal.go               # 门户端点：构造 Flow（写 portalAuthResponse）→ Run/Resume
 ├── link_auth_session.go    # CreateSession 创建会话入口
 └── link_auth_*_test.go     # 单元 / 端到端测试
@@ -538,7 +538,7 @@ handler/
 
 > **三端如何使用 AuthFlow**：
 > - **原生 XML（`link_auth_pipeline.go`）**：因建 VPN 会话前需先用 `result` 做上下文准备（如注入 `SessionID`），它先拿到 `result` 再调 `flow.Dispatch(w, r, result)`——只分发不重跑管道。
-> - **WebAuth（`link_auth_webauth.go`）**：直接 `flow.Run` / `flow.Resume`，由 AuthFlow 调管道。
+> - **WebAuth（`webauth*.go`）**：直接 `flow.Run` / `flow.Resume`，由 AuthFlow 调管道。
 > - **门户（`portal.go`）**：同 WebAuth 用 `flow.Run` / `flow.Resume`；其回调不直写 `w`，而是把结果写入本地 `portalAuthResponse` 结构体，由 `portalOK` 后续写出（保持门户响应契约）。
 
 

@@ -132,3 +132,13 @@ type AuthCertificates struct{}
 func (AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
 	return Certs.ValidateClientCert(cert, deviceID)
 }
+
+// 组装认证数据源
+func NewAuthSources() *auth.Sources {
+	return &auth.Sources{
+		Users:        &AuthUsers{},
+		Groups:       &AuthGroups{},
+		Providers:    &AuthProviders{},
+		Certificates: &AuthCertificates{},
+	}
+}
