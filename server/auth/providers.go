@@ -13,7 +13,7 @@ var providers = []struct {
 	{"forcepwd", func() Authenticator { return &ForcePwd{} }},
 	{"ldap", func() Authenticator { return &LDAPAuth{} }},
 	{"local", func() Authenticator { return &LocalAuth{} }},
-	{"otp", func() Authenticator { return &OTPAuth{} }},
+	{"otp", func() Authenticator { return NewOTPAuth(nil, nil, nil) }},
 	{"radius", func() Authenticator { return &RADIUSAuth{} }},
 	{"sms", func() Authenticator { return &SmsAuth{} }},
 	{"wxwork", func() Authenticator { return &WXWorkAuth{} }},

@@ -47,7 +47,7 @@ func TestFakeAuthenticatorLocal(t *testing.T) {
 func TestFakeAuthenticatorOTPUserMissing(t *testing.T) {
 	ctx := fakeAuthContext()
 	ctx.Conn.Username = "nobody"
-	result, err := (&OTPAuth{}).Authenticate(ctx)
+	result, err := NewOTPAuth(nil, nil, nil).Authenticate(ctx)
 	assert.Equal(t, StepFail, result)
 	assert.ErrorContains(t, err, "未在本地数据库中找到")
 }
