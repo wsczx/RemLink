@@ -38,13 +38,6 @@ func (st *GroupStore) FindPage(page, pageSize int, where string, args ...any) ([
 	return dest, count, err
 }
 
-func (st *GroupStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 用户组与外部认证源同步的存储入口实例，由 SetDB 注入持久化实现
 var Groups = &GroupStore{}
 
@@ -472,8 +465,8 @@ func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) 
 	}
 
 	sources := &auth.Sources{
-		Providers:    &AuthProviders{},
-		Certificates: &AuthCertificates{},
+		Providers:    &AuthProviders{db: st.database()},
+		Certificates: &AuthCertificates{db: st.database()},
 	}
 	pipeline, err := auth.GetPipeline(*profile, sources)
 	if err != nil {

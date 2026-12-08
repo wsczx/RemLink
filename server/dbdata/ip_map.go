@@ -27,13 +27,6 @@ func (st *IpMapStore) FindPage(page, pageSize int, where string, args ...any) ([
 	return dest, count, err
 }
 
-func (st *IpMapStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // IP 与 MAC 映射的存储入口实例，由 SetDB 注入持久化实现
 var IpMaps = &IpMapStore{}
 

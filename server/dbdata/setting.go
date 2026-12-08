@@ -16,13 +16,6 @@ import (
 // 系统设置的存储入口
 type SettingStore struct{ *table[Setting] }
 
-func (st *SettingStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 系统设置的存储入口实例，由 SetDB 注入持久化实现
 var Settings = &SettingStore{}
 

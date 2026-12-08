@@ -9,11 +9,18 @@ import (
 )
 
 // 认证用户查询
-type AuthUsers struct{}
+type AuthUsers struct{ db *DB }
 
-func (AuthUsers) Get(name string) (auth.LoginUser, error) {
+func (a AuthUsers) users() *UserStore {
+	if a.db != nil {
+		return NewUserStore(a.db)
+	}
+	return Users
+}
+
+func (a AuthUsers) Get(name string) (auth.LoginUser, error) {
 	u := &User{}
-	if err := Users.GetByUsername(name, u); err != nil {
+	if err := a.users().GetByUsername(name, u); err != nil {
 		return auth.LoginUser{}, err
 	}
 	return auth.LoginUser{
@@ -24,10 +31,12 @@ func (AuthUsers) Get(name string) (auth.LoginUser, error) {
 	}, nil
 }
 
-func (AuthUsers) Label(username, nickname string) string { return Users.Label(username, nickname) }
+func (a AuthUsers) Label(username, nickname string) string {
+	return a.users().Label(username, nickname)
+}
 
-func (AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
-	users, err := Users.InGroups(groups)
+func (a AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
+	users, err := a.users().InGroups(groups)
 	if err != nil {
 		return nil, err
 	}
@@ -39,40 +48,47 @@ func (AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
 }
 
 // 认证组查询
-type AuthGroups struct{}
+type AuthGroups struct{ db *DB }
 
-func (AuthGroups) Enabled(name string) (bool, error) {
-	g, err := Groups.FindByName(name)
+func (a AuthGroups) groups() *GroupStore {
+	if a.db != nil {
+		return NewGroupStore(a.db)
+	}
+	return Groups
+}
+
+func (a AuthGroups) Enabled(name string) (bool, error) {
+	g, err := a.groups().FindByName(name)
 	if err != nil {
 		return false, err
 	}
 	return g.Status == 1, nil
 }
 
-func (AuthGroups) AuthProfile(name string) (json.RawMessage, error) {
-	g, err := Groups.FindByName(name)
+func (a AuthGroups) AuthProfile(name string) (json.RawMessage, error) {
+	g, err := a.groups().FindByName(name)
 	if err != nil {
 		return nil, err
 	}
 	return g.AuthProfile, nil
 }
 
-func (AuthGroups) SSOUseDefaultBrowser(name, ssoType string) (bool, error) {
+func (a AuthGroups) SSOUseDefaultBrowser(name, ssoType string) (bool, error) {
 	switch ssoType {
 	case "wxwork":
-		cfg, err := Groups.GetAuthWework(name)
+		cfg, err := a.groups().GetAuthWework(name)
 		if err != nil {
 			return false, err
 		}
 		return cfg.UseDefaultBrowser, nil
 	case "feishu":
-		cfg, err := Groups.GetAuthFeishu(name)
+		cfg, err := a.groups().GetAuthFeishu(name)
 		if err != nil {
 			return false, err
 		}
 		return cfg.UseDefaultBrowser, nil
 	case "dingtalk":
-		cfg, err := Groups.GetAuthDingtalk(name)
+		cfg, err := a.groups().GetAuthDingtalk(name)
 		if err != nil {
 			return false, err
 		}
@@ -81,45 +97,59 @@ func (AuthGroups) SSOUseDefaultBrowser(name, ssoType string) (bool, error) {
 	return false, fmt.Errorf("不支持的 SSO 类型: %s", ssoType)
 }
 
-func (AuthGroups) GetGroupNames() []string { return Groups.GetGroupNamesNormal() }
+func (a AuthGroups) GetGroupNames() []string { return a.groups().GetGroupNamesNormal() }
 
-func (AuthGroups) ByName(name string) (*auth.GroupInfo, error) {
-	g, err := Groups.FindByName(name)
+func (a AuthGroups) ByName(name string) (*auth.GroupInfo, error) {
+	g, err := a.groups().FindByName(name)
 	if err != nil {
 		return nil, err
 	}
 	return &auth.GroupInfo{Name: g.Name, AuthProfile: g.AuthProfile}, nil
 }
 
-func (AuthGroups) HasAuthType(profile json.RawMessage, typ string) bool {
-	return Groups.HasAuthType(profile, typ)
+func (a AuthGroups) HasAuthType(profile json.RawMessage, typ string) bool {
+	return a.groups().HasAuthType(profile, typ)
 }
 
 // 认证源配置查询
-type AuthProviders struct{}
+type AuthProviders struct{ db *DB }
 
-func (AuthProviders) Config(name, typ string) (map[string]any, error) {
-	return Providers.ResolveConfig(name, typ)
+func (a AuthProviders) providers() *ProviderStore {
+	if a.db != nil {
+		return NewProviderStore(a.db)
+	}
+	return Providers
 }
 
-func (AuthProviders) WXWorkConfig(name string) (*auth.WXWorkConfig, error) {
-	cfg, err := Groups.GetAuthWework(name)
+func (a AuthProviders) groups() *GroupStore {
+	if a.db != nil {
+		return NewGroupStore(a.db)
+	}
+	return Groups
+}
+
+func (a AuthProviders) Config(name, typ string) (map[string]any, error) {
+	return a.providers().ResolveConfig(name, typ)
+}
+
+func (a AuthProviders) WXWorkConfig(name string) (*auth.WXWorkConfig, error) {
+	cfg, err := a.groups().GetAuthWework(name)
 	if err != nil {
 		return nil, err
 	}
 	return &cfg.WXWorkConfig, nil
 }
 
-func (AuthProviders) FeishuConfig(name string) (*auth.FeishuConfig, error) {
-	cfg, err := Groups.GetAuthFeishu(name)
+func (a AuthProviders) FeishuConfig(name string) (*auth.FeishuConfig, error) {
+	cfg, err := a.groups().GetAuthFeishu(name)
 	if err != nil {
 		return nil, err
 	}
 	return &cfg.FeishuConfig, nil
 }
 
-func (AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error) {
-	cfg, err := Groups.GetAuthDingtalk(name)
+func (a AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error) {
+	cfg, err := a.groups().GetAuthDingtalk(name)
 	if err != nil {
 		return nil, err
 	}
@@ -127,18 +157,25 @@ func (AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error) {
 }
 
 // 证书信任查询
-type AuthCertificates struct{}
+type AuthCertificates struct{ db *DB }
 
-func (AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
-	return Certs.ValidateClientCert(cert, deviceID)
+func (a AuthCertificates) certs() *CertStore {
+	if a.db != nil {
+		return NewCertStore(a.db)
+	}
+	return Certs
 }
 
-// 组装认证数据源
-func NewAuthSources() *auth.Sources {
+func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
+	return a.certs().ValidateClientCert(cert, deviceID)
+}
+
+// 组装认证数据源，db 为空时回退全局 Store（兼容零值构造）
+func NewAuthSources(db *DB) *auth.Sources {
 	return &auth.Sources{
-		Users:        &AuthUsers{},
-		Groups:       &AuthGroups{},
-		Providers:    &AuthProviders{},
-		Certificates: &AuthCertificates{},
+		Users:        &AuthUsers{db: db},
+		Groups:       &AuthGroups{db: db},
+		Providers:    &AuthProviders{db: db},
+		Certificates: &AuthCertificates{db: db},
 	}
 }

@@ -30,6 +30,7 @@ type Api struct {
 	Sessions *session.SessionManager
 	Locks    *auth.LockManager
 	Service  *service.Service
+	Upgrader *base.Upgrader
 }
 
 func initRoute(ws http.Handler, api *Api) *mux.Router {

@@ -2,17 +2,32 @@ package base
 
 import "sync"
 
-func Start() {
-	execute()
-	initCfg()
-	initLog()
-	initContainer()
+var testOnce sync.Once
+
+func Start() error {
+	BuildInfo()
+	config = NewConfig()
+	cli = NewCommand()
+	cli.Parse()
+	loaded, fields, err := loadConfig(cli)
+	if err != nil {
+		return err
+	}
+	config.Replace(loaded, fields)
+	config.InitDirs()
+	logger = NewLogger()
+	logger.Init(config.Get())
+	host = NewHost()
+	Debug("InContainer", InContainer())
+	return nil
 }
 
-var once sync.Once
-
 func Test() {
-	once.Do(func() {
-		initLog()
+	testOnce.Do(func() {
+		BuildInfo()
+		CLI()
+		Cfg()
+		Log().Init(GetCfg())
+		HostInfo()
 	})
 }

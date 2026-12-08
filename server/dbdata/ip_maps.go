@@ -5,12 +5,19 @@ import (
 )
 
 // 会话 IP 绑定查询
-type SessionIPMaps struct{}
+type SessionIPMaps struct{ db *DB }
 
-func (SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {
+func (s SessionIPMaps) maps() *IpMapStore {
+	if s.db != nil {
+		return NewIpMapStore(s.db)
+	}
+	return IpMaps
+}
+
+func (s SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {
 	m := &IpMap{}
-	if err := IpMaps.GetByIP(ip, m); err != nil {
-		if err2 := IpMaps.GetByIP6(ip, m); err2 != nil {
+	if err := s.maps().GetByIP(ip, m); err != nil {
+		if err2 := s.maps().GetByIP6(ip, m); err2 != nil {
 			return err
 		}
 	}
@@ -18,8 +25,8 @@ func (SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {
 	return nil
 }
 
-func (SessionIPMaps) ByMAC(mac, group string) (*session.IPMap, error) {
-	m, err := IpMaps.GetWhere("mac_addr=? AND ip_group=?", mac, group)
+func (s SessionIPMaps) ByMAC(mac, group string) (*session.IPMap, error) {
+	m, err := s.maps().GetWhere("mac_addr=? AND ip_group=?", mac, group)
 	if err != nil {
 		return nil, err
 	}
@@ -28,8 +35,8 @@ func (SessionIPMaps) ByMAC(mac, group string) (*session.IPMap, error) {
 	return dest, nil
 }
 
-func (SessionIPMaps) ByUser(username, group string, limit int) ([]session.IPMap, error) {
-	src, err := IpMaps.FindWhere(limit, 1, "username=? AND ip_group=?", username, group)
+func (s SessionIPMaps) ByUser(username, group string, limit int) ([]session.IPMap, error) {
+	src, err := s.maps().FindWhere(limit, 1, "username=? AND ip_group=?", username, group)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +47,7 @@ func (SessionIPMaps) ByUser(username, group string, limit int) ([]session.IPMap,
 	return dst, nil
 }
 
-func (SessionIPMaps) Save(m *session.IPMap) error {
+func (s SessionIPMaps) Save(m *session.IPMap) error {
 	row := &IpMap{
 		Id: m.Id, IpAddr: m.IpAddr, IpAddr6: m.IpAddr6, MacAddr: m.MacAddr,
 		Group: m.Group, UniqueMac: m.UniqueMac, Username: m.Username,
@@ -48,12 +55,12 @@ func (SessionIPMaps) Save(m *session.IPMap) error {
 		Note: m.Note, LastLogin: m.LastLogin, UpdatedAt: m.UpdatedAt,
 	}
 	if row.Id == 0 {
-		return IpMaps.Insert(row)
+		return s.maps().Insert(row)
 	}
-	return IpMaps.Save(row)
+	return s.maps().Save(row)
 }
 
-func (SessionIPMaps) Delete(id int) error { return IpMaps.Delete(id) }
+func (s SessionIPMaps) Delete(id int) error { return s.maps().Delete(id) }
 
 func assignIPMap(dest *session.IPMap, src *IpMap) {
 	dest.Id = src.Id

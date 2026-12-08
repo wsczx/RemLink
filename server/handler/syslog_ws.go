@@ -148,7 +148,7 @@ func (h *SyslogHub) broadcastLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case entry, ok := <-base.SyslogBroadcast:
+		case entry, ok := <-base.Syslog():
 			if !ok {
 				return
 			}
