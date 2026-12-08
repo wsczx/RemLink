@@ -18,32 +18,15 @@ import (
 	"github.com/wsczx/remlink/webvpn"
 )
 
+// 进程级单实例：多次 New 可，但最后一次 Start 的全局绑定生效
 type App struct {
-	UI        embed.FS
-	db        *dbdata.DB
-	cron      *cron.Cron
-	syslogHub *handler.SyslogHub
-	audit     *tunnel.AccessAudit
-	servers   *handler.Servers
-
-	// 认证/会话/链路域实例
-	registry    *auth.ProviderRegistry
-	serviceSvc  *service.Service
-	sessions    *session.SessionManager
-	locks       *auth.LockManager
-	webvpn      *webvpn.WebVPNManager
-	authSession *handler.AuthSessionManager
-	tap         *tunnel.TapLink
-	dtlsLimiter *tunnel.DTLSHandshakeLimiter
-	tunnel      *tunnel.Tunnel
-	sso         *handler.SSOHandler
-	webAuth     *handler.WebAuthService
-	linkAuth    *handler.LinkAuthService
-	authSvc     *auth.Service
-	portal      *handler.PortalService
-	services    handler.Services
-	adminApi    *admin.Api
-	stop        context.CancelFunc
+	UI       embed.FS
+	db       *dbdata.DB
+	cron     *cron.Cron
+	servers  *handler.Servers
+	services handler.Services
+	registry *auth.ProviderRegistry
+	stop     context.CancelFunc
 }
 
 func New(ui embed.FS) *App {
@@ -60,19 +43,26 @@ func (a *App) Init(ver, commit, buildDate string) {
 	base.Start()
 }
 
+// 存储相关的全局绑定集中在此，进程级单实例
+func (a *App) bindDb(db *dbdata.DB) {
+	a.db = db
+	dbdata.SetDB(db)
+	notify.SetLoader(dbdata.NotifyLoader{})
+	dbdata.SetBackups(dbdata.NewBackupManager(db))
+	session.SetPayloads(session.NewBufferPool())
+}
+
 func (a *App) OpenStore() error {
 	db, err := dbdata.Open()
 	if err != nil {
 		return err
 	}
-	a.db = db
-	notify.SetLoader(dbdata.NotifyLoader{})
+	a.bindDb(db)
 	return nil
 }
 
 func (a *App) SetDB(s *dbdata.DB) {
-	dbdata.SetDB(s)
-	a.db = s
+	a.bindDb(s)
 }
 
 func (a *App) Start(ctx context.Context) error {
@@ -82,6 +72,7 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	rollback := func(err error) error {
 		cancel()
+		handler.Stop(a.services)
 		if a.cron != nil {
 			a.cron.Stop()
 			a.cron = nil
@@ -89,55 +80,44 @@ func (a *App) Start(ctx context.Context) error {
 		return err
 	}
 
-	a.syslogHub = handler.NewSyslogHub()
-	a.locks = auth.NewLockManager()
-	a.authSvc = auth.NewService(&auth.Sources{
-		Users:        &dbdata.AuthUsers{},
-		Groups:       &dbdata.AuthGroups{},
-		Providers:    &dbdata.AuthProviders{},
-		Certificates: &dbdata.AuthCertificates{},
-	})
-	a.sessions = session.NewSessionManager(&session.Sources{
-		Users:    &dbdata.SessionUsers{},
-		Groups:   &dbdata.SessionGroups{},
-		Policies: &dbdata.SessionPolicies{},
-		Audit:    &dbdata.SessionAudit{},
-		Metrics:  &dbdata.SessionMetrics{},
-		IPMaps:   &dbdata.SessionIPMaps{},
-	})
-	a.serviceSvc = service.New(a.db, a.sessions)
-	a.audit = tunnel.NewAccessAudit(a.sessions, dbdata.NewAccessAuditSink(a.db))
-	session.SetPayloads(session.NewBufferPool())
-	dbdata.SetBackups(dbdata.NewBackupManager(a.db))
+	// 基础域
+	syslogHub := handler.NewSyslogHub()
+	locks := auth.NewLockManager()
+	authSvc := auth.NewService(dbdata.NewAuthSources())
+	go authSvc.StartCleanup(runCtx)
+	sessions := session.NewSessionManager(dbdata.NewSessionSources())
+	serviceSvc := service.New(a.db, sessions)
+	audit := tunnel.NewAccessAudit(sessions, dbdata.NewAccessAuditSink(a.db))
 
-	a.webvpn = webvpn.NewManager()
-	a.adminApi = &admin.Api{Sessions: a.sessions, Locks: a.locks, Service: a.serviceSvc}
-	a.authSession = handler.NewAuthSessionManager()
-	a.tap = tunnel.NewTapLink(a.sessions)
-	a.dtlsLimiter = tunnel.NewDTLSHandshakeLimiter()
-	a.tunnel = tunnel.NewTunnel(a.sessions, a.tap)
-	a.sso = handler.NewSSOHandler(a.authSession, a.authSvc)
-	a.webAuth = handler.NewWebAuthService(a.authSession, a.locks, a.webvpn, a.sso, a.authSvc, a.serviceSvc)
-	a.linkAuth = handler.NewLinkAuthService(a.sessions, a.authSession, a.locks, a.webAuth, a.authSvc, a.serviceSvc, a.adminApi.UserOtpQr)
-	a.portal = handler.NewPortalService(a.sessions, a.authSession, a.locks, a.webvpn, a.sso, a.authSvc, a.serviceSvc)
-	a.sso.UsePortal(a.portal)
+	// HTTP 域
+	webvpn := webvpn.NewManager()
+	adminApi := &admin.Api{Sessions: sessions, Locks: locks, Service: serviceSvc}
+	authSession := handler.NewAuthSessionManager()
+	tap := tunnel.NewTapLink(sessions)
+	dtlsLimiter := tunnel.NewDTLSHandshakeLimiter()
+	tun := tunnel.NewTunnel(sessions, tap)
+	sso := handler.NewSSOHandler(authSession, authSvc)
+	webAuth := handler.NewWebAuthService(authSession, locks, webvpn, sso, authSvc, serviceSvc)
+	linkAuth := handler.NewLinkAuthService(sessions, authSession, locks, webAuth, authSvc, serviceSvc, adminApi.UserOtpQr)
+	portal := handler.NewPortalService(sessions, authSession, locks, webvpn, sso, authSvc, serviceSvc)
+	sso.UsePortal(portal)
 
 	a.services = handler.Services{
-		SyslogHub:    a.syslogHub,
-		AccessAudit:  a.audit,
-		Sessions:     a.sessions,
-		Locks:        a.locks,
-		Webvpn:       a.webvpn,
-		AuthSessions: a.authSession,
-		Tunnel:       a.tunnel,
-		Tap:          a.tap,
-		DTLSLimiter:  a.dtlsLimiter,
-		Portal:       a.portal,
-		LinkAuth:     a.linkAuth,
-		WebAuth:      a.webAuth,
-		SSO:          a.sso,
-		Service:      a.serviceSvc,
-		Admin:        a.adminApi,
+		SyslogHub:    syslogHub,
+		AccessAudit:  audit,
+		Sessions:     sessions,
+		Locks:        locks,
+		Webvpn:       webvpn,
+		AuthSessions: authSession,
+		Tunnel:       tun,
+		Tap:          tap,
+		DTLSLimiter:  dtlsLimiter,
+		Portal:       portal,
+		LinkAuth:     linkAuth,
+		WebAuth:      webAuth,
+		SSO:          sso,
+		Service:      serviceSvc,
+		Admin:        adminApi,
 	}
 
 	c, err := cron.New()
@@ -150,7 +130,6 @@ func (a *App) Start(ctx context.Context) error {
 	}
 
 	auth.StartAdminOTPCleaner(runCtx)
-	auth.StartOtpCleaner(runCtx)
 	auth.StartSmsCleaner(runCtx)
 
 	servers, err := handler.Start(runCtx, a.services)
@@ -166,6 +145,7 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.OpenStore(); err != nil {
 		return err
 	}
+	defer dbdata.Stop()
 	if err := a.Start(ctx); err != nil {
 		a.Stop()
 		return err

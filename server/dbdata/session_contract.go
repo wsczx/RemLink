@@ -79,6 +79,18 @@ func toRouteEntries(src []ValData) []session.RouteEntry {
 	return dst
 }
 
+// 组装会话数据源
+func NewSessionSources() *session.Sources {
+	return &session.Sources{
+		Users:    &SessionUsers{},
+		Groups:   &SessionGroups{},
+		Policies: &SessionPolicies{},
+		Audit:    &SessionAudit{},
+		Metrics:  &SessionMetrics{},
+		IPMaps:   &SessionIPMaps{},
+	}
+}
+
 func toAclRules(src []GroupLinkAcl) []session.AclRule {
 	dst := make([]session.AclRule, len(src))
 	for i, v := range src {
