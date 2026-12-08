@@ -188,6 +188,25 @@ func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 	assert.Contains(t, result.Err.Error(), "禁用")
 }
 
+// 恢复阶段不接受请求体重置身份，防止把已验证的第二因素转移给他人
+func TestServiceResume_IgnoresInputUsername(t *testing.T) {
+	var order []string
+	Registry.Register("identity_group", func() Authenticator {
+		return &orderAuth{name: "identity_group", stepName: "otp", order: &order, pending: true}
+	})
+	svc := NewService(testServiceSources(
+		map[string]LoginUser{"victim": {Status: 1}, "attacker": {Status: 1}},
+		map[string]json.RawMessage{"identity-group": json.RawMessage(`{"step":[{"type":"identity_group"}]}`)},
+	))
+
+	first := svc.Authenticate("", &ConnInfo{Username: "victim", GroupName: "identity-group"})
+	assert.Equal(t, StepPending, first.Result)
+
+	result := svc.Resume(first.Token, ChallengeInput{Username: "attacker", OTPCode: "123456"}, nil)
+	assert.Equal(t, StepPass, result.Result)
+	assert.Equal(t, "victim", result.Username, "身份必须取会话原值，忽略请求体的 username")
+}
+
 // 无效 token 的恢复请求直接失败
 func TestServiceResume_InvalidToken(t *testing.T) {
 	svc := NewService(testServiceSources(map[string]LoginUser{}, map[string]json.RawMessage{}))
