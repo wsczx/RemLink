@@ -367,38 +367,52 @@ export default {
         const decoder = new TextDecoder();
         let buffer = '';
 
+        function handleLine(line) {
+          if (!line.startsWith('data: ')) return;
+          try {
+            const data = JSON.parse(line.slice(6));
+            self.upgradeDialog.progress = data.progress;
+            self.upgradeDialog.stage = data.stage;
+
+            if (data.stage === 'error') {
+              self.upgradeDialog.error = data.error;
+              self.upgradeDialog.running = false;
+            }
+            if (data.stage === 'done') {
+              self.upgradeDialog.step = 'done';
+              self.upgradeDialog.running = false;
+              // 重启后尝试重连
+              self.startReconnect();
+            }
+          } catch (e) {
+            // 忽略单行解析错误，继续处理后续行
+          }
+        }
+
+        function flushBuffer() {
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            handleLine(line);
+          }
+        }
+
         function processChunk() {
           reader.read().then(({ done, value }) => {
-            if (done) return;
+            if (done) {
+              if (buffer) {
+                buffer += '\n';
+                flushBuffer();
+              }
+              return;
+            }
 
             buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                try {
-                  const data = JSON.parse(line.slice(6));
-                  self.upgradeDialog.progress = data.progress;
-                  self.upgradeDialog.stage = data.stage;
-
-                  if (data.stage === 'error') {
-                    self.upgradeDialog.error = data.error;
-                    self.upgradeDialog.running = false;
-                  }
-                  if (data.stage === 'done') {
-                    self.upgradeDialog.step = 'done';
-                    self.upgradeDialog.running = false;
-                    // 重启后尝试重连
-                    self.startReconnect();
-                  }
-                } catch (e) {
-                  // 忽略单行解析错误，继续处理后续行
-                }
-              }
-            }
+            flushBuffer();
             processChunk();
           }).catch(() => {
+            self.upgradeDialog.running = false;
+            self.startReconnect();
           });
         }
         processChunk();

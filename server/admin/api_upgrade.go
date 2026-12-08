@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
@@ -100,26 +101,41 @@ func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 		base.Error("在线升级: http.Flusher 接口不支持")
 		return
 	}
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+		base.Error("在线升级: 关闭写超时失败:", err)
+	}
 
 	progressCh := make(chan base.UpgradeProgress, 10)
 
 	base.SafeGo(func() { a.Upgrader.Run(info, progressCh) })
 
-	for p := range progressCh {
-		upgradeMux.Lock()
-		if upgradeState != nil {
-			upgradeState.Stage = p.Stage
-			upgradeState.Progress = p.Progress
-			upgradeState.Error = p.Error
-		}
-		upgradeMux.Unlock()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case p, ok := <-progressCh:
+			if !ok {
+				return
+			}
 
-		data, _ := json.Marshal(p)
-		fmt.Fprintf(w, "data: %s\n\n", data)
-		flusher.Flush()
+			upgradeMux.Lock()
+			if upgradeState != nil {
+				upgradeState.Stage = p.Stage
+				upgradeState.Progress = p.Progress
+				upgradeState.Error = p.Error
+			}
+			upgradeMux.Unlock()
 
-		if p.Stage == "done" || p.Stage == "error" {
-			break
+			data, _ := json.Marshal(p)
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+				base.Error("在线升级: 写入进度失败:", err)
+				return
+			}
+			flusher.Flush()
+
+			if p.Stage == "done" || p.Stage == "error" {
+				return
+			}
 		}
 	}
 }
