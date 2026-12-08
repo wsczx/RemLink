@@ -88,7 +88,7 @@ func (st *GroupStore) ResolveWxworkConfig(g *Group) (*AuthWXwork, error) {
 		return nil, err
 	}
 
-	result := &AuthWXwork{}
+	result := &AuthWXwork{db: st.database()}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.WXWorkConfig); err != nil {
 		return nil, err
 	}

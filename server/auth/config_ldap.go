@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap"
+	"github.com/wsczx/remlink/base"
 )
 
 var (
@@ -187,8 +188,7 @@ func (c *LDAPConfig) ParseBlockedUserIDs() []string {
 	return parseNames(c.BlockedUserIDs)
 }
 
-// ResolveGroupMembers 通过组 DN 查找组对象的 member 属性，返回成员 DN 列表
-// 本地域组（domain local group）的成员关系记录在组对象的 member 属性，而非用户的 memberOf
+// 按组 DN 取 member 属性；本地域组成员关系在组对象而非用户 memberOf
 func (c *LDAPConfig) ResolveGroupMembers(l *ldap.Conn, groupDN string) ([]string, error) {
 	searchRequest := ldap.NewSearchRequest(
 		groupDN,
@@ -207,7 +207,7 @@ func (c *LDAPConfig) ResolveGroupMembers(l *ldap.Conn, groupDN string) ([]string
 	return sr.Entries[0].GetAttributeValues("member"), nil
 }
 
-// LDAPAccess 保存名单与允许组成员的预解析结果，登录和同步共用
+// 保存名单与允许组成员的预解析结果，登录和同步共用
 type LDAPAccess struct {
 	searchAttr    string
 	blockedUsers  []string
@@ -217,7 +217,7 @@ type LDAPAccess struct {
 	memberDNs     map[string]struct{}
 }
 
-// NewLDAPAccess 预解析名单与允许组成员 DN
+// 预解析名单与允许组成员 DN
 func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
 	a := &LDAPAccess{
 		searchAttr:    c.SearchAttr,
@@ -230,7 +230,9 @@ func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
 	for _, groupDN := range a.allowedGroups {
 		dns, err := c.ResolveGroupMembers(l, groupDN)
 		if err != nil {
-			return nil, err
+			// 单个组解析失败不影响其他组，仍可用用户 memberOf 判定
+			base.Warn("LDAP 允许组解析失败，跳过组成员查询:", groupDN, err)
+			continue
 		}
 		for _, dn := range dns {
 			a.memberDNs[strings.ToLower(dn)] = struct{}{}
@@ -239,8 +241,12 @@ func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
 	return a, nil
 }
 
-// Allow 按部门 → 组 → 用户逐层收窄，每层留空则跳过
+// 按部门 → 组 → 用户逐层收窄，每层留空则跳过
 func (a *LDAPAccess) Allow(entry *ldap.Entry) bool {
+	id := entry.GetAttributeValue(a.searchAttr)
+	if slices.Contains(a.blockedUsers, id) {
+		return false
+	}
 	if len(a.allowedDepts) > 0 {
 		inDept := false
 		for _, deptDN := range a.allowedDepts {
@@ -271,10 +277,6 @@ func (a *LDAPAccess) Allow(entry *ldap.Entry) bool {
 		}
 	}
 
-	id := entry.GetAttributeValue(a.searchAttr)
-	if slices.Contains(a.blockedUsers, id) {
-		return false
-	}
 	if len(a.allowedUsers) > 0 && !slices.Contains(a.allowedUsers, id) {
 		return false
 	}
@@ -350,6 +352,7 @@ func buildDirectoryTree(sr *ldap.SearchResult) []*LDAPDirectory {
 	return roots
 }
 
+// 入参 dn 已转为小写，父 DN 可直接用作 map 键
 func parentDN(dn string) string {
 	if _, after, ok := strings.Cut(dn, ","); ok {
 		return after
