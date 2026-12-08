@@ -1,4 +1,13 @@
+// 新增配置项：在 ServerConfig 加字段并在 configMetas 加元数据
+// ServerConfig 只放值类型，避免 update 的浅拷贝并发失效
 package base
+
+import (
+	"fmt"
+	"reflect"
+
+	"github.com/wsczx/remlink/pkg/mask"
+)
 
 const (
 	LinkModeTUN     = "tun"
@@ -298,3 +307,172 @@ const DefaultDownloadHtml = `<div style="background:#fff;border:1px solid #edf1f
 <a href="https://apps.apple.com/app/cisco-anyconnect/id1135064690" target="_blank" style="padding:4px 12px;background:#ecf5ff;color:#409EFF;border:1px solid #d6e4ff;border-radius:4px;font-size:12px;text-decoration:none;font-weight:500">App Store</a>
 </div>
 </div>`
+
+type configFieldMeta struct {
+	index      int
+	name       string
+	usage      string
+	configType string
+	group      string
+	restart    bool
+	sensitive  bool
+	hidden     bool
+	readonly   bool
+	multiline  bool
+	options    map[string]string
+}
+
+var (
+	configFields      = buildConfigFields()
+	configFieldByName = buildConfigFieldByName(configFields)
+)
+
+func (m *Config) FieldList() []configFieldMeta {
+	return configFields
+}
+
+func (m *Config) FieldByName(name string) (configFieldMeta, bool) {
+	field, ok := configFieldByName[name]
+	return field, ok
+}
+
+func (m *Config) SettingFields() []map[string]any {
+	cfg := m.Get()
+	configValue := reflect.ValueOf(cfg).Elem()
+
+	var items []map[string]any
+	for _, field := range m.FieldList() {
+		if field.hidden {
+			continue
+		}
+		value := configValue.Field(field.index).Interface()
+
+		// 关闭时不在设置页显示，仅命令行可开启
+		if field.name == "show_fakedns" && value == false {
+			continue
+		}
+		if field.sensitive {
+			value = mask.Placeholder
+		}
+
+		item := map[string]any{
+			"name":      field.name,
+			"usage":     field.usage,
+			"type":      field.configType,
+			"group":     field.group,
+			"restart":   field.restart,
+			"sensitive": field.sensitive,
+			"readonly":  field.readonly,
+			"multiline": field.multiline,
+			"data":      value,
+		}
+		if field.options != nil {
+			item["options"] = field.options
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func valueType(kind reflect.Kind) string {
+	switch kind {
+	case reflect.Int:
+		return "int"
+	case reflect.Bool:
+		return "bool"
+	default:
+		return "string"
+	}
+}
+
+func buildConfigFields() []configFieldMeta {
+	configType := reflect.TypeFor[ServerConfig]()
+	fields := make([]configFieldMeta, 0, configType.NumField())
+	for i := 0; i < configType.NumField(); i++ {
+		fields = append(fields, buildFieldMeta(configType.Field(i), i))
+	}
+	return fields
+}
+
+func buildConfigFieldByName(fields []configFieldMeta) map[string]configFieldMeta {
+	result := make(map[string]configFieldMeta, len(fields))
+	for _, field := range fields {
+		result[field.name] = field
+	}
+	return result
+}
+
+// 校验配置字段与元数据一一对应且均为值类型
+func ValidateConfigMetas() {
+	configType := reflect.TypeFor[ServerConfig]()
+	structNames := make(map[string]bool, configType.NumField())
+	for field := range configType.Fields() {
+		name := field.Tag.Get("json")
+		structNames[name] = true
+		if _, ok := configMetas[name]; !ok {
+			panic("configMetas 缺少字段元数据: " + name)
+		}
+	}
+	for name := range configMetas {
+		if !structNames[name] {
+			panic("configMetas 存在多余字段(在 ServerConfig 中不存在): " + name)
+		}
+	}
+
+	// 依赖浅拷贝，字段必须是值类型
+	for field := range configType.Fields() {
+		switch field.Type.Kind() {
+		case reflect.String, reflect.Bool,
+			reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
+		default:
+			panic("ServerConfig 含非值类型字段 " + field.Name +
+				" (" + field.Type.Kind().String() + ")，会破坏 update 的无锁并发安全：请改用值类型或实现深拷贝")
+		}
+	}
+}
+
+func buildFieldMeta(field reflect.StructField, index int) configFieldMeta {
+	tag := field.Tag
+	name := tag.Get("json")
+	meta := configMetas[name]
+	return configFieldMeta{
+		index:      index,
+		name:       name,
+		usage:      meta.usage,
+		configType: valueType(field.Type.Kind()),
+		group:      meta.group,
+		restart:    meta.restart,
+		sensitive:  meta.sensitive,
+		hidden:     meta.hidden,
+		readonly:   meta.readonly,
+		multiline:  meta.multiline,
+		options:    meta.options,
+	}
+}
+
+func setFieldValue(value reflect.Value, data any) error {
+	switch value.Kind() {
+	case reflect.String:
+		value.SetString(fmt.Sprint(data))
+	case reflect.Int:
+		switch fieldValue := data.(type) {
+		case float64:
+			value.SetInt(int64(fieldValue))
+		case int:
+			value.SetInt(int64(fieldValue))
+		default:
+			var iv int64
+			if _, err := fmt.Sscan(fmt.Sprint(data), &iv); err != nil {
+				return err
+			}
+			value.SetInt(iv)
+		}
+	case reflect.Bool:
+		value.SetBool(fmt.Sprint(data) == "true")
+	default:
+		return fmt.Errorf("不支持的配置类型")
+	}
+	return nil
+}

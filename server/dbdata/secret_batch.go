@@ -16,13 +16,6 @@ import (
 // 敏感字段加密开关的存储入口
 type SecretStore struct{ *table[Setting] }
 
-func (st *SecretStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 敏感字段加密开关的存储入口实例，由 SetDB 注入持久化实现
 var Secrets = &SecretStore{}
 

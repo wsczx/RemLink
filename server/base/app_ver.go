@@ -1,21 +1,46 @@
 package base
 
-const (
-	APP_NAME = "RemLink"
-)
+const appName = "RemLink"
 
-var (
-	// app版本号
-	APP_VER = "0.0.1"
-	// 提交id
-	CommitId  string
-	BuildDate string
-)
+type Build struct {
+	Name    string
+	Version string
+	Commit  string
+	Date    string
+}
 
-func SetVersion(ver, commit, buildDate string) {
-	if ver != "" {
-		APP_VER = ver
+var build *Build
+
+func SetBuild(version, commit, date string) {
+	if build == nil {
+		build = &Build{Name: appName, Version: "0.0.1"}
 	}
-	CommitId = commit
-	BuildDate = buildDate
+	if version != "" {
+		build.Version = version
+	}
+	build.Commit = commit
+	build.Date = date
+}
+
+func AppName() string {
+	return BuildInfo().Name
+}
+
+func BuildInfo() *Build {
+	if build == nil {
+		SetBuild("", "", "")
+	}
+	return build
+}
+
+func Version() string {
+	return BuildInfo().Version
+}
+
+func Commit() string {
+	return BuildInfo().Commit
+}
+
+func BuildDate() string {
+	return BuildInfo().Date
 }

@@ -14,36 +14,43 @@ import (
 	"github.com/xlzd/gotp"
 )
 
-var (
+type Command struct {
 	passwd string
 	otp    bool
 	secret bool
 	rev    bool
 	debug  bool
-
-	// 重置管理员密码
-	ResetAdminPassFlag bool
-	// 强制禁用管理员两步验证
-	DisableAdminOtpFlag bool
-	// 切换 FakeDNS 可见性
-	EnableFakeDNSFlag bool
-
 	runSrv bool
 
+	ResetAdminPassword bool
+	DisableAdminOtp    bool
+	EnableFakeDNS      bool
+
 	rootCmd *cobra.Command
-)
+}
 
-func execute() {
-	initCmd()
+func NewCommand() *Command {
+	return &Command{}
+}
 
-	err := rootCmd.Execute()
-	if err != nil {
+var cli *Command
+
+func CLI() *Command {
+	if cli == nil {
+		cli = NewCommand()
+		cli.initCmd()
+	}
+	return cli
+}
+
+func (c *Command) Parse() {
+	c.initCmd()
+	if err := c.rootCmd.Execute(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)
 	}
-
-	if !runSrv {
-		if debug {
+	if !c.runSrv {
+		if c.debug {
 			items := GetConfigMeta()
 			fmtStr := "%-18v %-20v %v\n"
 			fmt.Printf(fmtStr, "Name", "Value", "Info")
@@ -55,93 +62,86 @@ func execute() {
 	}
 }
 
-func initCmd() {
-	rootCmd = &cobra.Command{
+func (c *Command) initCmd() {
+	c.rootCmd = &cobra.Command{
 		Use:   "remlink",
 		Short: "RemLink Secure Remote Access Gateway",
 		Long:  `RemLink is a Enterprise-Grade Secure Remote Access Gateway`,
 		Run: func(cmd *cobra.Command, args []string) {
-			runSrv = true
-
-			if rev {
-				printVersion()
+			c.runSrv = true
+			if c.rev {
+				c.printVersion()
 				os.Exit(0)
 			}
 		},
 	}
 
-	// 依据 ServerConfig 字段 + configMetas 注册命令行参数和默认值
-	registerFlagsFromConfig()
+	c.registerFlagsFromConfig()
 
-	rootCmd.Flags().BoolVarP(&rev, "version", "v", false, "display version info")
-	rootCmd.Flags().BoolVarP(&ResetAdminPassFlag, "reset-admin-password", "", false, "重置管理员密码为随机密码")
-	rootCmd.Flags().BoolVarP(&DisableAdminOtpFlag, "disable-admin-otp", "", false, "强制禁用管理员两步验证（OTP密钥丢失时使用）")
-	rootCmd.Flags().BoolVarP(&EnableFakeDNSFlag, "enable-fakedns", "", false, "开启 FakeDNS 功能在管理界面的可见性")
-	rootCmd.Flags().MarkHidden("enable-fakedns")
-	rootCmd.AddCommand(initToolCmd())
+	c.rootCmd.Flags().BoolVarP(&c.rev, "version", "v", false, "display version info")
+	c.rootCmd.Flags().BoolVarP(&c.ResetAdminPassword, "reset-admin-password", "", false, "重置管理员密码为随机密码")
+	c.rootCmd.Flags().BoolVarP(&c.DisableAdminOtp, "disable-admin-otp", "", false, "强制禁用管理员两步验证（OTP密钥丢失时使用）")
+	c.rootCmd.Flags().BoolVarP(&c.EnableFakeDNS, "enable-fakedns", "", false, "开启 FakeDNS 功能在管理界面的可见性")
+	c.rootCmd.Flags().MarkHidden("enable-fakedns")
+	c.rootCmd.AddCommand(c.initToolCmd())
 }
 
-func registerFlagsFromConfig() {
-	typ := reflect.TypeFor[ServerConfig]()
-	for field := range typ.Fields() {
+func (c *Command) registerFlagsFromConfig() {
+	structType := reflect.TypeFor[ServerConfig]()
+	for field := range structType.Fields() {
 		name := field.Tag.Get("json")
-		// 默认值/说明来自 config.go 的 configMetas
 		meta := configMetas[name]
 		usage := meta.usage
 
 		switch field.Type.Kind() {
 		case reflect.String:
-			dv := meta.defaultVal
-			// 默认值由 CompleteConfig 随机生成，不暴露在命令行
-			if dv == "defaultPwd" {
-				dv = ""
+			defaultVal := meta.defaultVal
+			if defaultVal == "defaultPwd" {
+				defaultVal = ""
 			}
-			rootCmd.Flags().StringP(name, "", dv, usage)
+			c.rootCmd.Flags().StringP(name, "", defaultVal, usage)
 		case reflect.Int:
 			var iDef int
 			fmt.Sscan(meta.defaultVal, &iDef)
-			rootCmd.Flags().IntP(name, "", iDef, usage)
+			c.rootCmd.Flags().IntP(name, "", iDef, usage)
 		case reflect.Bool:
-			rootCmd.Flags().BoolP(name, "", meta.defaultVal == "true", usage)
+			c.rootCmd.Flags().BoolP(name, "", meta.defaultVal == "true", usage)
 		}
 	}
 }
 
-func initToolCmd() *cobra.Command {
+func (c *Command) initToolCmd() *cobra.Command {
 	toolCmd := &cobra.Command{
 		Use:   "tool",
 		Short: "RemLink tool",
 		Long:  `RemLink tool is a application`,
 	}
 
-	toolCmd.Flags().BoolVarP(&rev, "version", "v", false, "display version info")
-	toolCmd.Flags().BoolVarP(&secret, "secret", "s", false, "generate a random jwt secret")
-	toolCmd.Flags().StringVarP(&passwd, "passwd", "p", "", "convert the password plaintext")
-	toolCmd.Flags().BoolVarP(&otp, "otp", "o", false, "generate a random otp secret")
-	toolCmd.Flags().BoolVarP(&debug, "debug", "d", false, "list the config metadata")
+	toolCmd.Flags().BoolVarP(&c.rev, "version", "v", false, "display version info")
+	toolCmd.Flags().BoolVarP(&c.secret, "secret", "s", false, "generate a random jwt secret")
+	toolCmd.Flags().StringVarP(&c.passwd, "passwd", "p", "", "convert the password plaintext")
+	toolCmd.Flags().BoolVarP(&c.otp, "otp", "o", false, "generate a random otp secret")
+	toolCmd.Flags().BoolVarP(&c.debug, "debug", "d", false, "list the config metadata")
 
 	toolCmd.Run = func(cmd *cobra.Command, args []string) {
-		runSrv = false
+		c.runSrv = false
 
 		switch {
-		case rev:
-			printVersion()
-		case secret:
+		case c.rev:
+			c.printVersion()
+		case c.secret:
 			s, _ := utils.RandSecret(40, 60)
 			s = strings.Trim(s, "=")
 			fmt.Printf("Secret: %s\n", s)
-		case otp:
+		case c.otp:
 			s := gotp.RandomSecret(32)
 			fmt.Printf("Otp: %s\n\n", s)
-			qrstr := fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s", "remlink_admin", "admin@remlink", "remlink_admin", s)
-			qr, _ := qrcode.New(qrstr, qrcode.High)
-			ss := qr.ToSmallString(false)
-			io.WriteString(os.Stderr, ss)
-		case passwd != "":
-			pass, _ := utils.PasswordHash(passwd)
+			qr, _ := qrcode.New(otpAuthURI(s), qrcode.High)
+			io.WriteString(os.Stderr, qr.ToSmallString(false))
+		case c.passwd != "":
+			pass, _ := utils.PasswordHash(c.passwd)
 			fmt.Printf("Passwd: %s\n", pass)
-		case debug:
-			// 配置元数据打印见 execute()
+		case c.debug:
 		default:
 			fmt.Println("Using [remlink tool -h] for help")
 		}
@@ -150,20 +150,22 @@ func initToolCmd() *cobra.Command {
 	return toolCmd
 }
 
-func printVersion() {
-	fmt.Printf("%s v%s build on %s [%s, %s] date:%s commit_id(%s)\n",
-		APP_NAME, APP_VER, runtime.Version(), runtime.GOOS, runtime.GOARCH, BuildDate, CommitId)
+func otpAuthURI(secret string) string {
+	return fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s", "remlink_admin", "admin@remlink", "remlink_admin", secret)
 }
 
-// 生成 LINK_<NAME> 形式的环境变量名
+func (c *Command) printVersion() {
+	b := BuildInfo()
+	fmt.Printf("%s v%s build on %s [%s, %s] date:%s commit_id(%s)\n",
+		b.Name, b.Version, runtime.Version(), runtime.GOOS, runtime.GOARCH, b.Date, b.Commit)
+}
+
 func envKeyOf(name string) string {
 	return "LINK_" + strings.ToUpper(strings.ReplaceAll(name, ".", "_"))
 }
 
-// 返回字段的原始字符串值与是否被用户显式设置
-// 取值优先级：flag(已变更) > 环境变量 > flag 默认值
-func readConfigRaw(name string) (raw string, explicit bool) {
-	if f := rootCmd.Flags().Lookup(name); f != nil {
+func (c *Command) readConfigRaw(name string) (raw string, explicit bool) {
+	if f := c.rootCmd.Flags().Lookup(name); f != nil {
 		if f.Changed {
 			return f.Value.String(), true
 		}

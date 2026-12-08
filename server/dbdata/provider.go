@@ -11,13 +11,6 @@ import (
 // 认证源的存储入口
 type ProviderStore struct{ *table[Provider] }
 
-func (st *ProviderStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 认证源的存储入口实例，由 SetDB 注入持久化实现
 var Providers = &ProviderStore{}
 

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/wsczx/remlink/auth"
@@ -28,20 +29,33 @@ func TestNewHoldsUI(t *testing.T) {
 
 func TestInitSetsVersion(t *testing.T) {
 	base.Test()
-	origVer, origCommit, origDate := base.APP_VER, base.CommitId, base.BuildDate
-	defer base.SetVersion(origVer, origCommit, origDate)
+	origVer, origCommit, origDate := base.Version(), base.Commit(), base.BuildDate()
+	defer base.SetBuild(origVer, origCommit, origDate)
 
 	a := New(embed.FS{})
-	a.Init("9.9.9", "testcommit", "2026-11-06")
+	if err := a.Init("9.9.9", "testcommit", "2026-11-06"); err != nil {
+		t.Fatal(err)
+	}
 
-	if base.APP_VER != "9.9.9" {
-		t.Errorf("APP_VER = %q, want 9.9.9", base.APP_VER)
+	if base.Version() != "9.9.9" {
+		t.Errorf("Version = %q, want 9.9.9", base.Version())
 	}
-	if base.CommitId != "testcommit" {
-		t.Errorf("CommitId = %q, want testcommit", base.CommitId)
+	if base.Commit() != "testcommit" {
+		t.Errorf("Commit = %q, want testcommit", base.Commit())
 	}
-	if base.BuildDate != "2026-11-06" {
-		t.Errorf("BuildDate = %q, want 2026-11-06", base.BuildDate)
+	if base.BuildDate() != "2026-11-06" {
+		t.Errorf("BuildDate = %q, want 2026-11-06", base.BuildDate())
+	}
+}
+
+func TestEmptyVersionKeepsCurrent(t *testing.T) {
+	origVer, origCommit, origDate := base.Version(), base.Commit(), base.BuildDate()
+	defer base.SetBuild(origVer, origCommit, origDate)
+
+	base.SetBuild("9.9.9", "c", "d")
+	base.SetBuild("", "", "")
+	if base.Version() != "9.9.9" {
+		t.Errorf("Version = %q, want 9.9.9", base.Version())
 	}
 }
 
@@ -50,7 +64,9 @@ func TestInitSetsVersion(t *testing.T) {
 func TestInitRegistersProvidersBeforeConfigParse(t *testing.T) {
 	base.Test()
 	a := New(embed.FS{})
-	a.Init("9.9.9", "testcommit", "2026-11-06")
+	if err := a.Init("9.9.9", "testcommit", "2026-11-06"); err != nil {
+		t.Fatal(err)
+	}
 
 	if !auth.Registry.IsSSOType("wxwork") {
 		t.Fatal("Init 后 SSO 认证器未注册，配置解析期的类型判定会失效")
@@ -58,5 +74,28 @@ func TestInitRegistersProvidersBeforeConfigParse(t *testing.T) {
 	_, err := auth.ParseAuthProfile(json.RawMessage(`{"step":[{"type":"wxwork"},{"type":"local"}]}`))
 	if err == nil {
 		t.Fatal("SSO 与凭据组合应被拒绝")
+	}
+}
+
+func TestInitReturnsDbJSONError(t *testing.T) {
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(old) }()
+
+	if err := os.Mkdir("conf", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("conf", "db.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := New(embed.FS{})
+	if err := a.Init("9.9.9", "testcommit", "2026-11-06"); err == nil {
+		t.Fatal("期望 db.json 解析错误")
 	}
 }

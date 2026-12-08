@@ -26,6 +26,7 @@ type App struct {
 	servers  *handler.Servers
 	services handler.Services
 	registry *auth.ProviderRegistry
+	upgrader *base.Upgrader
 	stop     context.CancelFunc
 }
 
@@ -33,14 +34,15 @@ func New(ui embed.FS) *App {
 	return &App{UI: ui}
 }
 
-func (a *App) Init(ver, commit, buildDate string) {
+func (a *App) Init(ver, commit, buildDate string) error {
 	admin.SetUIData(a.UI)
-	base.SetVersion(ver, commit, buildDate)
+	base.SetBuild(ver, commit, buildDate)
+	a.upgrader = base.NewUpgrader(base.Version())
 	a.registry = auth.NewProviderRegistry()
 	auth.SetRegistry(a.registry)
 	a.registry.RegisterBuiltin()
 	base.ValidateConfigMetas()
-	base.Start()
+	return base.Start()
 }
 
 // 存储相关的全局绑定集中在此，进程级单实例
@@ -83,15 +85,15 @@ func (a *App) Start(ctx context.Context) error {
 	// 基础域
 	syslogHub := handler.NewSyslogHub()
 	locks := auth.NewLockManager()
-	authSvc := auth.NewService(dbdata.NewAuthSources())
+	authSvc := auth.NewService(dbdata.NewAuthSources(a.db))
 	go authSvc.StartCleanup(runCtx)
-	sessions := session.NewSessionManager(dbdata.NewSessionSources())
+	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db))
 	serviceSvc := service.New(a.db, sessions)
 	audit := tunnel.NewAccessAudit(sessions, dbdata.NewAccessAuditSink(a.db))
 
 	// HTTP 域
 	webvpn := webvpn.NewManager()
-	adminApi := &admin.Api{Sessions: sessions, Locks: locks, Service: serviceSvc}
+	adminApi := &admin.Api{Sessions: sessions, Locks: locks, Service: serviceSvc, Upgrader: a.upgrader}
 	authSession := handler.NewAuthSessionManager()
 	tap := tunnel.NewTapLink(sessions)
 	dtlsLimiter := tunnel.NewDTLSHandshakeLimiter()

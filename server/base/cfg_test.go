@@ -7,19 +7,19 @@ import (
 )
 
 func TestInitStoresNonNullPointer(t *testing.T) {
-	cfg := GetCfg()
-	if cfg == nil {
+	config := GetCfg()
+	if config == nil {
 		t.Fatal("GetCfg() returned nil after init")
 	}
 }
 
 func TestGetCfgReturnsConsistentSnapshot(t *testing.T) {
-	cfg := &ServerConfig{
+	config := &ServerConfig{
 		MaxClient:     42,
 		MaxUserClient: 7,
 		Compression:   true,
 	}
-	SetCfgForTest(cfg)
+	SetCfgForTest(config)
 
 	got := GetCfg()
 	if got.MaxClient != 42 {
@@ -34,13 +34,13 @@ func TestGetCfgReturnsConsistentSnapshot(t *testing.T) {
 }
 
 func TestSetCfgForTestPreservesAllFields(t *testing.T) {
-	cfg := &ServerConfig{
+	config := &ServerConfig{
 		MaxClient:     100,
 		MaxUserClient: 3,
 		Compression:   true,
 		Mtu:           1400,
 	}
-	SetCfgForTest(cfg)
+	SetCfgForTest(config)
 
 	got := GetCfg()
 	if got.MaxClient != 100 || got.MaxUserClient != 3 || !got.Compression || got.Mtu != 1400 {
@@ -52,10 +52,10 @@ func TestConcurrentReadSafety(t *testing.T) {
 	SetCfgForTest(&ServerConfig{MaxClient: 10})
 
 	var wg sync.WaitGroup
-	n := 1000
-	wg.Add(n)
+	parsedNumber := 1000
+	wg.Add(parsedNumber)
 
-	for range n {
+	for range parsedNumber {
 		go func() {
 			defer wg.Done()
 			_ = GetCfg().MaxClient
@@ -82,8 +82,8 @@ func TestConcurrentReadWriteSafety(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := range 1000 {
-			cfg := &ServerConfig{MaxClient: i}
-			SetCfgForTest(cfg)
+			config := &ServerConfig{MaxClient: i}
+			SetCfgForTest(config)
 		}
 	}()
 
@@ -93,9 +93,9 @@ func TestConcurrentReadWriteSafety(t *testing.T) {
 func TestUpdateCfg(t *testing.T) {
 	SetCfgForTest(&ServerConfig{MaxClient: 10, Mtu: 1400})
 
-	UpdateCfg(func(cfg *ServerConfig) {
-		cfg.MaxClient = 99
-		cfg.Compression = true
+	UpdateCfg(func(config *ServerConfig) {
+		config.MaxClient = 99
+		config.Compression = true
 	})
 
 	got := GetCfg()
@@ -237,8 +237,8 @@ func TestIsFieldSensitive(t *testing.T) {
 }
 
 func TestConfigMetasCoverServerConfig(t *testing.T) {
-	typ := reflect.TypeFor[ServerConfig]()
-	for field := range typ.Fields() {
+	structType := reflect.TypeFor[ServerConfig]()
+	for field := range structType.Fields() {
 		name := field.Tag.Get("json")
 		if _, ok := configMetas[name]; !ok {
 			t.Errorf("configMetas missing field %q", name)
@@ -248,18 +248,18 @@ func TestConfigMetasCoverServerConfig(t *testing.T) {
 
 // 覆盖配置来源的优先级：db.json、显式启动参数、持久化配置和默认值
 func TestLoadPersistedPriority(t *testing.T) {
-	initLog() // 真实启动流程中 LoadPersisted 前 logger 已就绪
-	m := NewConfigManager()
-	m.cfgPtr.Store(&ServerConfig{
+	Log().Init(GetCfg())
+	m := NewConfig()
+	m.config.Store(&ServerConfig{
 		MaxClient: 5,            // 来自命令行 flag
 		DbType:    "sqlite3",    // 来自 db.json
 		DbSource:  "remlink.db", // 无父目录，避免测试创建目录
 		AdminPass: "startup-pass",
 		JwtSecret: "startup-jwt",
 	})
-	m.explicitSet = map[string]bool{"max_client": true}
+	m.explicitFields = map[string]bool{"max_client": true}
 
-	incoming := ServerConfig{
+	persistedConfig := ServerConfig{
 		MaxClient: 100,
 		DbType:    "mysql",
 		DbSource:  "/var/remlink.db",
@@ -267,7 +267,7 @@ func TestLoadPersistedPriority(t *testing.T) {
 		JwtSecret: "db-jwt",
 	}
 
-	m.LoadPersisted(incoming)
+	m.LoadPersisted(persistedConfig)
 
 	got := m.Get()
 	if got.MaxClient != 5 {
@@ -284,5 +284,46 @@ func TestLoadPersistedPriority(t *testing.T) {
 	}
 	if got.JwtSecret != "db-jwt" {
 		t.Errorf("JwtSecret = %s, want db-jwt (DB 有值时应优先)", got.JwtSecret)
+	}
+}
+
+func TestHostInContainer(t *testing.T) {
+	t.Setenv(inContainerKey, "on")
+	if !NewHost().InContainer {
+		t.Fatal("容器标志应为 true")
+	}
+	t.Setenv(inContainerKey, "off")
+	if NewHost().InContainer {
+		t.Fatal("容器标志应为 false")
+	}
+}
+
+func TestLoggerLevelAndBroadcast(t *testing.T) {
+	l := NewLogger()
+	l.Init(&ServerConfig{LogLevel: "debug", LogPath: t.TempDir()})
+
+	if l.Level() != LogLevelDebug {
+		t.Fatalf("level = %d, want %d", l.Level(), LogLevelDebug)
+	}
+	l.SetLevel("error")
+	if l.Level() != LogLevelError {
+		t.Fatalf("level = %d, want %d", l.Level(), LogLevelError)
+	}
+
+	l.Info("ignored")
+	select {
+	case <-l.Syslog():
+		t.Fatal("低于当前级别的日志不应广播")
+	default:
+	}
+
+	l.Error("boom")
+	select {
+	case e := <-l.Syslog():
+		if e.Level != "Error" {
+			t.Fatalf("level = %s, want Error", e.Level)
+		}
+	default:
+		t.Fatal("错误日志应广播")
 	}
 }

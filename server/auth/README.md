@@ -44,11 +44,12 @@ StepPass / StepPending / StepFail
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------- |
 | `auth`（核心：`sources.go`/`types.go`/`context.go`/`pipeline.go`/`challenge.go`/`lock.go`/`registry.go`/`config*.go`） | 契约 / 数据模型 / 管道引擎（叶子，仅依赖标准库 + 第三方库如 go-ldap） | **否**                |
 | （已并入核心 `auth`）                                                                          | 管道编排（加载组 → 构建管道 → Run/Resume）由 `auth.Service` 承担，取数一律经 `ctx.Sources` | **否**                |
-| `dbdata`                                                                                      | 数据层（实现 `auth` 的四个窄契约，供过渡适配器注入）              | 实现 `auth` 的契约接口     |
+| `dbdata`                                                                                      | 数据层（实现 `auth` 的四个窄契约）                                | 实现 `auth` 的契约接口     |
 
 - 核心 `auth` 不 import `dbdata`/`handler`，是稳定的契约叶子（`go list -deps ./auth/...` 无 dbdata）。
 - 管道编排在核心 `auth` 内（`auth.Service`），取数只经 `ctx.Sources`（`Users`/`Groups`/`Providers`/`Certificates` 四个窄接口），不直接依赖 dbdata。
-- `dbdata` 侧用适配器（`dbdata/sources.go`，`AuthUsers`/`AuthGroups`/`AuthProviders`/`AuthCertificates`）实现这四个接口，由 `app` 构造 `auth.Sources` 后注入认证服务。
+- `dbdata` 侧的适配器在 `dbdata/sources.go`：`AuthUsers`/`AuthGroups`/`AuthProviders`/`AuthCertificates`。每个持有 `*DB`，方法体用这个 db 构造 Store 再转成 auth 类型；`dbdata.NewAuthSources(db)` 统一组装。`app` 只调这个工厂，不碰适配器类型。
+- 这套接口既让 auth 单测能用 fake 替换数据源，也让不同 DB 实例各自拿到一套数据源。传 `nil` 时回退全局 Store（兼容零值构造），已构造的适配器不会被后续 `SetDB()` 串走。
 - **handler 只认识 `auth.Service`**：handler 生产代码不出现 `auth.Context` / `auth.Sources`（`grep -rn "auth\.Context\|auth\.Sources" handler/` 为零）。认证中间态（连接信息、用户信息、各认证器中间态、管道断点）由 `auth` 域按 **挑战 token** 保管，handler 只持有 token 与渲染所需的连接快照。
 
 ### 核心 auth 包文件职责
@@ -271,8 +272,8 @@ func (a *ExampleAuth) Authenticate(ctx *Context) (StepResult, error) {
 {"example", func() auth.Authenticator { return &ExampleAuth{} }},
 ```
 
-> 注册由 `app.Init` 启动时调 `auth.RegisterProviders(auth.Registry)` 统一执行；测试需自行调用同一函数完成装配。
-> `Registry.Register` 对重复注册 panic，`RegisterProviders` 会跳过已注册项，故可重复调用。
+> 注册由 `app.Init` 启动时调 `Registry.RegisterBuiltin()` 统一执行；测试需自行调用。
+> `Registry.Register` 对重复注册 panic，`RegisterBuiltin()` 会跳过已注册项，故可重复调用。
 
 > 此处 `example` 为无交互的凭据类认证器，故嵌入 `NopChallenger`。**若新增的是 SSO，则不能嵌入 `NopChallenger`，必须实现 `Challenger`**（见范式 B）。
 
@@ -500,8 +501,8 @@ GetProviderConfigFromMap 反序列化到认证器实例
 - **核心 `auth` 为稳定契约叶子**：`sources.go`/`types.go`/`context.go`/`pipeline.go`/`challenge.go`/`registry.go`/`config*.go`/`lock.go` 不依赖 `dbdata`/`handler`，可独立测试与复用。
 - **工厂注册**：每个认证器在 `auth/providers.go` 的 `providers` 列表登记一项，由 `app.Init` 调 `auth.Registry.RegisterBuiltin()` 显式注册；新增认证器需改这一处，不会因包加载产生副作用。
 - **配置解耦**：认证器不关心配置从哪来（数据库/文件），由 `GetPipeline` 经 `ctx.Sources.Providers` 注入。
-- **取数收敛到 `ctx.Sources`**：核心 `auth`（含编排层 `auth.Service`）不直接依赖 `dbdata`；所有用户/组/Provider/证书取数都走 `ctx.Sources` 的四个窄接口（`Users`/`Groups`/`Providers`/`Certificates`），dbdata 侧以适配器实现（`dbdata/sources.go`）。
-- **并发安全**：认证器实例在 `GetPipeline` 时创建一次，管道单次执行中复用。认证器本身应无内部可变状态（跨请求的缓存如 SMS 验证码、admin OTP 防重放用包级带锁 map 单独管理）。
+- **取数收敛到 `ctx.Sources`**：核心 `auth`（含编排层 `auth.Service`）不直接依赖 `dbdata`；所有用户/组/Provider/证书取数都走 `ctx.Sources` 的四个窄接口（`Users`/`Groups`/`Providers`/`Certificates`），dbdata 侧以适配器实现（`dbdata/sources.go`），由 `dbdata.NewAuthSources(db)` 组装。
+- **并发安全**：认证器实例在 `GetPipeline` 时创建一次，管道单次执行中复用。认证器本身不持有可变状态；跨请求共享的东西用进程级实例（OTP 限流用 `defaultLimiter`，防重放用 `defaultChecker`，都在 `otp.go`），同一个挑战 token 的恢复由 `ChallengeStore.Lock(token)` 串行化。
 - **handler 边界**：handler 只负责 XML/JSON 解析、会话管理（`AuthSession`/`SessionStore`）、构造 `Flow` 并注入三端回调（`OnPass`/`OnChallenge`/`OnFail`）、渲染响应。**「跑管道 → 按结果分发 → 统一锁定计数 → 存挑战断点」已由 `handler/auth_flow.go` 的 AuthFlow 统一收口**，三端不再各自写分发；认证编排逻辑仍全部在 `auth` 包内（`auth.Service`）。
 
 ### 会话层（handler 侧）

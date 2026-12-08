@@ -1,19 +1,26 @@
 package base
 
-import (
-	"os"
-)
+import "os"
 
-const (
-	inContainerKey = "REMLINK_IN_CONTAINER"
-)
+const inContainerKey = "REMLINK_IN_CONTAINER"
 
-var InContainer = false
+type Host struct {
+	InContainer bool
+}
 
-// 防火墙 NAT 规则下发时据此判断是否需要额外的 MASQUERADE 与链策略
-func initContainer() {
-	if os.Getenv(inContainerKey) == "on" {
-		InContainer = true
+func NewHost() *Host {
+	return &Host{InContainer: os.Getenv(inContainerKey) == "on"}
+}
+
+var host *Host
+
+func HostInfo() *Host {
+	if host == nil {
+		host = NewHost()
 	}
-	Debug("InContainer", InContainer)
+	return host
+}
+
+func InContainer() bool {
+	return HostInfo().InContainer
 }

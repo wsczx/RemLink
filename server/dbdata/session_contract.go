@@ -5,11 +5,18 @@ import (
 )
 
 // 会话用户查询
-type SessionUsers struct{}
+type SessionUsers struct{ db *DB }
 
-func (SessionUsers) Get(name string) (session.SessionUser, error) {
+func (s SessionUsers) users() *UserStore {
+	if s.db != nil {
+		return NewUserStore(s.db)
+	}
+	return Users
+}
+
+func (s SessionUsers) Get(name string) (session.SessionUser, error) {
 	u := &User{}
-	if err := Users.GetByUsername(name, u); err != nil {
+	if err := s.users().GetByUsername(name, u); err != nil {
 		return session.SessionUser{}, err
 	}
 	return session.SessionUser{
@@ -18,10 +25,17 @@ func (SessionUsers) Get(name string) (session.SessionUser, error) {
 }
 
 // 会话组查询
-type SessionGroups struct{}
+type SessionGroups struct{ db *DB }
 
-func (SessionGroups) Get(name string) (session.SessionGroup, error) {
-	g, err := Groups.FindByName(name)
+func (s SessionGroups) groups() *GroupStore {
+	if s.db != nil {
+		return NewGroupStore(s.db)
+	}
+	return Groups
+}
+
+func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
+	g, err := s.groups().FindByName(name)
 	if err != nil {
 		return session.SessionGroup{}, err
 	}
@@ -35,14 +49,28 @@ func (SessionGroups) Get(name string) (session.SessionGroup, error) {
 }
 
 // 会话策略查询
-type SessionPolicies struct{}
+type SessionPolicies struct{ db *DB }
 
-func (SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
-	g, err := Groups.FindByName(group)
+func (s SessionPolicies) groups() *GroupStore {
+	if s.db != nil {
+		return NewGroupStore(s.db)
+	}
+	return Groups
+}
+
+func (s SessionPolicies) policies() *PolicyStore {
+	if s.db != nil {
+		return NewPolicyStore(s.db)
+	}
+	return Policies
+}
+
+func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
+	g, err := s.groups().FindByName(group)
 	if err != nil {
 		return nil, err
 	}
-	p := Policies.ApplyPolicy(user, g)
+	p := s.policies().ApplyPolicy(user, g)
 	if p == nil {
 		return nil, nil
 	}
@@ -61,14 +89,14 @@ func (SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
 	return session.NewConnSettings(raw), nil
 }
 
-func (SessionPolicies) QuotaExceeded(username string, s *session.ConnSettings) (bool, int64) {
-	return Policies.QuotaExceeded(username, &Policy{
-		TrafficQuota: s.TrafficQuota, TrafficReset: s.TrafficReset,
+func (s SessionPolicies) QuotaExceeded(username string, c *session.ConnSettings) (bool, int64) {
+	return s.policies().QuotaExceeded(username, &Policy{
+		TrafficQuota: c.TrafficQuota, TrafficReset: c.TrafficReset,
 	})
 }
 
-func (SessionPolicies) AddTrafficUsed(username string, delta int64) {
-	Policies.AddTrafficUsed(username, delta)
+func (s SessionPolicies) AddTrafficUsed(username string, delta int64) {
+	s.policies().AddTrafficUsed(username, delta)
 }
 
 func toRouteEntries(src []ValData) []session.RouteEntry {
@@ -77,18 +105,6 @@ func toRouteEntries(src []ValData) []session.RouteEntry {
 		dst[i] = session.RouteEntry{Val: v.Val, IpMask: v.IpMask}
 	}
 	return dst
-}
-
-// 组装会话数据源
-func NewSessionSources() *session.Sources {
-	return &session.Sources{
-		Users:    &SessionUsers{},
-		Groups:   &SessionGroups{},
-		Policies: &SessionPolicies{},
-		Audit:    &SessionAudit{},
-		Metrics:  &SessionMetrics{},
-		IPMaps:   &SessionIPMaps{},
-	}
 }
 
 func toAclRules(src []GroupLinkAcl) []session.AclRule {
@@ -100,4 +116,16 @@ func toAclRules(src []GroupLinkAcl) []session.AclRule {
 		}
 	}
 	return dst
+}
+
+// 组装会话数据源，db 为空时回退全局 Store（兼容零值构造）
+func NewSessionSources(db *DB) *session.Sources {
+	return &session.Sources{
+		Users:    &SessionUsers{db: db},
+		Groups:   &SessionGroups{db: db},
+		Policies: &SessionPolicies{db: db},
+		Audit:    newSessionAudit(db),
+		Metrics:  newSessionMetrics(db),
+		IPMaps:   &SessionIPMaps{db: db},
+	}
 }

@@ -34,14 +34,14 @@ func getUpgradeSource() string {
 
 // 检查是否有新版本
 func (a *Api) CheckUpgrade(w http.ResponseWriter, r *http.Request) {
-	info, needUpgrade, err := base.CheckUpdate(getUpgradeSource())
+	info, needUpgrade, err := a.Upgrader.Check(getUpgradeSource())
 	if err != nil {
 		RespError(w, RespInternalErr, "检查更新失败: ", err)
 		return
 	}
 
 	data := map[string]any{
-		"current_version": "v" + base.APP_VER,
+		"current_version": "v" + base.Version(),
 		"need_upgrade":    needUpgrade,
 		"upgrade_source":  info.UpgradeSource,
 		"latest":          info,
@@ -57,7 +57,7 @@ func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, needUpgrade, err := base.CheckUpdate(getUpgradeSource())
+	info, needUpgrade, err := a.Upgrader.Check(getUpgradeSource())
 	if err != nil {
 		upgradeMux.Unlock()
 		RespError(w, RespInternalErr, "获取更新信息失败: ", err)
@@ -88,7 +88,7 @@ func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 		upgradeMux.Unlock()
 	}()
 
-	dbdata.AdminLogs.AdminLog("系统设置", "在线升级", fmt.Sprintf("从 %s 升级到 %s", base.APP_VER, info.Version), r.RemoteAddr)
+	dbdata.AdminLogs.AdminLog("系统设置", "在线升级", fmt.Sprintf("从 %s 升级到 %s", base.Version(), info.Version), r.RemoteAddr)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -103,7 +103,7 @@ func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 
 	progressCh := make(chan base.UpgradeProgress, 10)
 
-	base.SafeGo(func() { base.DoUpgrade(info, progressCh) })
+	base.SafeGo(func() { a.Upgrader.Run(info, progressCh) })
 
 	for p := range progressCh {
 		upgradeMux.Lock()

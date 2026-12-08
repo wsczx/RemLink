@@ -27,13 +27,6 @@ import (
 // 客户端证书的存储入口
 type CertStore struct{ *table[ClientCertData] }
 
-func (st *CertStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 客户端证书的存储入口实例，由 SetDB 注入持久化实现
 var Certs = &CertStore{}
 

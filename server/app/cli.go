@@ -10,7 +10,8 @@ import (
 )
 
 func (a *App) RunMaintenance() (handled bool, message string, err error) {
-	if !base.DisableAdminOtpFlag && !base.ResetAdminPassFlag && !base.EnableFakeDNSFlag {
+	cmd := base.CLI()
+	if !cmd.DisableAdminOtp && !cmd.ResetAdminPassword && !cmd.EnableFakeDNS {
 		return false, "", nil
 	}
 	if err := a.OpenStore(); err != nil {
@@ -19,9 +20,9 @@ func (a *App) RunMaintenance() (handled bool, message string, err error) {
 	defer dbdata.Stop()
 
 	switch {
-	case base.DisableAdminOtpFlag:
+	case cmd.DisableAdminOtp:
 		message, err = a.disableAdminOtp()
-	case base.ResetAdminPassFlag:
+	case cmd.ResetAdminPassword:
 		message, err = a.resetAdminPassword()
 	default:
 		message, err = a.enableFakeDNS()

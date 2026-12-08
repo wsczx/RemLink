@@ -192,7 +192,7 @@ func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunn
 
 	base.Trace("params.ciphersuite", params.ciphersuite)
 	t.setHeader(w, "X-CSTP-Version", "1")
-	t.setHeader(w, "X-CSTP-Server-Name", fmt.Sprintf("%s %s", base.APP_NAME, base.APP_VER))
+	t.setHeader(w, "X-CSTP-Server-Name", fmt.Sprintf("%s %s", base.AppName(), base.Version()))
 	t.setHeader(w, "X-CSTP-Protocol", "Copyright (c) 2004 Cisco Systems, Inc.")
 	t.setHeader(w, "X-CSTP-Address", cSess.IpAddr.String())          // 分配的ip地址
 	t.setHeader(w, "X-CSTP-Netmask", cSess.IpPool.Ipv4Mask.String()) // 子网掩码

@@ -958,9 +958,9 @@ func (m *FirewallManager) syncGroupNAT(fw Firewall, cidr, egress string, isV6 bo
 		}
 		var err error
 		if isV6 {
-			err = fw.AddGroupNAT6(cidr, egress, base.InContainer)
+			err = fw.AddGroupNAT6(cidr, egress, base.InContainer())
 		} else {
-			err = fw.AddGroupNAT(cidr, egress, base.InContainer)
+			err = fw.AddGroupNAT(cidr, egress, base.InContainer())
 		}
 		if err != nil {
 			base.Warn("为组自定义网段", cidr, "下发 NAT 规则失败(egress=", egress, "):", err)
@@ -1004,9 +1004,9 @@ func (m *FirewallManager) RemoveGroupNAT(oldV4, oldV6, oldOutDev string) {
 func delGroupNATRule(fw Firewall, cidr, egress string, isV6 bool) {
 	var err error
 	if isV6 {
-		err = fw.DelGroupNAT6(cidr, egress, base.InContainer)
+		err = fw.DelGroupNAT6(cidr, egress, base.InContainer())
 	} else {
-		err = fw.DelGroupNAT(cidr, egress, base.InContainer)
+		err = fw.DelGroupNAT(cidr, egress, base.InContainer())
 	}
 	if err != nil {
 		// 规则可能本就不存在（如之前下发失败），忽略

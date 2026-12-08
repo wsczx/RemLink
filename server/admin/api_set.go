@@ -90,9 +90,9 @@ func (a *Api) SetSystem(w http.ResponseWriter, r *http.Request) {
 		"goArch":       runtime.GOARCH,
 		"goVersion":    runtime.Version(),
 		"goroutine":    runtime.NumGoroutine(),
-		"appVersion":   "v" + base.APP_VER,
-		"appCommitId":  base.CommitId,
-		"appBuildDate": base.BuildDate,
+		"appVersion":   "v" + base.Version(),
+		"appCommitId":  base.Commit(),
+		"appBuildDate": base.BuildDate(),
 
 		"hostname": hi.Hostname,
 		"platform": fmt.Sprintf("%v %v %v", hi.Platform, hi.PlatformFamily, hi.PlatformVersion),

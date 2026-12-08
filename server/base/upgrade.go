@@ -1,4 +1,3 @@
-// 在线升级：检查更新、下载、替换、重启
 package base
 
 import (
@@ -52,26 +51,49 @@ type githubAsset struct {
 	Size               int64  `json:"size"`
 }
 
-// 检查最新版本，返回 ReleaseInfo、是否需要更新
-func CheckUpdate(source string) (*ReleaseInfo, bool, error) {
+type Upgrader struct {
+	version        string
+	goos           string
+	goarch         string
+	apiClient      *http.Client
+	downloadClient *http.Client
+}
+
+func NewUpgrader(version string) *Upgrader {
+	return &Upgrader{
+		version:   version,
+		goos:      runtime.GOOS,
+		goarch:    runtime.GOARCH,
+		apiClient: &http.Client{Timeout: 15 * time.Second},
+		downloadClient: &http.Client{
+			Timeout: 15 * time.Minute,
+			Transport: &http.Transport{
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 15 * time.Second,
+			},
+		},
+	}
+}
+
+func (u *Upgrader) Check(source string) (*ReleaseInfo, bool, error) {
 	var apiURL string
 	switch source {
 	case "gitee":
 		apiURL = fmt.Sprintf("https://gitee.com/api/v5/repos/%s/%s/releases/latest", upgradeRepoOwner, upgradeRepoName)
-	default: // github
+	default:
 		apiURL = fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", upgradeRepoOwner, upgradeRepoName)
 		source = "github"
 	}
-	ri, need, err := getLatestRelease(apiURL)
+	info, need, err := u.getLatestRelease(apiURL)
 	if err != nil {
 		return nil, false, fmt.Errorf("更新源 %s 不可用: %w", source, err)
 	}
-	ri.UpgradeSource = source
-	return ri, need, nil
+	info.UpgradeSource = source
+	return info, need, nil
 }
 
-func getLatestRelease(apiURL string) (*ReleaseInfo, bool, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
+func (u *Upgrader) getLatestRelease(apiURL string) (*ReleaseInfo, bool, error) {
 	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("创建请求失败: %w", err)
@@ -79,7 +101,7 @@ func getLatestRelease(apiURL string) (*ReleaseInfo, bool, error) {
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 	req.Header.Set("User-Agent", "RemLink-Upgrade")
 
-	resp, err := client.Do(req)
+	resp, err := u.apiClient.Do(req)
 	if err != nil {
 		return nil, false, fmt.Errorf("访问更新源失败: %w", err)
 	}
@@ -95,27 +117,20 @@ func getLatestRelease(apiURL string) (*ReleaseInfo, bool, error) {
 	}
 
 	// asset 格式: remlink-{os}-{arch}
-	currentOS := runtime.GOOS
-	currentArch := runtime.GOARCH
-
 	var downloadAsset *githubAsset
 	for i := range gr.Assets {
 		a := &gr.Assets[i]
 		name := strings.ToLower(a.Name)
-		if strings.Contains(name, currentOS) && strings.Contains(name, currentArch) && !strings.HasSuffix(name, ".sha256") {
-			downloadAsset = &gr.Assets[i]
+		if strings.Contains(name, u.goos) && strings.Contains(name, u.goarch) && !strings.HasSuffix(name, ".sha256") {
+			downloadAsset = a
 			break
 		}
 	}
-
 	if downloadAsset == nil {
-		return nil, false, fmt.Errorf("未找到适用于当前平台 %s-%s 的下载资源", currentOS, currentArch)
+		return nil, false, fmt.Errorf("未找到适用于当前平台 %s-%s 的下载资源", u.goos, u.goarch)
 	}
 
 	latestVersion := strings.TrimPrefix(gr.TagName, "v")
-	currentVersion := APP_VER
-	needUpgrade := compareVersion(latestVersion, currentVersion) > 0
-
 	ri := &ReleaseInfo{
 		Version:     gr.TagName,
 		Body:        gr.Body,
@@ -123,17 +138,15 @@ func getLatestRelease(apiURL string) (*ReleaseInfo, bool, error) {
 		Size:        downloadAsset.Size,
 		PublishedAt: gr.PublishedAt,
 	}
-	return ri, needUpgrade, nil
+	return ri, compareVersion(latestVersion, u.version) > 0, nil
 }
 
-// 执行升级：下载 → 替换 → 重启
-func DoUpgrade(info *ReleaseInfo, progressCh chan<- UpgradeProgress) {
+func (u *Upgrader) Run(info *ReleaseInfo, progressCh chan<- UpgradeProgress) {
 	defer close(progressCh)
 
-	// 阶段1：下载（更新源由用户配置决定，无备用源回退）
 	sendProgress(progressCh, "downloading", 0, 0, info.Size)
 	Info("在线升级：从更新源 ", strings.ToUpper(info.UpgradeSource), " 开始下载 (", info.URL, ")")
-	binFile, err := downloadBinary(info.URL, info.Size, progressCh)
+	binFile, err := u.downloadBinary(info.URL, info.Size, progressCh)
 	if err == nil {
 		Info("在线升级：下载完成")
 	}
@@ -143,7 +156,6 @@ func DoUpgrade(info *ReleaseInfo, progressCh chan<- UpgradeProgress) {
 	}
 	defer os.Remove(binFile)
 
-	// 阶段2：替换
 	sendProgress(progressCh, "replacing", 98, info.Size, info.Size)
 	exePath, err := replaceBinary(binFile)
 	if err != nil {
@@ -151,29 +163,18 @@ func DoUpgrade(info *ReleaseInfo, progressCh chan<- UpgradeProgress) {
 		return
 	}
 
-	// 阶段3：重启
 	sendProgress(progressCh, "restarting", 100, info.Size, info.Size)
 	sendProgress(progressCh, "done", 100, info.Size, info.Size)
 
 	time.Sleep(500 * time.Millisecond)
-	// 关闭 tun/tap/macvtap 设备 fd，避免泄漏到新进程（详见 restart.go）
+	// 避免设备 fd 泄漏到新进程
 	closeDeviceFDs()
 	if err := syscall.Exec(exePath, os.Args, os.Environ()); err != nil {
 		Error("在线升级重启失败:", err)
 	}
 }
 
-// 下载二进制到临时文件，通过 progressCh 推送进度
-func downloadBinary(url string, totalSize int64, progressCh chan<- UpgradeProgress) (string, error) {
-	client := &http.Client{
-		Timeout: 15 * time.Minute,
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 15 * time.Second,
-		},
-	}
-
+func (u *Upgrader) downloadBinary(url string, totalSize int64, progressCh chan<- UpgradeProgress) (string, error) {
 	var resp *http.Response
 	var err error
 	for retry := range 2 {
@@ -183,7 +184,7 @@ func downloadBinary(url string, totalSize int64, progressCh chan<- UpgradeProgre
 		}
 		req.Header.Set("User-Agent", "RemLink-Upgrade")
 
-		resp, err = client.Do(req)
+		resp, err = u.downloadClient.Do(req)
 		if err == nil && resp.StatusCode == http.StatusOK {
 			break
 		}
@@ -358,27 +359,20 @@ func calcPercent(downloaded, total int64) int {
 	if total <= 0 {
 		return 0
 	}
-	p := min(int(downloaded*100/total), 100)
-	return p
+	return min(int(downloaded*100/total), 100)
 }
 
-// 比较两个语义化版本号
-// 返回值: >0 表示 v1 > v2, <0 表示 v1 < v2, 0 表示相等
+// 正数表示 v1 更新，负数表示 v1 更旧
 func compareVersion(v1, v2 string) int {
 	v1 = strings.TrimPrefix(v1, "v")
 	v2 = strings.TrimPrefix(v2, "v")
 
-	// 分离预发布后缀
 	v1Base, v1Pre := splitVersion(v1)
 	v2Base, v2Pre := splitVersion(v2)
 
-	// 比较基础版本号
 	if c := compareBase(v1Base, v2Base); c != 0 {
 		return c
 	}
-
-	// 基础版本相同，比较预发布
-	// 无预发布 > 有预发布（正式版 > 测试版）
 	if v1Pre == "" && v2Pre == "" {
 		return 0
 	}
@@ -388,13 +382,7 @@ func compareVersion(v1, v2 string) int {
 	if v2Pre == "" {
 		return -1
 	}
-	if v1Pre < v2Pre {
-		return -1
-	}
-	if v1Pre > v2Pre {
-		return 1
-	}
-	return 0
+	return strings.Compare(v1Pre, v2Pre)
 }
 
 func splitVersion(v string) (base, pre string) {

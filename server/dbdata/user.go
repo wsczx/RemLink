@@ -33,13 +33,6 @@ func (st *UserStore) FindPage(page, pageSize int, where string, args ...any) ([]
 	return dest, count, err
 }
 
-func (st *UserStore) database() *DB {
-	if st.table != nil && st.table.db != nil {
-		return st.table.db
-	}
-	return getDB()
-}
-
 // 用户与设备映射的存储入口实例，由 SetDB 注入持久化实现
 var Users = &UserStore{}
 

@@ -56,7 +56,7 @@ func TestTun(fw session.Firewall) error {
 			base.Warn("NAT 转发规则将无法生效, 请在web后台更新配置")
 			base.Warn("========================================")
 		}
-		if err := fw.SetupGlobalNAT(base.GetCfg().Ipv4CIDR, base.GetCfg().MasterDev, base.InContainer); err != nil {
+		if err := fw.SetupGlobalNAT(base.GetCfg().Ipv4CIDR, base.GetCfg().MasterDev, base.InContainer()); err != nil {
 			if _, ok := fw.(*session.IPT); ok {
 				base.Error("设置NAT转发失败:", err)
 				base.Error("请确认内核已加载 iptable_nat/iptable_filter 模块：lsmod | grep iptable")
@@ -70,7 +70,7 @@ func TestTun(fw session.Firewall) error {
 
 	// IPv6 NAT/转发由 GlobalNat6 独立控制
 	if base.GetCfg().Ipv6CIDR != "" && base.GetCfg().GlobalNat6 {
-		if err := fw.SetupGlobalNAT6(base.GetCfg().Ipv6CIDR, base.GetCfg().MasterDev, base.InContainer); err != nil {
+		if err := fw.SetupGlobalNAT6(base.GetCfg().Ipv6CIDR, base.GetCfg().MasterDev, base.InContainer()); err != nil {
 			if _, ok := fw.(*session.IPT); ok {
 				base.Error("设置 IPv6 NAT/转发失败:", err)
 				base.Error("请确认内核已加载 ip6table_nat/ip6table_filter 模块：lsmod | grep ip6table")

@@ -28,7 +28,10 @@ var (
 
 func main() {
 	a := app.New(uiData)
-	a.Init(appVer, commitId, buildDate)
+	if err := a.Init(appVer, commitId, buildDate); err != nil {
+		fmt.Fprintln(os.Stderr, "初始化失败:", err)
+		os.Exit(1)
+	}
 
 	if handled, msg, err := a.RunMaintenance(); handled {
 		if err != nil {
