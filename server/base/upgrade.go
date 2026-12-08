@@ -151,20 +151,20 @@ func (u *Upgrader) Run(info *ReleaseInfo, progressCh chan<- UpgradeProgress) {
 		Info("在线升级：下载完成")
 	}
 	if err != nil {
-		sendError(progressCh, "下载失败: "+err.Error())
+		sendFinalError(progressCh, "下载失败: "+err.Error())
 		return
 	}
 	defer os.Remove(binFile)
 
-	sendProgress(progressCh, "replacing", 98, info.Size, info.Size)
+	sendFinal(progressCh, UpgradeProgress{Stage: "replacing", Progress: 98, Downloaded: info.Size, Total: info.Size})
 	exePath, err := replaceBinary(binFile)
 	if err != nil {
-		sendError(progressCh, "替换二进制文件失败: "+err.Error())
+		sendFinalError(progressCh, "替换二进制文件失败: "+err.Error())
 		return
 	}
 
-	sendProgress(progressCh, "restarting", 100, info.Size, info.Size)
-	sendProgress(progressCh, "done", 100, info.Size, info.Size)
+	sendFinal(progressCh, UpgradeProgress{Stage: "restarting", Progress: 100, Downloaded: info.Size, Total: info.Size})
+	sendFinal(progressCh, UpgradeProgress{Stage: "done", Progress: 100, Downloaded: info.Size, Total: info.Size})
 
 	time.Sleep(500 * time.Millisecond)
 	// 避免设备 fd 泄漏到新进程
@@ -343,16 +343,18 @@ func sendProgress(ch chan<- UpgradeProgress, stage string, progress int, downloa
 	}
 }
 
-func sendError(ch chan<- UpgradeProgress, errMsg string) {
-	Error("在线升级: ", errMsg)
-	p := UpgradeProgress{
-		Stage: "error",
-		Error: errMsg,
-	}
+func sendFinal(ch chan<- UpgradeProgress, p UpgradeProgress) {
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	select {
 	case ch <- p:
-	default:
+	case <-timer.C:
 	}
+}
+
+func sendFinalError(ch chan<- UpgradeProgress, errMsg string) {
+	Error("在线升级: ", errMsg)
+	sendFinal(ch, UpgradeProgress{Stage: "error", Error: errMsg})
 }
 
 func calcPercent(downloaded, total int64) int {
