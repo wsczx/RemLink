@@ -14,6 +14,7 @@ const challengeTTL = 5 * time.Minute
 type ChallengeStore struct {
 	mu    sync.Mutex
 	items map[string]*challengeItem
+	locks sync.Map // token → *sync.Mutex，串行化同一 token 的恢复
 	ttl   time.Duration
 }
 
@@ -57,6 +58,14 @@ func (s *ChallengeStore) Delete(token string) {
 	s.mu.Lock()
 	delete(s.items, token)
 	s.mu.Unlock()
+}
+
+// 串行化同一 token 的认证恢复
+func (s *ChallengeStore) Lock(token string) func() {
+	v, _ := s.locks.LoadOrStore(token, &sync.Mutex{})
+	m := v.(*sync.Mutex)
+	m.Lock()
+	return m.Unlock
 }
 
 // 清除过期挑战，返回清除数量

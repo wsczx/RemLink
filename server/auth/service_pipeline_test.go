@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,6 +206,32 @@ func TestServiceResume_IgnoresInputUsername(t *testing.T) {
 	result := svc.Resume(first.Token, ChallengeInput{Username: "attacker", OTPCode: "123456"}, nil)
 	assert.Equal(t, StepPass, result.Result)
 	assert.Equal(t, "victim", result.Username, "身份必须取会话原值，忽略请求体的 username")
+}
+
+// 同一 token 的并发恢复必须串行，身份不被交叉污染
+func TestServiceResume_ConcurrentSameToken(t *testing.T) {
+	var order []string
+	Registry.Register("concurrent_group", func() Authenticator {
+		return &orderAuth{name: "concurrent_group", stepName: "otp", order: &order, pending: true}
+	})
+	svc := NewService(testServiceSources(
+		map[string]LoginUser{"alice": {Status: 1}},
+		map[string]json.RawMessage{"concurrent-group": json.RawMessage(`{"step":[{"type":"concurrent_group"}]}`)},
+	))
+	first := svc.Authenticate("", &ConnInfo{Username: "alice", GroupName: "concurrent-group"})
+	assert.Equal(t, StepPending, first.Result)
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := svc.Resume(first.Token, ChallengeInput{OTPCode: "123456"}, nil)
+			assert.Equal(t, StepPass, r.Result)
+			assert.Equal(t, "alice", r.Username)
+		}()
+	}
+	wg.Wait()
 }
 
 // 无效 token 的恢复请求直接失败
