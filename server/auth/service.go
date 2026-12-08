@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"time"
 
 	"github.com/wsczx/remlink/pkg/utils"
 )
@@ -65,6 +67,7 @@ func (s *Service) AuthenticateSSO(token string, conn *ConnInfo, id *SSOIdentity)
 }
 
 func (s *Service) authenticate(token string, conn *ConnInfo, id *SSOIdentity) *PipelineResult {
+	defer s.store.Lock(token)()
 	ctx := s.context(token, conn)
 	if id != nil {
 		sso := ctx.GetSSO()
@@ -98,6 +101,7 @@ func (s *Service) authenticate(token string, conn *ConnInfo, id *SSOIdentity) *P
 
 // 从挂起状态恢复管道：取回中间态 → 应用输入 → 复核用户 → 从断点续跑
 func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *PipelineResult {
+	defer s.store.Lock(token)()
 	ctx, ok := s.store.Get(token)
 	if !ok {
 		return &PipelineResult{Result: StepFail, Err: fmt.Errorf("认证会话已过期或无效")}
@@ -343,6 +347,20 @@ func (s *Service) SSOBrowserMode(ssoType, groupName string) string {
 		return "external"
 	}
 	return ""
+}
+
+// 定时清理过期挑战，随 ctx 退出
+func (s *Service) StartCleanup(ctx context.Context) {
+	ticker := time.NewTicker(challengeTTL)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.store.Cleanup()
+		}
+	}
 }
 
 // 清理过期挑战，返回清理数量
