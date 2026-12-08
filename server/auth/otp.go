@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"sync"
@@ -12,38 +11,27 @@ import (
 	"github.com/xlzd/gotp"
 )
 
-var (
-	userOtpMux = sync.Mutex{}
-	userOtp    = map[string]time.Time{}
-)
-
-// 记录某个来源 IP 在一个时间窗口内的 OTP 发送次数
+// 来源 IP 在一个时间窗口内的发送计数
 type ipOtpWindow struct {
 	count int
 	reset time.Time
 }
 
-// 限制 OTP（邮件/短信）验证码发送频率，防止客户端反复触发认证时无限发送
-type otpLimiterT struct {
+type OTPLimiter interface {
+	SendAllowed(username, remoteAddr string) (allowed bool, waitSeconds int)
+}
+
+type otpLimiterImpl struct {
 	mu    sync.Mutex
 	next  map[string]time.Time    // username → 下次允许发送时间
 	ipWin map[string]*ipOtpWindow // 来源IP → 发送计数窗口
 }
 
-var otpLimiter = otpLimiterT{next: make(map[string]time.Time), ipWin: make(map[string]*ipOtpWindow)}
-
-const (
-	otpResendLimit    = 60 * time.Second // 同一用户重发间隔
-	otpIPWindow       = 1 * time.Minute  // 来源 IP 发送计数窗口
-	otpIPMaxPerWindow = 5                // 窗口内单 IP 最多发送条数（防批量轰炸多用户）
-)
-
-// 检查是否允许向该用户发送 OTP
-func otpSendAllowed(username, remoteAddr string) (bool, int) {
+func (l *otpLimiterImpl) SendAllowed(username, remoteAddr string) (bool, int) {
 	now := time.Now()
-	otpLimiter.mu.Lock()
-	defer otpLimiter.mu.Unlock()
-	if t, ok := otpLimiter.next[username]; ok && now.Before(t) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if t, ok := l.next[username]; ok && now.Before(t) {
 		return false, int(time.Until(t).Seconds())
 	}
 	if remoteAddr != "" {
@@ -51,65 +39,98 @@ func otpSendAllowed(username, remoteAddr string) (bool, int) {
 		if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
 			ip = h
 		}
-		if w, ok := otpLimiter.ipWin[ip]; !ok || now.After(w.reset) {
-			otpLimiter.ipWin[ip] = &ipOtpWindow{count: 1, reset: now.Add(otpIPWindow)}
+		if w, ok := l.ipWin[ip]; !ok || now.After(w.reset) {
+			l.ipWin[ip] = &ipOtpWindow{count: 1, reset: now.Add(otpIPWindow)}
 		} else if w.count >= otpIPMaxPerWindow {
 			return false, 0
 		} else {
 			w.count++
 		}
 	}
-	otpLimiter.next[username] = now.Add(otpResendLimit)
+	l.next[username] = now.Add(otpResendLimit)
 	return true, 0
 }
 
-// 启动后台 goroutine，每 10 秒清理超过 120 秒的旧 OTP 记录
-func StartOtpCleaner(ctx context.Context) {
-	go func() {
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				userOtpMux.Lock()
-				expire := time.Now().Add(-120 * time.Second)
-				for k, v := range userOtp {
-					if v.Before(expire) {
-						delete(userOtp, k)
-					}
-				}
-				userOtpMux.Unlock()
-			}
-		}
-	}()
+// 限流状态进程级共享：同一用户/IP 的发送频率不按认证器实例隔离
+var defaultLimiter = &otpLimiterImpl{
+	next:  make(map[string]time.Time),
+	ipWin: make(map[string]*ipOtpWindow),
 }
 
-func CheckOtp(name, otp, secret string) bool {
+type OTPChecker interface {
+	CheckOtp(name, otp, secret string) bool
+}
+
+// 防重放状态随实例生命周期，惰性清理
+type otpCheckerImpl struct {
+	mu          sync.Mutex
+	used        map[string]time.Time
+	lastCleanup time.Time
+}
+
+func newOTPChecker() *otpCheckerImpl {
+	return &otpCheckerImpl{used: make(map[string]time.Time), lastCleanup: time.Now()}
+}
+
+// 防重放状态须跨认证器实例共享，否则每次建管道都重置导致重放放行
+var defaultChecker = newOTPChecker()
+
+func (c *otpCheckerImpl) CheckOtp(name, otp, secret string) bool {
 	key := fmt.Sprintf("%s:%s", name, otp)
 
-	userOtpMux.Lock()
-	defer userOtpMux.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-	if _, ok := userOtp[key]; ok {
+	if now := time.Now(); now.Sub(c.lastCleanup) > 10*time.Minute {
+		expire := now.Add(-120 * time.Second)
+		for k, v := range c.used {
+			if v.Before(expire) {
+				delete(c.used, k)
+			}
+		}
+		c.lastCleanup = now
+	}
+	if _, ok := c.used[key]; ok {
 		return false
 	}
 
 	totp := gotp.NewDefaultTOTP(secret)
 	now := time.Now().Unix()
-	// 前后 ±60 秒容错
+	// 前后 ±60 秒容错：覆盖 -60, -30, 0, +30, +60
 	verify := totp.Verify(otp, now) ||
 		totp.Verify(otp, now-30) || totp.Verify(otp, now+30) ||
 		totp.Verify(otp, now-60) || totp.Verify(otp, now+60)
 	if verify {
-		userOtp[key] = time.Now()
+		c.used[key] = time.Now()
 	}
 	return verify
 }
 
+const (
+	otpResendLimit    = 60 * time.Second // 同一用户重发间隔
+	otpIPWindow       = 1 * time.Minute  // 来源 IP 发送计数窗口
+	otpIPMaxPerWindow = 5                // 窗口内单 IP 最多发送条数（防批量轰炸多用户）
+)
+
 type OTPAuth struct {
 	NopChallenger
+	limiter OTPLimiter
+	checker OTPChecker
+	sender  OTPSender
+}
+
+// 构造认证器，nil 依赖使用默认实现
+func NewOTPAuth(l OTPLimiter, c OTPChecker, s OTPSender) *OTPAuth {
+	if l == nil {
+		l = defaultLimiter
+	}
+	if c == nil {
+		c = defaultChecker
+	}
+	if s == nil {
+		s = defaultOTPSender{}
+	}
+	return &OTPAuth{limiter: l, checker: c, sender: s}
 }
 
 func (a *OTPAuth) Name() string { return "otp" }
@@ -165,7 +186,7 @@ func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
 	base.Debug("OTP独立窗口模式: user=", ctx.Conn.Username, "code_len=", len(code), "send_otp=", base.GetCfg().SendOtp)
 	if code == "" {
 		if base.GetCfg().SendOtp && !sent {
-			if ok, wait := otpSendAllowed(ctx.Conn.Username, ctx.Conn.RemoteAddr); !ok {
+			if ok, wait := a.limiter.SendAllowed(ctx.Conn.Username, ctx.Conn.RemoteAddr); !ok {
 				if wait > 0 {
 					base.Warn("OTP验证码发送过于频繁，用户:", ctx.Conn.Username, "需等待", wait, "秒")
 				} else {
@@ -173,14 +194,17 @@ func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
 				}
 			} else {
 				base.Info("OTP首次请求，发送验证码到:", ctx.Conn.Username)
-				ctx.GetOTP().Sent = true
-				base.SafeGo(func() { sendOtpToUser(ub) })
+				if err := a.sender.SendOTP(ub); err != nil {
+					base.Error("发送 OTP 失败:", err)
+				} else {
+					ctx.GetOTP().Sent = true
+				}
 			}
 		}
 		return StepPending, nil
 	}
 
-	if !CheckOtp(ub.Username, code, otpSecret) {
+	if !a.checker.CheckOtp(ub.Username, code, otpSecret) {
 		// 保留会话允许重试，锁定计数由上层 LockManager 处理
 		ctx.GetOTP().Code = "" // 清除旧码，等待用户重新输入
 		base.Warn("OTP验证失败：动态码错误 user=", ctx.Conn.Username)
@@ -199,7 +223,6 @@ func (a *OTPAuth) Challenge() *ChallengeInfo {
 	}
 }
 
-// 发送 OTP 的依赖接口，测试可替换为 spy
 type OTPSender interface {
 	SendOTP(info *UserInfo) error
 }
@@ -236,21 +259,4 @@ func (defaultOTPSender) SendOTP(info *UserInfo) error {
 	default:
 		return fmt.Errorf("未知的发送方式: %s", base.GetCfg().SendOtpType)
 	}
-}
-
-var otpSender OTPSender = defaultOTPSender{}
-
-// 替换 OTP 发送实现，供测试注入 spy
-func SetOTPSender(s OTPSender) { otpSender = s }
-
-func sendOtpToUser(info *UserInfo) {
-	if otpSender == nil {
-		base.Warn("OTPSender 未注入，无法发送 OTP")
-		return
-	}
-	if err := otpSender.SendOTP(info); err != nil {
-		base.Error("发送 OTP 失败:", err)
-		return
-	}
-	base.Info(info.Username, "OTP 验证码已发送")
 }
