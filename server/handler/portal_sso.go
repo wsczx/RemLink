@@ -35,7 +35,7 @@ func portalSSOGroup(ssoType string) (string, error) {
 	return "", fmt.Errorf("未找到可用的第三方登录配置")
 }
 
-func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool {
+func (p *PortalService) ssoLogin(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool {
 	if pending == nil {
 		return false
 	}
@@ -79,7 +79,7 @@ func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, p
 	result := p.authSvc.AuthenticateSSO("", &conn, &auth.SSOIdentity{UserID: username, Type: ssoType})
 	switch result.Result {
 	case auth.StepPass:
-		_ = p.portalIssueLoginResponse(w, r, user, result.Info)
+		_ = p.issueLoginResponse(w, r, user, result.Info)
 		// 子域名第三方登录：认证成功后回跳原 WebVPN 子域名；否则回门户首页
 		// redirect 只允许本站注册域（.WebVpnDomain 后缀）内的 https URL，杜绝开放重定向
 		if rp := ssoInfo.Redirect; isSafeRedirect(rp) {
@@ -88,7 +88,7 @@ func (p *PortalService) portalSSOLogin(w http.ResponseWriter, r *http.Request, p
 			http.Redirect(w, r, "/ui/#/portal", http.StatusFound)
 		}
 	case auth.StepPending:
-		sessionID := p.portalSaveChallengeSession(result)
+		sessionID := p.saveChallengeSession(result)
 		http.Redirect(w, r, "/ui/#/portal?session_id="+url.QueryEscape(sessionID)+"&challenge=otp", http.StatusFound)
 	default:
 		if result.Err != nil {

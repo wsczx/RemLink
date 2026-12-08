@@ -158,10 +158,10 @@ func (s *LinkAuthService) resumeSavedAuth(w http.ResponseWriter, r *http.Request
 	return true
 }
 
-// 判断 samlSession 是否可被 SSO token 兑换：
+// 判断会话是否可被 SSO token 兑换：
 // 仅 SSO 流程产生的会话（sso-done/sso-pending/webauth）或带 ForcePwd 标记的
 // 强制改密 pipeline 会话允许；普通管道会话（OTP/RADIUS/SMS 等待）必须拒绝以防冒用
-func isSSOTokenSessionAllowed(s *AuthSession) bool {
+func (s *AuthSession) allowsSSOToken() bool {
 	switch s.Kind {
 	case AuthKindSSODone, AuthKindSSOPending, AuthKindWebAuth:
 		return true

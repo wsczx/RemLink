@@ -217,7 +217,7 @@ func (m *LockManager) ChallengeFail(username, ipaddr string) {
 		return
 	}
 	ls := m.getChallengeLS(ip, username)
-	bumpLockState(ls, cfg.MaxBanCount, cfg.BanResetTime, cfg.LockTime, time.Now())
+	ls.bump(cfg.MaxBanCount, cfg.BanResetTime, cfg.LockTime, time.Now())
 }
 
 // 手动解锁用户
@@ -412,13 +412,11 @@ func (m *LockManager) incrLock(ip, username string, maxCount, resetTime, lockTim
 		}
 	}
 
-	bumpLockState(ls, maxCount, resetTime, lockTime, now)
+	ls.bump(maxCount, resetTime, lockTime, now)
 }
 
-// 累加一个 LockState 的失败计数（锁定状态机，首因子与挑战阶段共用）
-// 锁定到期自动重置；锁定期间忽略；超过 resetTime 未尝试则计数归零
-// 达到 maxCount 则锁定 lockTime 秒
-func bumpLockState(ls *LockState, maxCount, resetTime, lockTime int, now time.Time) {
+// 累加失败计数，锁定到期自动重置，超过 resetTime 未尝试则归零
+func (ls *LockState) bump(maxCount, resetTime, lockTime int, now time.Time) {
 	if ls.Locked && !ls.LockTime.IsZero() && now.After(ls.LockTime) {
 		ls.FailureCount = 0
 		ls.Locked = false

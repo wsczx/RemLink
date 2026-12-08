@@ -21,7 +21,7 @@ func TestIsSSOTokenSessionAllowed(t *testing.T) {
 	}
 	for _, c := range cases {
 		s := &AuthSession{Kind: c.kind, ForcePwd: c.forcePwd}
-		if got := isSSOTokenSessionAllowed(s); got != c.want {
+		if got := s.allowsSSOToken(); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}

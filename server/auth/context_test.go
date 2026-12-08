@@ -9,7 +9,7 @@ import (
 
 func TestMain(m *testing.M) {
 	SetRegistry(NewProviderRegistry())
-	RegisterProviders(Registry)
+	Registry.RegisterBuiltin()
 	os.Exit(m.Run())
 }
 

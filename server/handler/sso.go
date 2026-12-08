@@ -172,7 +172,7 @@ func (h *SSOHandler) completeSSO(w http.ResponseWriter, r *http.Request, state, 
 
 // 优先走门户二次登录；否则建立 SAML 会话并完成跳转
 func (h *SSOHandler) finishSAMLOAuth(w http.ResponseWriter, r *http.Request, state, ssoType, userID string, pending *AuthSession) {
-	if h.portal.portalSSOLogin(w, r, pending, ssoType, userID) {
+	if h.portal.ssoLogin(w, r, pending, ssoType, userID) {
 		return
 	}
 	h.completeSSO(w, r, state, ssoType, pending.GroupName, userID)

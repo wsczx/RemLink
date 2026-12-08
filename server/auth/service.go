@@ -82,7 +82,7 @@ func (s *Service) authenticate(token string, conn *ConnInfo, id *SSOIdentity) *P
 	if err != nil {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
-	InsertForcePwd(pipeline)
+	pipeline.insertForcePwd()
 
 	// 管道含 otp 且首步非 local 时，提前加载用户信息供后续步骤共享
 	if profile.HasStep("otp") && profile.Step[0].Type != "local" {
@@ -133,7 +133,7 @@ func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *P
 	if err != nil {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
-	InsertForcePwd(pipeline)
+	pipeline.insertForcePwd()
 
 	prev := ctx.StepIdx()
 	result, err := pipeline.Resume(ctx, prev)

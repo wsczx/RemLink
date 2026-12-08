@@ -14,7 +14,6 @@ func TestFlowUsername_LockSemantics(t *testing.T) {
 	const reparsedUser = "alice-ldap" // 续跑时管道可能解析出的不同身份
 
 	fl := &Flow{
-		Conn:     auth.ConnInfo{Username: firstUser},
 		Username: firstUser,
 		Result: &auth.PipelineResult{
 			Username:  reparsedUser, // 续跑解析身份不等于首认证身份

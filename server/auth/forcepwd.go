@@ -2,8 +2,8 @@ package auth
 
 import "fmt"
 
-// 在管道首个 local 步骤之后插入强制改密步骤
-func InsertForcePwd(p *Pipeline) {
+// 在首个 local 步骤之后插入强制改密
+func (p *Pipeline) insertForcePwd() {
 	for i, step := range p.Steps {
 		if step.Name() == "local" {
 			factory, ok := Registry.GetFactory("forcepwd")

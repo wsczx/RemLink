@@ -55,7 +55,7 @@ func (a *App) Init(ver, commit, buildDate string) {
 	base.SetVersion(ver, commit, buildDate)
 	a.registry = auth.NewProviderRegistry()
 	auth.SetRegistry(a.registry)
-	auth.RegisterProviders(a.registry)
+	a.registry.RegisterBuiltin()
 	base.ValidateConfigMetas()
 	base.Start()
 }

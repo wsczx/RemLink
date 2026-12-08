@@ -11,7 +11,7 @@ func TestAllProvidersRegistered(t *testing.T) {
 	ast := assert.New(t)
 
 	r := NewProviderRegistry()
-	RegisterProviders(r)
+	r.RegisterBuiltin()
 
 	for _, p := range providers {
 		ast.True(r.IsRegistered(p.Name), "认证器 %q 未注册", p.Name)
@@ -24,7 +24,7 @@ func TestAllProvidersRegistered(t *testing.T) {
 func TestAllProvidersBuildPipeline(t *testing.T) {
 	ast := assert.New(t)
 
-	RegisterProviders(Registry)
+	Registry.RegisterBuiltin()
 
 	for _, p := range providers {
 		profile := GroupAuthProfile{Step: []AuthMethodConfig{{Type: p.Name}}}

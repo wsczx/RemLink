@@ -214,7 +214,7 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 
 	// SSO token 仅能兑换 SSO 流程产生的会话
 	// 拒绝把 OTP-pending 等认证管道会话的 id 当作 SSO token 重放冒用
-	if !isSSOTokenSessionAllowed(samlSession) {
+	if !samlSession.allowsSSOToken() {
 		base.Error("SSO token 指向非 SSO 会话，已拒绝: kind=", samlSession.Kind)
 		w.WriteHeader(http.StatusUnauthorized)
 		return

@@ -15,7 +15,7 @@ import (
 
 func TestMain(m *testing.M) {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	auth.RegisterProviders(auth.Registry)
+	auth.Registry.RegisterBuiltin()
 	base.ReinitLog()
 	os.Exit(m.Run())
 }

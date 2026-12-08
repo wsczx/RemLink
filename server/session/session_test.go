@@ -16,7 +16,7 @@ var testAuthSvc *auth.Service
 
 func init() {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	auth.RegisterProviders(auth.Registry)
+	auth.Registry.RegisterBuiltin()
 	SetPayloads(NewBufferPool())
 	sources := &auth.Sources{
 		Users:        fakeAuthUsers{},

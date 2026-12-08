@@ -205,24 +205,6 @@ var accept_challenge = `<?xml version="1.0" encoding="UTF-8"?>
     </auth>
 </config-auth>`
 
-// 动态分流域名配置模板
-var ds_domains_xml = `
-<?xml version="1.0" encoding="UTF-8"?>
-<config-auth client="vpn" type="complete" aggregate-auth-version="2">
-    <config client="vpn" type="private">
-        <opaque is-for="vpn-client">
-            <custom-attr>
-            {{if .DsExcludeDomains}}
-               <dynamic-split-exclude-domains><![CDATA[{{.DsExcludeDomains}},]]></dynamic-split-exclude-domains>
-            {{else if .DsIncludeDomains}}
-               <dynamic-split-include-domains><![CDATA[{{.DsIncludeDomains}}]]></dynamic-split-include-domains>
-            {{end}}
-            </custom-attr>
-        </opaque>
-    </config>
-</config-auth>
-`
-
 // SAML 认证成功/失败页共享样式；图标色与 h1 字号按场景覆盖
 const samlPageCSS = `
         body {

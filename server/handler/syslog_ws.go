@@ -136,14 +136,14 @@ func (c *SyslogClient) writeLoop() {
 	}
 }
 
-// 启动系统日志实时推送 Hub
-func StartSyslogHub(ctx context.Context, hub *SyslogHub) {
-	go hub.Run(ctx)
-	go broadcastSyslogLoop(ctx, hub)
+// 启动系统日志实时推送
+func (h *SyslogHub) start(ctx context.Context) {
+	go h.Run(ctx)
+	go h.broadcastLoop(ctx)
 }
 
 // 监听系统日志广播通道
-func broadcastSyslogLoop(ctx context.Context, hub *SyslogHub) {
+func (h *SyslogHub) broadcastLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -161,7 +161,7 @@ func broadcastSyslogLoop(ctx context.Context, hub *SyslogHub) {
 				continue
 			}
 			select {
-			case hub.broadcast <- data:
+			case h.broadcast <- data:
 			default:
 				// 广播通道满则丢弃（非关键）
 			}

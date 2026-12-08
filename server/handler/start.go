@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 
 	"github.com/wsczx/remlink/admin"
@@ -18,7 +19,10 @@ import (
 	"github.com/wsczx/remlink/webvpn"
 )
 
-var started atomic.Bool
+var (
+	started atomic.Bool
+	auditWg sync.WaitGroup
+)
 
 // 聚合本进程全部监听服务实例，停止时由 App 显式关闭
 type Servers struct {
@@ -130,8 +134,12 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	}
 
 	// 系统日志 WebSocket Hub 与审计批量写入
-	StartSyslogHub(ctx, services.SyslogHub)
-	base.SafeGo(func() { tunnel.LogAuditBatch(ctx, services.AccessAudit) })
+	services.SyslogHub.start(ctx)
+	auditWg.Add(1)
+	base.SafeGo(func() {
+		defer auditWg.Done()
+		services.AccessAudit.RunBatch(ctx)
+	})
 
 	adminSrv, err = admin.StartAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		HandleSyslogWS(services.SyslogHub, w, r)
@@ -157,6 +165,7 @@ func Stop(services Services) {
 	services.AuthSessions.Stop() // 停止认证会话管理器
 	services.Locks.Stop()        // 停止防暴力破解清理协程
 	services.Webvpn.Stop()       // 停止 WebVPN 子系统
+	auditWg.Wait()               // 等审计协程刷盘完成，避免写已关闭的库
 	dbdata.Stop()                // 停止数据库
 	tunnel.DestroyVtap()         // 销毁虚拟网卡
 	services.Sessions.StopFakeDNS()

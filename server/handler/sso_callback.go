@@ -44,7 +44,7 @@ func ssoAuthorize(cb ssoCallback, userID string) error {
 
 // 处理 SSO 回调公共流程：参数校验 → state 校验（防重放/IP 绑定）→
 // 换取用户 → 访问控制 → 完成登录
-func (h *SSOHandler) ssoCallbackHandler(w http.ResponseWriter, r *http.Request, ssoType, name string) {
+func (h *SSOHandler) callback(w http.ResponseWriter, r *http.Request, ssoType, name string) {
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 

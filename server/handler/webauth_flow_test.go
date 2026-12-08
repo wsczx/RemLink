@@ -82,5 +82,5 @@ func TestWebAuthSessionAllowedForSSOToken(t *testing.T) {
 	require.NoError(t, err)
 	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
 	pending.Kind = AuthKindWebAuth
-	assert.True(t, isSSOTokenSessionAllowed(pending))
+	assert.True(t, pending.allowsSSOToken())
 }

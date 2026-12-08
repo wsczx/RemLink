@@ -183,17 +183,15 @@ func (l *LogBatch) Reset() {
 	l.Logs = []AccessAuditRecord{}
 }
 
-// 开启批量写入数据功能
-func LogAuditBatch(ctx context.Context, audit *AccessAudit) {
+// 运行审计批量写入，随 ctx 退出
+func (a *AccessAudit) RunBatch(ctx context.Context) {
 	if base.GetCfg().AuditInterval < 0 {
 		return
 	}
-	aa := audit
-	aa.Start()
+	a.Start()
 
-	// 启动定期清理过期审计去重条目和闲置 TCP 流（随 ctx 取消）
-	base.SafeGo(func() { auditMapCleanupLoop(ctx, audit) })
-	base.SafeGo(func() { tcpStreamCleanupLoop(ctx, audit) })
+	base.SafeGo(func() { a.cleanupAuditMap(ctx) })
+	base.SafeGo(func() { a.cleanupTCPStreams(ctx) })
 
 	var (
 		limit   = 100 // 超过上限批量写入数据表
@@ -207,18 +205,18 @@ func LogAuditBatch(ctx context.Context, audit *AccessAudit) {
 		select {
 		case <-ctx.Done():
 			// 退出前刷盘，避免丢失待写入审计
-			aa.Batch.Write()
+			a.Batch.Write()
 			return
-		case record = <-aa.Batch.LogChan:
-			aa.Batch.appendAudit(record)
-			if len(aa.Batch.Logs) >= limit {
+		case record = <-a.Batch.LogChan:
+			a.Batch.appendAudit(record)
+			if len(a.Batch.Logs) >= limit {
 				if !outTime.Stop() {
 					<-outTime.C
 				}
-				aa.Batch.Write()
+				a.Batch.Write()
 			}
 		case <-outTime.C:
-			aa.Batch.Write()
+			a.Batch.Write()
 		}
 	}
 }
@@ -324,8 +322,8 @@ func (a *AccessAudit) log(userName, groupName string, pl *session.Payload) {
 	}
 }
 
-// 定期清理闲置 TCP 流，避免依赖后续数据包触发回收
-func tcpStreamCleanupLoop(ctx context.Context, audit *AccessAudit) {
+// 定期清理闲置 TCP 流
+func (a *AccessAudit) cleanupTCPStreams(ctx context.Context) {
 	ticker := time.NewTicker(tcpStreamIdleExpiry / 2)
 	defer ticker.Stop()
 	for {
@@ -333,17 +331,16 @@ func tcpStreamCleanupLoop(ctx context.Context, audit *AccessAudit) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			aa := audit
-			if aa == nil || aa.Payload == nil || aa.Payload.TCPStreams == nil {
+			if a.Payload.TCPStreams == nil {
 				return
 			}
-			aa.Payload.TCPStreams.cleanup(time.Now())
+			a.Payload.TCPStreams.cleanup(time.Now())
 		}
 	}
 }
 
-// 定期清理过期的审计去重条目，防止内存泄漏
-func auditMapCleanupLoop(ctx context.Context, audit *AccessAudit) {
+// 定期清理过期的审计去重条目
+func (a *AccessAudit) cleanupAuditMap(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -351,19 +348,15 @@ func auditMapCleanupLoop(ctx context.Context, audit *AccessAudit) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			aa := audit
-			if aa == nil || aa.Payload == nil {
-				return
-			}
 			now := utils.NowSec().Unix()
 			interval := int64(base.GetCfg().AuditInterval)
 			if interval <= 0 {
 				continue
 			}
 			expireBefore := now - interval*2 // 保留 2 倍间隔的余量
-			aa.Payload.IpAuditMap.Range(func(k, v any) bool {
+			a.Payload.IpAuditMap.Range(func(k, v any) bool {
 				if ts, ok := v.(int64); ok && ts < expireBefore {
-					aa.Payload.IpAuditMap.Delete(k)
+					a.Payload.IpAuditMap.Delete(k)
 				}
 				return true
 			})

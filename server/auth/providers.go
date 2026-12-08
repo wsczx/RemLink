@@ -1,7 +1,7 @@
 package auth
 
 // 全部内置认证器工厂的显式列表
-// 注册由 RegisterProviders 在 app.Init 阶段执行（须早于配置解析）；测试需自行调用完成装配
+// 注册在 app.Init 阶段执行（须早于配置解析）；测试需自行调用完成装配
 var providers = []struct {
 	Name string
 	New  func() Authenticator
@@ -19,8 +19,8 @@ var providers = []struct {
 	{"wxwork", func() Authenticator { return &WXWorkAuth{} }},
 }
 
-// 将全部内置认证器工厂注册到 r。已注册的会被跳过
-func RegisterProviders(r *ProviderRegistry) {
+// 注册全部内置认证器工厂，已注册的跳过
+func (r *ProviderRegistry) RegisterBuiltin() {
 	for _, p := range providers {
 		if r.IsRegistered(p.Name) {
 			continue

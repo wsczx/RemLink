@@ -137,7 +137,7 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		p.locks.Success(username, r.RemoteAddr)
-		resp := p.portalIssueLoginResponse(w, r, portalUser, "首次登录修改密码成功")
+		resp := p.issueLoginResponse(w, r, portalUser, "首次登录修改密码成功")
 		if resp.Code != 0 {
 			portalError(w, resp.Msg)
 			return

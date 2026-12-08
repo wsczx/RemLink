@@ -178,7 +178,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "auth-session-id", Value: sessionID})
 		w := httptest.NewRecorder()
 
-		svc.LinkAuthOTP(w, req)
+		svc.OTP(w, req)
 
 		ast.Equal(http.StatusOK, w.Code)
 		_, err := authSessions.Get(sessionID)
@@ -201,7 +201,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "auth-session-id", Value: sessionID2})
 		w := httptest.NewRecorder()
 
-		svc.LinkAuthOTP(w, req)
+		svc.OTP(w, req)
 
 		ast.Equal(http.StatusOK, w.Code)
 		// OTP 错误返回 StepPending 重试（tpl_otp 渲染），包含 "动态码错误" 提示
@@ -224,7 +224,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "auth-session-id", Value: "invalid-session"})
 		w := httptest.NewRecorder()
 
-		svc.LinkAuthOTP(w, req)
+		svc.OTP(w, req)
 
 		ast.Equal(http.StatusUnauthorized, w.Code)
 	})
@@ -242,7 +242,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		req := httptest.NewRequest("POST", "/otp-verification", bytes.NewReader(reqBody))
 		w := httptest.NewRecorder()
 
-		svc.LinkAuthOTP(w, req)
+		svc.OTP(w, req)
 
 		ast.Equal(http.StatusUnauthorized, w.Code)
 	})

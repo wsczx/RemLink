@@ -24,6 +24,8 @@ func TestBase2Domain(t *testing.T) {
 
 func TestCookieDomain(t *testing.T) {
 	ast := assert.New(t)
+	origDomain := base.GetCfg().WebVpnDomain
+	t.Cleanup(func() { base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = origDomain }) })
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.WebVpnDomain = "wv.example.com"
 	})
@@ -50,6 +52,8 @@ func TestCookieDomain(t *testing.T) {
 // grant 写入与清除共用此域规则
 func TestWildcardDomain(t *testing.T) {
 	ast := assert.New(t)
+	origDomain := base.GetCfg().WebVpnDomain
+	t.Cleanup(func() { base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = origDomain }) })
 	base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = "wv.example.com" })
 	ast.Equal(".example.com", wildcardDomain())
 

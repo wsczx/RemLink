@@ -22,7 +22,7 @@ type dnsQueryCtx struct {
 
 // 校验报文、判定目标 DNS 服务器并解析查询，失败时不拦截
 // v4/v6 统一提取五元组与 DNS 载荷
-func parseDNSQueryPacket(c *ConnSession, pl *Payload) (dnsQueryCtx, bool) {
+func (c *ConnSession) parseDNSQuery(pl *Payload) (dnsQueryCtx, bool) {
 	var ctx dnsQueryCtx
 	rp := c.ConnSettings
 	if c.FakeDNS == nil || !rp.EnableFakeDNS {

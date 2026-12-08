@@ -1147,7 +1147,7 @@ func TestPortalLoginOnWebVpnSubdomainSkipsPortalCookie(t *testing.T) {
 	req.Header.Set("X-Forwarded-Proto", "https")
 
 	rec := httptest.NewRecorder()
-	testPortal.portalIssueLoginResponse(rec, req, &dbdata.User{Username: "alice"}, "test")
+	testPortal.issueLoginResponse(rec, req, &dbdata.User{Username: "alice"}, "test")
 
 	var hasPortal, hasGrant bool
 	for _, c := range rec.Result().Cookies() {
@@ -1165,7 +1165,7 @@ func TestPortalLoginOnWebVpnSubdomainSkipsPortalCookie(t *testing.T) {
 	req2.Host = "mv.example.com"
 	req2.Header.Set("X-Forwarded-Proto", "https")
 	rec2 := httptest.NewRecorder()
-	testPortal.portalIssueLoginResponse(rec2, req2, &dbdata.User{Username: "alice"}, "test")
+	testPortal.issueLoginResponse(rec2, req2, &dbdata.User{Username: "alice"}, "test")
 	var hasPortal2 bool
 	for _, c := range rec2.Result().Cookies() {
 		if c.Name == portalCookieName {

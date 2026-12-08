@@ -35,10 +35,12 @@ func TestJwtNotBefore(t *testing.T) {
 	_, err = GetJwtData(token)
 	assert.Nil(err, "本次启动后签发的令牌应通过")
 
-	jwtNotBefore = now + 1
+	jwtNotBefore = time.Now().Unix() + 2 // 必定晚于签发时刻，避免跨秒边界
 	_, err = GetJwtData(token)
 	assert.Error(err, "早于本次启动签发的令牌应被拒绝")
-	assert.Contains(err.Error(), "已吊销")
+	if err != nil {
+		assert.Contains(err.Error(), "已吊销")
+	}
 
 	jwtNotBefore = now
 	newToken, err := SetJwtData(map[string]any{"key": "value"}, now+3600)

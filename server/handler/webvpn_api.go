@@ -95,8 +95,8 @@ type PortalLoginEndpoint struct {
 }
 
 // 子域下是否放行门户登录接口
-func isPortalLoginEndpoint(p *PortalService, path, method string) bool {
-	for _, ep := range PortalLoginEndpoints(p) {
+func (p *PortalService) isLoginEndpoint(path, method string) bool {
+	for _, ep := range p.LoginEndpoints() {
 		if ep.Path == path && ep.Method == method {
 			return true
 		}

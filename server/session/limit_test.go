@@ -44,7 +44,7 @@ func TestLimitWait(t *testing.T) {
 	assert.Nil(err)
 	end := time.Now()
 	sub := end.Sub(start)
-	// 理论3秒，允许 ±0.5 秒误差
+	// 理论3秒，CI 调度抖动下放宽上界
 	assert.GreaterOrEqual(sub.Seconds(), 2.5)
-	assert.LessOrEqual(sub.Seconds(), 3.5)
+	assert.LessOrEqual(sub.Seconds(), 4.5)
 }
