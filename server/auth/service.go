@@ -103,6 +103,8 @@ func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *P
 		return &PipelineResult{Result: StepFail, Err: fmt.Errorf("认证会话已过期或无效")}
 	}
 
+	// 身份以会话为准，恢复阶段不接受请求体重置；SSO 身份经 id 单独注入
+	input.Username = ""
 	s.applyInput(ctx, input)
 	if id != nil {
 		sso := ctx.GetSSO()

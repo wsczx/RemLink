@@ -318,7 +318,8 @@ func (s *WebAuthService) Step(w http.ResponseWriter, r *http.Request) {
 	if req.Password != "" {
 		pending.Conn.Password = req.Password
 	}
-	if req.Username != "" {
+	resuming := s.authSvc.HasChallenge(state) && (req.OtpCode != "" || req.SmsCode != "")
+	if !resuming && req.Username != "" {
 		pending.Conn.Username = req.Username
 		pending.Username = req.Username
 	}
@@ -349,7 +350,7 @@ func (s *WebAuthService) Step(w http.ResponseWriter, r *http.Request) {
 		TLS:         pending.Conn.TLS,
 	}
 	// 已挂起挑战且本轮提交验证码即为断点恢复，否则为首次认证
-	if s.authSvc.HasChallenge(state) && (req.OtpCode != "" || req.SmsCode != "") {
+	if resuming {
 		s.ResumeDispatch(w, r, state, pending, username, input)
 	} else {
 		s.Dispatch(w, r, state, pending, username, input)
