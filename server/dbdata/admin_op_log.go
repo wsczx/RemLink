@@ -56,11 +56,11 @@ func (st *AdminOpLogStore) AdminLog(opType, opTarget, detail, clientIP string) {
 		ClientIp:  clientIP,
 	}
 
-	adminOpLogPool.JobQueue <- func() {
+	adminOpLogPool.Submit(func() {
 		if err := st.Insert(&logEntry); err != nil {
 			base.Error("写入管理员操作日志失败:", err)
 		}
-	}
+	})
 }
 
 // 清除管理员操作日志

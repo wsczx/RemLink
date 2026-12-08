@@ -206,15 +206,12 @@ func (ua *UserActLogProcess) Add(u UserActLog, userAgent string, isPortal ...boo
 	u.PlatformVersion = substr(u.PlatformVersion, 0, 128)
 	u.Info = substr(u.Info, 0, 255)
 
-	// 异步落库：队列满时丢弃本条
-	select {
-	case UserActLogIns.Pool.JobQueue <- func() {
-		err := ua.database().Insert(u)
-		if err != nil {
+	// 异步落库：队列满或已关闭时丢弃本条
+	if !UserActLogIns.Pool.Submit(func() {
+		if err := ua.database().Insert(u); err != nil {
 			base.Error("Add UserActLog error: ", err)
 		}
-	}:
-	default:
+	}) {
 		base.Warn("UserActLog 队列已满，丢弃本条审计日志: ", u.Username)
 	}
 }

@@ -154,11 +154,7 @@ func (a *AccessAudit) Add(userName, groupName string, pl *session.Payload) {
 		session.Payloads.PutPayload(pl)
 		return
 	}
-	select {
-	case a.Payload.Pool.JobQueue <- func() {
-		a.log(userName, groupName, pl)
-	}:
-	default:
+	if !a.Payload.Pool.Submit(func() { a.log(userName, groupName, pl) }) {
 		session.Payloads.PutPayload(pl)
 		base.Error("AccessAudit: AuditPayload channel is full")
 	}
@@ -190,8 +186,8 @@ func (a *AccessAudit) RunBatch(ctx context.Context) {
 	}
 	a.Start()
 
-	base.SafeGo(func() { a.cleanupAuditMap(ctx) })
-	base.SafeGo(func() { a.cleanupTCPStreams(ctx) })
+	go a.cleanupAuditMap(ctx)
+	go a.cleanupTCPStreams(ctx)
 
 	var (
 		limit   = 100 // 超过上限批量写入数据表
@@ -204,9 +200,17 @@ func (a *AccessAudit) RunBatch(ctx context.Context) {
 		outTime.Reset(time.Second * 1)
 		select {
 		case <-ctx.Done():
-			// 退出前刷盘，避免丢失待写入审计
-			a.Batch.Write()
-			return
+			// 停止接收新任务并等在途审计投递完成，再排空队列刷盘
+			a.Payload.Pool.Release()
+			for {
+				select {
+				case record = <-a.Batch.LogChan:
+					a.Batch.appendAudit(record)
+				default:
+					a.Batch.Write()
+					return
+				}
+			}
 		case record = <-a.Batch.LogChan:
 			a.Batch.appendAudit(record)
 			if len(a.Batch.Logs) >= limit {
