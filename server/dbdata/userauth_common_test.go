@@ -1,12 +1,14 @@
 package dbdata
 
 import (
+	"encoding/json"
 	"path"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/security"
 )
 
 func setupUserAuthTest(t *testing.T) {
@@ -209,4 +211,45 @@ func TestResolveProviderConfigMap(t *testing.T) {
 		_, err := resolveProviderConfigMap(g, "wxwork", "企微")
 		assert.Error(err)
 	})
+}
+
+// 配置解析必须注入 DB，否则同步落库时 nil 解引用
+func TestResolveExternalConfig_HasDB(t *testing.T) {
+	setupUserAuthTest(t)
+	providers := []struct {
+		name, typ, cfg string
+		resolve        func(*Group) (any, error)
+	}{
+		{"db-ldap", "ldap", `{"addr":"127.0.0.1:389","bind_name":"cn=admin,dc=x,dc=com","bind_pwd":"p","base_dn":"dc=x,dc=com","object_class":"person","search_attr":"uid"}`,
+			func(g *Group) (any, error) { return Groups.ResolveLdapConfig(g) }},
+		{"db-wxwork", "wxwork", `{"corp_id":"c","agent_id":"a","secret":"s"}`,
+			func(g *Group) (any, error) { return Groups.ResolveWxworkConfig(g) }},
+		{"db-feishu", "feishu", `{"app_id":"a","app_secret":"s"}`,
+			func(g *Group) (any, error) { return Groups.ResolveFeishuConfig(g) }},
+		{"db-dingtalk", "dingtalk", `{"client_id":"c","client_secret":"s"}`,
+			func(g *Group) (any, error) { return Groups.ResolveDingtalkConfig(g) }},
+	}
+	for _, p := range providers {
+		t.Run(p.typ, func(t *testing.T) {
+			assert.NoError(t, Providers.Set(&Provider{Name: p.name, Type: p.typ, Status: 1,
+				Config: security.EncryptedJSON[json.RawMessage]{Data: json.RawMessage(p.cfg)}}))
+			g := &Group{Name: "db-group-" + p.typ, AuthProfile: []byte(
+				`{"step":[{"type":"` + p.typ + `","provider":"` + p.name + `"}]}`)}
+			cfg, err := p.resolve(g)
+			assert.NoError(t, err)
+			if !assert.NotNil(t, cfg) {
+				return
+			}
+			switch v := cfg.(type) {
+			case *AuthLdap:
+				assert.NotNil(t, v.db)
+			case *AuthWXwork:
+				assert.NotNil(t, v.db)
+			case *AuthFeishu:
+				assert.NotNil(t, v.db)
+			case *AuthDingtalk:
+				assert.NotNil(t, v.db)
+			}
+		})
+	}
 }

@@ -295,7 +295,7 @@ func TestBuildDirectoryTree(t *testing.T) {
 		t.Fatalf("根节点数 = %d, want 3: %#v", len(tree), tree)
 	}
 	if tree[0].Name != "全员组" || tree[0].Type != "group" {
-		t.Fatalf("排序后首节点应为空中组，实得 %#v", tree[0])
+		t.Fatalf("排序后首节点应为全员组，实得 %#v", tree[0])
 	}
 	if tree[1].Name != "研发" || len(tree[1].Children) != 1 {
 		t.Fatalf("研发节点应有一个子组，实得 %#v", tree[1])

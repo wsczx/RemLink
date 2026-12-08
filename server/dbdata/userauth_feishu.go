@@ -117,7 +117,7 @@ func (st *GroupStore) ResolveFeishuConfig(g *Group) (*AuthFeishu, error) {
 		return nil, err
 	}
 
-	result := &AuthFeishu{}
+	result := &AuthFeishu{db: st.database()}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.FeishuConfig); err != nil {
 		return nil, err
 	}

@@ -89,7 +89,7 @@ func (st *GroupStore) ResolveDingtalkConfig(g *Group) (*AuthDingtalk, error) {
 		return nil, err
 	}
 
-	result := &AuthDingtalk{}
+	result := &AuthDingtalk{db: st.database()}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.DingtalkConfig); err != nil {
 		return nil, err
 	}

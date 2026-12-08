@@ -64,6 +64,9 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 		}
 	}
 
+	if len(remote) == 0 {
+		return fmt.Errorf("LDAP 用户全部被筛选规则过滤，组: %s（请检查部门/组/用户配置）", g.Name)
+	}
 	return syncExternalUsers(a.db, g, "ldap", "LDAP", remote, needOTP, nil, true)
 }
 
@@ -74,7 +77,7 @@ func (st *GroupStore) ResolveLdapConfig(g *Group) (*AuthLdap, error) {
 		return nil, err
 	}
 
-	result := &AuthLdap{}
+	result := &AuthLdap{db: st.database()}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.LDAPConfig); err != nil {
 		return nil, err
 	}
