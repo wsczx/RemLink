@@ -55,7 +55,7 @@ func TestParseDNSQueryPacket_AcceptsValidV4Query(t *testing.T) {
 	c := newDNSQuerySession(t)
 	pkt := buildV4DNSQuery(t, "8.8.8.8", 53, "www.example.com", dns.TypeA)
 
-	ctx, ok := parseDNSQueryPacket(c, dnsPayload(pkt))
+	ctx, ok := c.parseDNSQuery(dnsPayload(pkt))
 	ast.True(ok)
 	ast.Equal("www.example.com", ctx.domain)
 	ast.Equal(uint16(dns.TypeA), ctx.qType)
@@ -90,7 +90,7 @@ func TestParseDNSQueryPacket_RejectsMalformed(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, ok := parseDNSQueryPacket(c, tc.pl)
+			_, ok := c.parseDNSQuery(tc.pl)
 			assert.False(t, ok, "应拒绝该报文")
 		})
 	}
@@ -102,12 +102,12 @@ func TestParseDNSQueryPacket_RespectsEnableFakeDNS(t *testing.T) {
 	pkt := buildV4DNSQuery(t, "8.8.8.8", 53, "www.example.com", dns.TypeA)
 
 	c.ConnSettings.EnableFakeDNS = false
-	_, ok := parseDNSQueryPacket(c, dnsPayload(pkt))
+	_, ok := c.parseDNSQuery(dnsPayload(pkt))
 	ast.False(ok, "未启用 FakeDNS 不解析")
 
 	c.ConnSettings.EnableFakeDNS = true
 	c.FakeDNS = nil
-	_, ok = parseDNSQueryPacket(c, dnsPayload(pkt))
+	_, ok = c.parseDNSQuery(dnsPayload(pkt))
 	ast.False(ok, "FakeDNS 实例未注入不解析")
 }
 

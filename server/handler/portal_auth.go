@@ -26,7 +26,7 @@ func (p *PortalService) Login(w http.ResponseWriter, r *http.Request) {
 		portalRecordFail(r, req.Username, "[门户]参数解析失败")
 		return
 	}
-	resp := p.portalStartAuth(w, req.Username, req.Password, r)
+	resp := p.startAuth(w, req.Username, req.Password, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
 		portalRecordFail(r, req.Username, "[门户]"+resp.Msg, resp.IsLocked)
@@ -49,7 +49,7 @@ func (p *PortalService) Verify(w http.ResponseWriter, r *http.Request) {
 		portalError(w, "参数错误")
 		return
 	}
-	resp := p.portalResumeAuth(w, req.SessionID, req.Code, r)
+	resp := p.resumeAuth(w, req.SessionID, req.Code, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
 		portalRecordFail(r, "", "[门户]"+resp.Msg)
@@ -99,7 +99,7 @@ type portalAuthResponse struct {
 	IsLocked bool `json:"-"` // 是否因账号/IP 被锁定而失败，用于日志限频
 }
 
-func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, password string, r *http.Request) portalAuthResponse {
+func (p *PortalService) startAuth(w http.ResponseWriter, username, password string, r *http.Request) portalAuthResponse {
 	if username == "" || len(password) < 1 {
 		return portalAuthError("用户名或密码错误")
 	}
@@ -143,7 +143,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 						lastErr = err
 						return
 					}
-					finalResp = p.portalIssueLoginResponse(w, r, portalUser, fl.Result.Info)
+					finalResp = p.issueLoginResponse(w, r, portalUser, fl.Result.Info)
 				},
 				OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 					if fl.Result.Err != nil {
@@ -152,7 +152,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 					}
 				},
 				OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
-					sessionID := p.portalSaveChallengeSession(fl.Result)
+					sessionID := p.saveChallengeSession(fl.Result)
 					finalResp = portalChallengeResponse(sessionID, fl.Result)
 				},
 			},
@@ -175,7 +175,7 @@ func (p *PortalService) portalStartAuth(w http.ResponseWriter, username, passwor
 	return portalAuthError("用户名或密码错误")
 }
 
-func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code string, r *http.Request) portalAuthResponse {
+func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string, r *http.Request) portalAuthResponse {
 	if sessionID == "" || code == "" {
 		return portalAuthError("参数不能为空")
 	}
@@ -209,7 +209,7 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 					resp = portalAuthError(err.Error())
 					return
 				}
-				resp = p.portalIssueLoginResponse(w, r, portalUser, fl.Result.Info)
+				resp = p.issueLoginResponse(w, r, portalUser, fl.Result.Info)
 			},
 			OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				if fl.Result.Err != nil {
@@ -238,7 +238,7 @@ func (p *PortalService) portalResumeAuth(w http.ResponseWriter, sessionID, code 
 	return portalAuthError("验证失败")
 }
 
-func (p *PortalService) portalSaveChallengeSession(result *auth.PipelineResult) string {
+func (p *PortalService) saveChallengeSession(result *auth.PipelineResult) string {
 	sessionID := result.Token
 	if sessionID == "" {
 		sessionID = GenerateSessionID()
@@ -264,7 +264,7 @@ func portalChallengeResponse(sessionID string, result *auth.PipelineResult) port
 	return portalAuthResponse{Data: view.ToPortalJSON(sessionID)}
 }
 
-func (p *PortalService) portalIssueLoginResponse(w http.ResponseWriter, r *http.Request, user *dbdata.User, logInfo string) portalAuthResponse {
+func (p *PortalService) issueLoginResponse(w http.ResponseWriter, r *http.Request, user *dbdata.User, logInfo string) portalAuthResponse {
 	groupName := ""
 	if len(user.Groups) > 0 {
 		groupName = user.Groups[0]

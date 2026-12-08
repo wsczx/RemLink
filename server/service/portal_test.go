@@ -14,7 +14,7 @@ var testAuthSvc *auth.Service
 
 func init() {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	auth.RegisterProviders(auth.Registry)
+	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
 	sources := &auth.Sources{
 		Users:        &dbdata.AuthUsers{},

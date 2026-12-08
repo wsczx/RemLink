@@ -81,7 +81,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p.locks.Success(req.Phone, r.RemoteAddr)
-	resp := p.portalIssueLoginResponse(w, r, user, "短信验证码登录成功")
+	resp := p.issueLoginResponse(w, r, user, "短信验证码登录成功")
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
 		portalRecordFail(r, user.Username, "门户登录失败")

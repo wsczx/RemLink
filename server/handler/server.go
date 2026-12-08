@@ -122,9 +122,9 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/", services.LinkAuth.Handle).Methods(http.MethodPost)
 	r.HandleFunc("/portal", services.Portal.Home).Methods(http.MethodGet)
 	r.HandleFunc("/portal/", services.Portal.Home).Methods(http.MethodGet)
-	// 子域名登录可放行的门户接口：与 WebVpnHandler 的放行判断共用 PortalLoginEndpoints 单一来源，
-	// 新增子域名登录必需的门户接口只需改 PortalLoginEndpoints（webvpn.go）
-	for _, ep := range PortalLoginEndpoints(services.Portal) {
+	// 子域名登录可放行的门户接口：与 WebVpnHandler 的放行判断共用 LoginEndpoints 单一来源，
+	// 新增子域名登录必需的门户接口只需改 LoginEndpoints（webvpn.go）
+	for _, ep := range services.Portal.LoginEndpoints() {
 		r.HandleFunc(ep.Path, ep.Handler).Methods(ep.Method)
 	}
 	r.HandleFunc("/portal/api/my_groups", services.Portal.MyGroups).Methods(http.MethodGet)
@@ -158,7 +158,7 @@ func initRoute(services Services) http.Handler {
 	r.PathPrefix("/ui/").Handler(services.Admin.ServeUI())
 	r.HandleFunc("/CSCOSSLC/tunnel", services.Tunnel.OpenCSTP).Methods(http.MethodConnect)
 	r.HandleFunc("/otp_qr", services.LinkAuth.OTPQR).Methods(http.MethodGet)
-	r.HandleFunc("/otp-verification", services.LinkAuth.LinkAuthOTP).Methods(http.MethodPost)
+	r.HandleFunc("/otp-verification", services.LinkAuth.OTP).Methods(http.MethodPost)
 	// 添加Cisco AnyConnect兼容的SAML端点
 	r.HandleFunc("/+CSCOE+/saml/sp/login", services.SSO.SPLogin).Methods(http.MethodGet)
 	r.HandleFunc("/+CSCOE+/saml_ac_login.html", services.SSO.ACLogin).Methods(http.MethodGet)

@@ -40,7 +40,7 @@ var (
 
 func TestMain(m *testing.M) {
 	auth.SetRegistry(auth.NewProviderRegistry())
-	auth.RegisterProviders(auth.Registry)
+	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
 
 	testSources = &auth.Sources{

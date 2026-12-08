@@ -13,13 +13,12 @@ var defaultSerializeOpts = gopacket.SerializeOptions{
 	ComputeChecksums: true,
 }
 
-// creates a new ARP packet of type "reply".
+// 构造 ARP 应答包
 func NewARPReply(src *Addr, dst *Addr) ([]byte, error) {
 	return buildPacket(src, dst, layers.ARPReply)
 }
 
-// creates a template ARP packet with the given source and
-// destination.
+// 按源目地址构造 ARP 包
 func buildPacket(src *Addr, dst *Addr, opt uint16) ([]byte, error) {
 	ether := layers.Ethernet{
 		EthernetType: layers.EthernetTypeARP,

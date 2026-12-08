@@ -2,15 +2,9 @@ package utils
 
 import "net/http"
 
-// 设置安全的header头
-// https://blog.csdn.net/liwan09/article/details/130248003
-// https://zhuanlan.zhihu.com/p/335165168
+// 设置安全的响应头
 func SetSecureHeader(w http.ResponseWriter) {
-	// Content-Length Date 默认已经存在
-	// 不设置 Server 头：避免产品指纹泄露
-	// w.Header().Set("Server", "RemLinkOpenSource")
-	// w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// w.Header().Set("Transfer-Encoding", "chunked")
+	// 不设置 Server 头，避免产品指纹泄露
 	w.Header().Set("X-Aggregate-Auth", "1")
 
 	w.Header().Set("Cache-Control", "no-store,no-cache")

@@ -300,7 +300,7 @@ func (c *ConnSession) CheckLinkAcl(pl *Payload) bool {
 
 // DNS 拦截 - 返回 FakeIP 或透明转发
 func (c *ConnSession) InterceptDNS(pl *Payload) bool {
-	ctx, ok := parseDNSQueryPacket(c, pl)
+	ctx, ok := c.parseDNSQuery(pl)
 	if !ok {
 		return false
 	}

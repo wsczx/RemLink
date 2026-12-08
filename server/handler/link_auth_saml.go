@@ -71,7 +71,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 
 // 企业微信 OAuth2 回调
 func (h *SSOHandler) WXCallback(w http.ResponseWriter, r *http.Request) {
-	h.ssoCallbackHandler(w, r, "wxwork", "企微")
+	h.callback(w, r, "wxwork", "企微")
 }
 
 // SAML 断言消费者端点（sso-v2-login-final）
@@ -156,13 +156,13 @@ func WxworkVerifyFileByPath(path string) (string, bool) {
 
 // 飞书 OAuth2 回调
 func (h *SSOHandler) FeishuCallback(w http.ResponseWriter, r *http.Request) {
-	h.ssoCallbackHandler(w, r, "feishu", "飞书")
+	h.callback(w, r, "feishu", "飞书")
 }
 
 // 钉钉 OAuth 扫码登录回调
 // 回调阶段完成部门过滤与用户ID拒绝清单校验
 func (h *SSOHandler) DingtalkCallback(w http.ResponseWriter, r *http.Request) {
-	h.ssoCallbackHandler(w, r, "dingtalk", "钉钉")
+	h.callback(w, r, "dingtalk", "钉钉")
 }
 func SAMLError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

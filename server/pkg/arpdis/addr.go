@@ -40,7 +40,6 @@ func Lookup(ip net.IP, onlyTable bool) *Addr {
 	return addr
 }
 
-// Add adds a IP-MAC map to a runtime ARP table.
 func tableLookup(ip net.IP) *Addr {
 	tableMu.RLock()
 	addr := table[ip.To4().String()]
@@ -66,7 +65,7 @@ func tableLookup(ip net.IP) *Addr {
 	return addr
 }
 
-// adds a IP-MAC map to a runtime ARP table.
+// 加入 ARP 表
 func Add(addr *Addr) {
 	if addr == nil {
 		return
@@ -86,14 +85,14 @@ func Add(addr *Addr) {
 	table[ip] = addr
 }
 
-// removes an IP from the runtime ARP table.
+// 从 ARP 表移除
 func Delete(ip net.IP) {
 	tableMu.Lock()
 	defer tableMu.Unlock()
 	delete(table, ip.To4().String())
 }
 
-// returns the current runtime ARP table.
+// 返回当前 ARP 表
 func List() map[string]*Addr {
 	tableMu.RLock()
 	defer tableMu.RUnlock()
