@@ -12,7 +12,6 @@ import (
 	"github.com/wsczx/remlink/admin"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 	"github.com/wsczx/remlink/tunnel"
@@ -20,8 +19,9 @@ import (
 )
 
 var (
-	started atomic.Bool
-	auditWg sync.WaitGroup
+	started       atomic.Bool
+	auditWg       sync.WaitGroup
+	stopCtxCancel context.CancelFunc
 )
 
 // 聚合本进程全部监听服务实例，停止时由 App 显式关闭
@@ -71,14 +71,14 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	if started.Swap(true) {
 		return nil, errors.New("服务已启动")
 	}
+	runCtx, cancel := context.WithCancel(ctx)
 	tunnel.AuditInstance = services.AccessAudit
 	var (
-		subsystemsStarted bool
-		adminSrv          *http.Server
-		tlsSrv            *http.Server
-		dtlsLn            net.Listener
+		adminSrv *http.Server
+		tlsSrv   *http.Server
+		dtlsLn   net.Listener
 	)
-	// 已启动资源按逆序回滚；started 最后复位，避免回滚期间被重复进入
+	// 已启动资源按逆序回滚，各 Stop 幂等
 	fail := func(err error) (*Servers, error) {
 		if dtlsLn != nil {
 			_ = dtlsLn.Close()
@@ -89,15 +89,20 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 		if adminSrv != nil {
 			_ = adminSrv.Close()
 		}
-		if subsystemsStarted {
-			services.AuthSessions.Stop()
-			services.Locks.Stop()
-			services.Webvpn.Stop()
+		cancel()
+		services.Sessions.CloseAll()
+		auditWg.Wait()
+		services.AuthSessions.Stop()
+		services.Locks.Stop()
+		services.Webvpn.Stop()
+		services.Sessions.StopFakeDNS()
+		if fw := services.Sessions.Firewall().Instance(); fw != nil {
+			fw.CleanupGlobal()
 		}
 		started.Store(false)
 		return nil, err
 	}
-	if err := session.Start(ctx, services.Sessions); err != nil {
+	if err := session.Start(runCtx, services.Sessions); err != nil {
 		return fail(err)
 	}
 
@@ -105,7 +110,6 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	services.AuthSessions.Start()          // 启动认证会话管理器
 	services.Sessions.CleanupAllNatRules() // 清理所有防火墙残留规则
 	services.Webvpn.Start()                // 启动 WebVPN 子系统（吊销阈值加载 + 审计批处理）
-	subsystemsStarted = true
 
 	// 开启服务器转发
 	var err error
@@ -134,11 +138,11 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	}
 
 	// 系统日志 WebSocket Hub 与审计批量写入
-	services.SyslogHub.start(ctx)
+	services.SyslogHub.start(runCtx)
 	auditWg.Add(1)
 	base.SafeGo(func() {
 		defer auditWg.Done()
-		services.AccessAudit.RunBatch(ctx)
+		services.AccessAudit.RunBatch(runCtx)
 	})
 
 	adminSrv, err = admin.StartAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,10 +155,11 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	if err != nil {
 		return fail(err)
 	}
-	dtlsLn, err = tunnel.StartDTLS(ctx, tunnel.DTLSServices{Sessions: services.Sessions, DTLSLimiter: services.DTLSLimiter})
+	dtlsLn, err = tunnel.StartDTLS(runCtx, tunnel.DTLSServices{Sessions: services.Sessions, DTLSLimiter: services.DTLSLimiter})
 	if err != nil {
 		return fail(err)
 	}
+	stopCtxCancel = cancel
 	return &Servers{Admin: adminSrv, TLS: tlsSrv, DTLS: dtlsLn}, nil
 }
 
@@ -162,11 +167,15 @@ func Stop(services Services) {
 	if !started.Swap(false) {
 		return
 	}
+	if stopCtxCancel != nil {
+		stopCtxCancel()
+		stopCtxCancel = nil
+	}
 	services.AuthSessions.Stop() // 停止认证会话管理器
 	services.Locks.Stop()        // 停止防暴力破解清理协程
 	services.Webvpn.Stop()       // 停止 WebVPN 子系统
+	services.Sessions.CloseAll() // 关闭 VPN 会话，完成流量结算与登出审计
 	auditWg.Wait()               // 等审计协程刷盘完成，避免写已关闭的库
-	dbdata.Stop()                // 停止数据库
 	tunnel.DestroyVtap()         // 销毁虚拟网卡
 	services.Sessions.StopFakeDNS()
 	// 清理全局NAT规则

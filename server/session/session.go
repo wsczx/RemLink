@@ -730,6 +730,20 @@ func (m *SessionManager) DelSessByStoken(stoken string) {
 	m.CloseSess(sarr[1], userLogoutBanner)
 }
 
+// 关闭全部会话，服务停机时调用以完成流量结算与登出审计
+func (m *SessionManager) CloseAll() {
+	tokens := []string{}
+	m.Range(func(v *Session) {
+		v.mux.RLock()
+		token := v.Token
+		v.mux.RUnlock()
+		tokens = append(tokens, token)
+	})
+	for _, token := range tokens {
+		m.CloseSess(token, UserLogout)
+	}
+}
+
 // 关闭指定用户的全部会话
 func (m *SessionManager) CloseUserSessions(username string, code ...uint8) {
 	username = strings.TrimSpace(username)
