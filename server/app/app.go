@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"embed"
+	"sync"
 	"time"
 
 	"github.com/wsczx/remlink/admin"
@@ -28,6 +29,7 @@ type App struct {
 	registry *auth.ProviderRegistry
 	upgrader *base.Upgrader
 	stop     context.CancelFunc
+	mu       sync.Mutex
 }
 
 func New(ui embed.FS) *App {
@@ -68,6 +70,8 @@ func (a *App) SetDB(s *dbdata.DB) {
 }
 
 func (a *App) Start(ctx context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.servers != nil {
 		return nil
 	}
@@ -158,6 +162,8 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) Stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.stop != nil {
 		a.stop()
 		a.stop = nil

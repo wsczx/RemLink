@@ -95,6 +95,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 		services.AuthSessions.Stop()
 		services.Locks.Stop()
 		services.Webvpn.Stop()
+		tunnel.DestroyVtap()
 		services.Sessions.StopFakeDNS()
 		if fw := services.Sessions.Firewall().Instance(); fw != nil {
 			fw.CleanupGlobal()
