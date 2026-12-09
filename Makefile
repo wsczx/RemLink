@@ -2,7 +2,7 @@
 
 VERSION := $(shell cat version)
 
-## 构建前端（Docker node:16-alpine）
+## 构建前端（Docker node:22-alpine）
 web:
 	bash scripts/build_web.sh
 

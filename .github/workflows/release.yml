@@ -32,7 +32,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: "16"
+          node-version: "22"
           cache: "yarn"
           cache-dependency-path: "web/yarn.lock"
       - name: Build web
