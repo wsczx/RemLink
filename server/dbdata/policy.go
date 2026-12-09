@@ -491,6 +491,10 @@ func (st *PolicyStore) QuotaExceeded(username string, p *Policy) (bool, int64) {
 	if p == nil || p.TrafficQuota <= 0 {
 		return false, 0
 	}
+	mu := userTrafficMu(username)
+	mu.Lock()
+	defer mu.Unlock()
+
 	u := &User{}
 	if err := Users.GetByUsername(username, u); err != nil {
 		return false, 0
