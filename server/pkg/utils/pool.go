@@ -1,6 +1,10 @@
 package utils
 
-import "sync"
+import (
+	"log"
+	"runtime/debug"
+	"sync"
+)
 
 type WorkerPool struct {
 	mu       sync.RWMutex
@@ -16,7 +20,14 @@ func NewWorkerPool(workers, queue int) *WorkerPool {
 		go func() {
 			defer p.wg.Done()
 			for j := range p.JobQueue {
-				j()
+				func() {
+					defer func() {
+						if err := recover(); err != nil {
+							log.Printf("worker job panic: %v\n%s", err, debug.Stack())
+						}
+					}()
+					j()
+				}()
 			}
 		}()
 	}
