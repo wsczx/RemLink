@@ -13,6 +13,19 @@ import (
 	"github.com/wsczx/remlink/base"
 )
 
+func withTempWorkDir(t *testing.T) {
+	t.Helper()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+}
+
 // 清理测试产生的备份文件和 db.json
 func cleanupBackupFiles(t *testing.T) {
 	t.Helper()
@@ -421,6 +434,7 @@ func TestBackupData_JsonRoundTrip(t *testing.T) {
 
 func TestSaveDbConfig(t *testing.T) {
 	ast := assert.New(t)
+	withTempWorkDir(t)
 	defer cleanupBackupFiles(t)
 
 	require.NoError(t, Backups.SaveDbConfig("sqlite3", "/tmp/test.db"))

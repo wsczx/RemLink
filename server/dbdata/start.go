@@ -47,5 +47,15 @@ func Start() error {
 }
 
 func Stop() error {
-	return getDB().Engine().Close()
+	if UserActLogIns != nil && UserActLogIns.Pool != nil {
+		UserActLogIns.Pool.Release()
+	}
+	if adminOpLogPool != nil {
+		adminOpLogPool.Release()
+	}
+	s := getDB()
+	if s == nil || s.engine == nil {
+		return nil
+	}
+	return s.engine.Close()
 }

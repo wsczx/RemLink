@@ -47,6 +47,9 @@ func bindGlobalStores(s *DB) {
 	WebVpn = NewWebVpnStore(s)
 	Secrets = NewSecretStore(s)
 	StatsInfoIns = NewStatsInfo(s)
+	if UserActLogIns != nil && UserActLogIns.Pool != nil {
+		UserActLogIns.Pool.Release()
+	}
 	UserActLogIns = NewUserActLogProcess(s)
 }
 
