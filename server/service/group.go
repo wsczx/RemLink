@@ -1,6 +1,9 @@
 package service
 
 import (
+	"bytes"
+	"reflect"
+
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 )
@@ -15,8 +18,12 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 			oldName = old.Name
 		}
 	}
+	oldExisted := old.Id > 0
 	if err := s.groups.SetGroup(v); err != nil {
 		return err
+	}
+	if oldExisted && groupSessionFieldsChanged(&old, v) {
+		s.sessions.CloseGroupSessions(oldName, dbdata.UserLogoutAdmin)
 	}
 
 	// 组配置变化后成员 Token 中固化的组信息可能过期，统一在 service 触发撤回
@@ -28,6 +35,20 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 	}
 	s.groups.SyncExternalUsersForOTP(v)
 	return nil
+}
+
+func groupSessionFieldsChanged(old, v *dbdata.Group) bool {
+	return old.Name != v.Name ||
+		old.Status != v.Status ||
+		old.PolicyId != v.PolicyId ||
+		!bytes.Equal(old.AuthProfile, v.AuthProfile) ||
+		!reflect.DeepEqual(old.SplitDns, v.SplitDns) ||
+		old.ClientCidr != v.ClientCidr ||
+		old.ClientStart != v.ClientStart ||
+		old.ClientEnd != v.ClientEnd ||
+		old.ClientGateway != v.ClientGateway ||
+		old.ClientCidr6 != v.ClientCidr6 ||
+		old.OutDev != v.OutDev
 }
 
 // 删除组后的联动清理；g 为删除前查出的组
