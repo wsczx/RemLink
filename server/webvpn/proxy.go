@@ -97,7 +97,7 @@ func NewReverseProxy(app *dbdata.WebVpnApp, originalHost string) (*httputil.Reve
 func pathAllowed(path, prefix string) bool {
 	path = strings.TrimSpace(path)
 	prefix = strings.TrimSpace(prefix)
-	if prefix == "" {
+	if prefix == "" || strings.Contains(path, `\`) {
 		return false
 	}
 	for seg := range strings.SplitSeq(path, "/") {

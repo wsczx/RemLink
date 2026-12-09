@@ -267,9 +267,11 @@ func (m *AuthSessions) UserFromToken(token string) (*dbdata.User, bool) {
 	}
 
 	user := m.cachedUser(username)
+	fromClaims := false
 	if user == nil || user.Status != 1 {
 		if eu := m.externalUserFromClaims(username, data); eu != nil {
 			user = eu
+			fromClaims = true
 		} else {
 			return nil, false
 		}
@@ -278,12 +280,24 @@ func (m *AuthSessions) UserFromToken(token string) (*dbdata.User, bool) {
 		return nil, false
 	}
 
-	// 组随每次请求 token 重新解析，不写缓存，避免不同 token 的组串味
-	if g, ok := data["webvpn_groups"]; ok {
-		if gs := toStringSlice(g); len(gs) > 0 {
-			u2 := *user
-			u2.Groups = gs
-			return &u2, true
+	// 本地用户组以数据库为准，避免改组后旧 token 仍沿用签发时的组
+	// 外部用户不在本地库时仍用 token 里的组 claim
+	if fromClaims {
+		issued := jwtInt64(data, "webvpn_issued")
+		if issued <= 0 {
+			issued = jwtInt64(data, "iat")
+		}
+		if issued > 0 {
+			if max := m.maxLifetime(); max > 0 && time.Since(time.Unix(issued, 0)) > max {
+				return nil, false
+			}
+		}
+		if g, ok := data["webvpn_groups"]; ok {
+			if gs := toStringSlice(g); len(gs) > 0 {
+				u2 := *user
+				u2.Groups = gs
+				return &u2, true
+			}
 		}
 	}
 	return user, true

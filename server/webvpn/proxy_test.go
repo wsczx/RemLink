@@ -74,3 +74,8 @@ func TestScrubSetCookieDomain(t *testing.T) {
 		"plain=value; Path=/",
 	}, resp.Header.Values("Set-Cookie"))
 }
+
+func TestPathAllowedRejectsBackslash(t *testing.T) {
+	assert.False(t, pathAllowed(`/public\..\secret`, "/public"))
+	assert.False(t, pathAllowed(`/public\secret`, "/public"))
+}
