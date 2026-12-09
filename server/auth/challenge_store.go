@@ -2,6 +2,7 @@ package auth
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -12,10 +13,11 @@ const challengeTTL = 5 * time.Minute
 // token 由调用方提供（handler 会话 id），域内不假设会话语义
 // 存放内容：连接信息、用户信息、各认证器中间态（OTP/SMS/RADIUS/SSO）、管道断点
 type ChallengeStore struct {
-	mu    sync.Mutex
-	items map[string]*challengeItem
-	locks sync.Map // token → *sync.Mutex，串行化同一 token 的恢复
-	ttl   time.Duration
+	mu     sync.Mutex
+	items  map[string]*challengeItem
+	locks  sync.Map // token → *challengeLock，串行化同一 token 的恢复
+	lockMu sync.Mutex
+	ttl    time.Duration
 }
 
 type challengeItem struct {
@@ -33,7 +35,11 @@ func (s *ChallengeStore) Save(token string, ctx *Context) {
 		return
 	}
 	s.mu.Lock()
-	s.items[token] = &challengeItem{ctx: ctx, createdAt: time.Now()}
+	if old, ok := s.items[token]; ok {
+		old.ctx = ctx
+	} else {
+		s.items[token] = &challengeItem{ctx: ctx, createdAt: time.Now()}
+	}
 	s.removeExpiredLocked()
 	s.mu.Unlock()
 }
@@ -60,12 +66,30 @@ func (s *ChallengeStore) Delete(token string) {
 	s.mu.Unlock()
 }
 
-// 串行化同一 token 的认证恢复
+type challengeLock struct {
+	mu   sync.Mutex
+	refs atomic.Int32
+}
+
+// 串行化同一 token 的认证恢复，释放后移除锁条目
 func (s *ChallengeStore) Lock(token string) func() {
-	v, _ := s.locks.LoadOrStore(token, &sync.Mutex{})
-	m := v.(*sync.Mutex)
-	m.Lock()
-	return m.Unlock
+	if token == "" {
+		return func() {}
+	}
+	s.lockMu.Lock()
+	v, _ := s.locks.LoadOrStore(token, &challengeLock{})
+	l := v.(*challengeLock)
+	l.refs.Add(1)
+	s.lockMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.lockMu.Lock()
+		if l.refs.Add(-1) == 0 {
+			s.locks.CompareAndDelete(token, l)
+		}
+		s.lockMu.Unlock()
+	}
 }
 
 // 清除过期挑战，返回清除数量
