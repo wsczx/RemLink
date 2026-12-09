@@ -503,6 +503,13 @@ func (m *FakeDNSManager) GetDomain(fakeIP string) string {
 	return ""
 }
 
+// 读取 fakeIP 已解析的真实地址，不刷新访问时间
+func (m *FakeDNSManager) RealIP(fakeIP string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.ipToRealIP[fakeIP]
+}
+
 // 判断 IP 是否在 FakeIP 池中
 func (m *FakeDNSManager) IsFakeIP(ip net.IP) bool {
 	if m.pool != nil && m.pool.IPNet.Contains(ip) {

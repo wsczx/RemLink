@@ -7,6 +7,40 @@ import (
 	"testing"
 )
 
+func TestCSTPDecoderReassemblesStreamFrames(t *testing.T) {
+	d := &cstpDecoder{}
+	frame := []byte{'S', 'T', 'F', 1, 0, 3, 0x07, 0, 1, 2, 3}
+
+	if err := d.feed(frame[:5]); err != nil {
+		t.Fatal(err)
+	}
+	pl := session.Payloads.GetPayload()
+	defer session.Payloads.PutPayload(pl)
+	if _, ok, err := d.nextFrame(pl); err != nil || ok {
+		t.Fatalf("半帧不应取出: ok=%v err=%v", ok, err)
+	}
+	if err := d.feed(frame[5:]); err != nil {
+		t.Fatal(err)
+	}
+	n, ok, err := d.nextFrame(pl)
+	if err != nil || !ok || n != len(frame) {
+		t.Fatalf("完整帧读取失败: n=%d ok=%v err=%v", n, ok, err)
+	}
+	if !bytes.Equal(pl.Data[:n], frame) {
+		t.Fatalf("重组帧内容不一致")
+	}
+
+	if err := d.feed(append(append([]byte{}, frame...), frame...)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		n, ok, err := d.nextFrame(pl)
+		if err != nil || !ok || n != len(frame) {
+			t.Fatalf("粘包拆分失败: n=%d ok=%v err=%v", n, ok, err)
+		}
+	}
+}
+
 func TestCSTPFormatDecode(t *testing.T) {
 	tests := []struct {
 		name    string

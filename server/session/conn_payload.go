@@ -120,6 +120,10 @@ func ParseV6Header(data []byte) (V6HeaderInfo, bool) {
 
 // 处理入方向数据包：DNS 拦截、FakeIP 还原、LinkAcl 校验，最后送入 PayloadIn 通道
 func (c *ConnSession) PayloadInbound(pl *Payload) bool {
+	// 源地址必须属于本会话，避免用户冒充其他在线 VPN 地址
+	if !c.SourceIPAllowed(pl) {
+		return false
+	}
 	// DNS 拦截
 	if c.InterceptDNS(pl) {
 		return false // DNS 已处理,不继续转发
@@ -130,14 +134,15 @@ func (c *ConnSession) PayloadInbound(pl *Payload) bool {
 	}
 
 	if pl.LType == LTypeIPData && pl.PType == 0x00 {
-		// FakeIP 目的段不受 LinkAcl 限制：fakeIP 是 FakeDNS 接管域名的占位地址
-		// 真实目的在内核 PREROUTING DNAT 后才确定（v4/v6 统一），此处按 v4/v6 放行
-		if !c.IsFakeIPDst(pl) {
-			// 进行Acl规则判断
-			if !c.CheckLinkAcl(pl) {
-				// 校验不通过直接丢弃
+		if c.IsFakeIPDst(pl) {
+			// fakeIP 的真实目的已解析时，按真实目的做 ACL 校验；未解析时不放行
+			realIPStr := c.FakeDNS.RealIP(c.fakeDstIP(pl).String())
+			realIP := net.ParseIP(realIPStr)
+			if realIP == nil || !c.checkLinkAcl(pl, realIP) {
 				return false
 			}
+		} else if !c.CheckLinkAcl(pl) {
+			return false
 		}
 	}
 
@@ -197,52 +202,83 @@ func (c *ConnSession) payloadOutDtls(dSess *DtlsSession, pl *Payload) bool {
 	return false
 }
 
-// 判断包的目的地址是否落在 FakeDNS 地址段内（v4/v6 双池）
-// FakeIP 是域名占位地址，真实目的由内核 DNAT 决定，ACL 不应基于占位地址做拦截
-func (c *ConnSession) IsFakeIPDst(pl *Payload) bool {
-	if c.FakeDNS == nil || !c.ConnSettings.EnableFakeDNS || len(pl.Data) < 20 {
-		return false
+// 源 IP 必须是本会话分配地址，防止用户伪造其他 VPN 用户地址
+func (c *ConnSession) SourceIPAllowed(pl *Payload) bool {
+	if pl.LType != LTypeIPData || pl.PType != 0x00 || len(pl.Data) < 20 {
+		return true
 	}
-	var ipDst net.IP
 	switch (pl.Data[0] & 0xF0) >> 4 {
 	case 4:
-		ipDst = waterutil.IPv4Destination(pl.Data)
+		src := waterutil.IPv4Source(pl.Data)
+		return c.IpAddr != nil && src.Equal(c.IpAddr)
 	case 6:
 		info, ok := ParseV6Header(pl.Data)
 		if !ok {
 			return false
 		}
-		ipDst = info.Dst
+		return c.IpAddr6 != nil && info.Src.Equal(c.IpAddr6)
 	default:
 		return false
 	}
-	return c.FakeDNS.IsFakeIP(ipDst)
+}
+
+func (c *ConnSession) fakeDstIP(pl *Payload) net.IP {
+	if len(pl.Data) < 20 {
+		return nil
+	}
+	switch (pl.Data[0] & 0xF0) >> 4 {
+	case 4:
+		return waterutil.IPv4Destination(pl.Data)
+	case 6:
+		info, ok := ParseV6Header(pl.Data)
+		if !ok {
+			return nil
+		}
+		return info.Dst
+	default:
+		return nil
+	}
+}
+
+// 判断包的目的地址是否落在 FakeDNS 地址段内（v4/v6 双池）
+func (c *ConnSession) IsFakeIPDst(pl *Payload) bool {
+	if c.FakeDNS == nil || c.ConnSettings == nil || !c.ConnSettings.EnableFakeDNS {
+		return false
+	}
+	ipDst := c.fakeDstIP(pl)
+	return ipDst != nil && c.FakeDNS.IsFakeIP(ipDst)
 }
 
 // Acl规则校验（v4/v6 统一；v6 复用 LinkAcl 的 *net.IPNet，兼容 v6 CIDR 规则）
 func (c *ConnSession) CheckLinkAcl(pl *Payload) bool {
+	return c.checkLinkAcl(pl, nil)
+}
+
+func (c *ConnSession) checkLinkAcl(pl *Payload, dst net.IP) bool {
 	rp := c.ConnSettings
 	if !(pl.LType == LTypeIPData && pl.PType == 0x00) {
 		return true
 	}
-	if len(rp.LinkAcl) == 0 {
+	if rp == nil || len(rp.LinkAcl) == 0 {
 		return true // 无 ACL 规则，v4/v6 一致放行
 	}
 
-	// 最短 IPv4 头 20 字节；畸形短包无法解析，交给后续路径处理
+	// 最短 IPv4 头 20 字节；畸形短包无法解析，安全拒绝
 	if len(pl.Data) < 20 {
-		return true
+		return false
 	}
 	// 按 IP 版本分流，提取五元组
-	var ipDst net.IP
 	var ipPort uint16
 	var ipProto waterutil.IPProtocol
 	isICMP := false
+	ipDst := dst
 
 	switch (pl.Data[0] & 0xF0) >> 4 {
 	case 4:
 		ipProto = waterutil.IPv4Protocol(pl.Data)
-		ipDst = waterutil.IPv4Destination(pl.Data)
+		if ipDst == nil {
+			ipDst = waterutil.IPv4Destination(pl.Data)
+		}
 		ipPort = waterutil.IPv4DestinationPort(pl.Data)
 		isICMP = ipProto == waterutil.ICMP
 	case 6:
@@ -251,7 +287,9 @@ func (c *ConnSession) CheckLinkAcl(pl *Payload) bool {
 			// 无法解析的 v6 包：安全拒绝，避免畸形报文绕过 ACL
 			return false
 		}
-		ipDst = info.Dst
+		if ipDst == nil {
+			ipDst = info.Dst
+		}
 		ipPort = info.DstPort
 		// ICMPv6(58) 与 v4 ICMP(1) 同语义：一条 icmp allow 规则同时放行 ping 与 ping6
 		if info.Proto == 58 {

@@ -167,8 +167,8 @@ func TestShortIPPacketsDoNotPanic(t *testing.T) {
 	if c.IsFakeIPDst(pl) {
 		t.Error("超短包不应判定为 FakeIP")
 	}
-	if !c.CheckLinkAcl(pl) {
-		t.Error("超短包在 ACL 路径应放行，交由后续处理")
+	if c.CheckLinkAcl(pl) {
+		t.Error("超短包无法解析，ACL 应安全拒绝")
 	}
 	if c.RestoreFakeIP(pl) {
 		t.Error("超短包不应触发 FakeIP 还原")
