@@ -8,4 +8,12 @@ module.exports = {
             maxEntrypointSize: 1500000,
         },
     },
+    chainWebpack: config => {
+        if (process.env.NODE_ENV === 'production') {
+            config.optimization.minimizer('terser').tap(args => {
+                args[0].cache = false
+                return args
+            })
+        }
+    },
 }
