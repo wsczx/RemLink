@@ -284,3 +284,56 @@ func buildV4Packet(t *testing.T, proto waterutil.IPProtocol, src, dst net.IP, ds
 	binary.BigEndian.PutUint16(pkt[22:24], dstPort)
 	return pkt
 }
+
+func TestSourceIPAllowed(t *testing.T) {
+	c := &ConnSession{IpAddr: net.ParseIP("10.9.0.2")}
+	pl := &Payload{LType: LTypeIPData, PType: 0x00,
+		Data: buildV4Packet(t, waterutil.TCP, net.ParseIP("10.9.0.2"), net.ParseIP("10.0.0.1"), 80)}
+	if !c.SourceIPAllowed(pl) {
+		t.Fatal("本会话源地址应放行")
+	}
+	pl.Data = buildV4Packet(t, waterutil.TCP, net.ParseIP("10.9.0.3"), net.ParseIP("10.0.0.1"), 80)
+	if c.SourceIPAllowed(pl) {
+		t.Fatal("伪造源地址应拒绝")
+	}
+}
+
+func TestFakeIPDestinationUsesRealIPACL(t *testing.T) {
+	_, pool, err := net.ParseCIDR("100.64.0.0/10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeDNS := &FakeDNSManager{
+		pool:       &fakeIPPool{IPNet: pool},
+		active:     map[string]*fakeIPEntry{"100.64.0.1": {Domain: "example.test", FakeIP: "100.64.0.1"}},
+		ipToRealIP: map[string]string{"100.64.0.1": "10.0.0.9"},
+	}
+	c := &ConnSession{
+		IpAddr:    net.ParseIP("10.9.0.2"),
+		PayloadIn: make(chan *Payload, 1),
+		CloseChan: make(chan struct{}),
+		FakeDNS:   fakeDNS,
+		ConnSettings: NewConnSettings(&ConnSettings{
+			EnableFakeDNS: true,
+			LinkAcl: []AclRule{{
+				Action: aclAllow, Protocol: "tcp", IpProto: waterutil.TCP,
+				Val: "10.0.0.0/8", IpNet: mustCIDR(t, "10.0.0.0/8"), Port: "80",
+			}},
+		}),
+	}
+
+	allow := &Payload{LType: LTypeIPData, PType: 0x00,
+		Data: buildV4Packet(t, waterutil.TCP, net.ParseIP("10.9.0.2"), net.ParseIP("100.64.0.1"), 80)}
+	c.PayloadInbound(allow)
+	if len(c.PayloadIn) != 1 {
+		t.Fatal("fakeIP 命中的真实地址和端口应放行")
+	}
+	<-c.PayloadIn
+
+	deny := &Payload{LType: LTypeIPData, PType: 0x00,
+		Data: buildV4Packet(t, waterutil.TCP, net.ParseIP("10.9.0.2"), net.ParseIP("100.64.0.1"), 22)}
+	c.PayloadInbound(deny)
+	if len(c.PayloadIn) != 0 {
+		t.Fatal("fakeIP 未命中真实 ACL 应拒绝")
+	}
+}

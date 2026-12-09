@@ -2,12 +2,14 @@ package tunnel
 
 import (
 	"bufio"
-	"github.com/wsczx/remlink/session"
+	"encoding/binary"
+	"fmt"
 	"net"
 	"time"
 
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/session"
 )
 
 func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession) {
@@ -26,7 +28,11 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 	}()
 
 	dead := time.Second * time.Duration(cSess.CstpDpd+5)
+	decoder := &cstpDecoder{sess: cSess, conn: conn}
 	readFn := func(pl *session.Payload) (int, error) {
+		if n, ok, err := decoder.nextFrame(pl); ok || err != nil {
+			return n, err
+		}
 		// 设置超时限制，使空闲/断链能在 DPD 周期内被探知
 		if err := conn.SetReadDeadline(utils.NowSec().Add(dead)); err != nil {
 			return 0, err
@@ -39,9 +45,15 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 		if err = cSess.RateLimit(n, true); err != nil {
 			base.Error(err)
 		}
+		if err = decoder.feed(pl.Data[:n]); err != nil {
+			return 0, err
+		}
+		n, ok, err := decoder.nextFrame(pl)
+		if err != nil || !ok {
+			return 0, err
+		}
 		return n, nil
 	}
-	decoder := &cstpDecoder{sess: cSess, conn: conn}
 	writeFn := func(pl *session.Payload) (int, error) {
 		if pl.LType != session.LTypeIPData {
 			return 0, nil
@@ -69,13 +81,46 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 type cstpDecoder struct {
 	sess *session.ConnSession
 	conn net.Conn
+	buf  []byte
+}
+
+// 缓存 TCP 流片段，避免按一次 Read 拆帧
+func (d *cstpDecoder) feed(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(d.buf)+len(data) > session.PayloadBufferSize*2 {
+		return fmt.Errorf("cstp frame buffer overflow")
+	}
+	d.buf = append(d.buf, data...)
+	return nil
+}
+
+// 从缓存中取出一帧；不完整返回 ok=false
+func (d *cstpDecoder) nextFrame(pl *session.Payload) (int, bool, error) {
+	if len(d.buf) < 8 {
+		return 0, false, nil
+	}
+	total := 8 + int(binary.BigEndian.Uint16(d.buf[4:6]))
+	if total > session.PayloadBufferSize {
+		return 0, false, fmt.Errorf("cstp frame too large: %d", total)
+	}
+	if len(d.buf) < total {
+		return 0, false, nil
+	}
+	if cap(pl.Data) < total {
+		return 0, false, fmt.Errorf("payload buffer too small: %d", total)
+	}
+	pl.Data = pl.Data[:total]
+	copy(pl.Data, d.buf[:total])
+	remaining := copy(d.buf, d.buf[total:])
+	d.buf = d.buf[:remaining]
+	return total, true, nil
 }
 
 func (d *cstpDecoder) decode(pl *session.Payload, n int) bool {
 	sess, conn := d.sess, d.conn
-	// CSTP 是 TCP 流，bufRW.Read 可能在帧边界返回不足一个完整帧的分片（n < 帧头）
-	// 短包直接跳过，避免下方 pl.Data[6] 越界 panic 触发连接断开重连
-	if n < 7 {
+	if n < 8 {
 		session.Payloads.PutPayload(pl)
 		return false
 	}

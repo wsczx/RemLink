@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
 )
@@ -541,16 +540,6 @@ func getTestMacAddr(i int) string {
 	// 前缀mac
 	macAddr := "02:00:00:00:00"
 	return fmt.Sprintf("%s:%x", macAddr, i)
-}
-
-// 无状态认证桩，避免循环依赖 auth 包
-type testAuthStub struct {
-	name string
-}
-
-func (a *testAuthStub) Name() string { return a.name }
-func (a *testAuthStub) Authenticate(*auth.Context) (auth.StepResult, error) {
-	return auth.StepPass, nil
 }
 
 func TestInitV6_GatewayAndBounds(t *testing.T) {

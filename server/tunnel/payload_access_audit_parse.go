@@ -28,10 +28,15 @@ func parseAuditPacket(pl *session.Payload) (auditPacket, bool) {
 	}
 	switch (pl.Data[0] & 0xF0) >> 4 {
 	case 4:
+		ihl := int(pl.Data[0]&0x0f) << 2
+		ipTotalLen := min(int(binary.BigEndian.Uint16(pl.Data[2:4])), len(pl.Data))
+		if ihl < 20 || ihl > ipTotalLen || ipTotalLen < 24 {
+			return pkt, false
+		}
 		pkt.proto = waterutil.IPv4Protocol(pl.Data)
 		pkt.src = waterutil.IPv4Source(pl.Data)
 		pkt.dst = waterutil.IPv4Destination(pl.Data)
-		ipPl := waterutil.IPv4Payload(pl.Data)
+		ipPl := waterutil.IPv4Payload(pl.Data[:ipTotalLen])
 		if len(ipPl) < 4 {
 			base.Error("ipPl len < 4", ipPl, pl.Data)
 			return pkt, false
@@ -44,10 +49,8 @@ func parseAuditPacket(pl *session.Payload) (auditPacket, bool) {
 		pkt.srcPort = binary.BigEndian.Uint16(ipPl[:2])
 		pkt.dstPort = binary.BigEndian.Uint16(ipPl[2:4])
 		// 用 IP 总长度字段更稳妥地定位上层负载
-		ipTotalLen := min(int(binary.BigEndian.Uint16(pl.Data[2:4])), len(pl.Data))
 		switch pkt.proto {
 		case waterutil.TCP, waterutil.UDP:
-			ihl := int(pl.Data[0]&0x0f) << 2 // IPv4 头长度（IHL）
 			if ihl >= 20 && ihl < ipTotalLen {
 				if pkt.proto == waterutil.TCP {
 					pkt.tcpSeg = pl.Data[ihl:ipTotalLen]
