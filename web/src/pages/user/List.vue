@@ -121,7 +121,9 @@
                 <i class="el-icon-view"></i>
                 {{ scope.row.otp_secret.substring(0, 6) }}
               </el-button>
-              <el-tag v-else-if="scope.row.disable_otp" type="info" size="mini">已禁用</el-tag>
+              <el-tooltip v-else-if="scope.row.disable_otp" content="用户已关闭 OTP；即使所在组要求 OTP，也会跳过此步骤" placement="top">
+                <el-tag type="info" size="mini">已跳过</el-tag>
+              </el-tooltip>
               <span v-else class="text-muted">-</span>
             </template>
           </el-table-column>
@@ -238,9 +240,10 @@
                 active-color="#13ce66" inactive-color="#909399" />
               <el-input v-if="!ruleForm.disable_otp" v-model="ruleForm.otp_secret" placeholder="留空由系统自动生成" size="small"
                 class="otp-secret-input" />
-              <el-tooltip content="开启OTP后用户密码为密码+动态码双因素认证" placement="top">
+              <el-tooltip content="开启后使用密码+动态码双因素认证；关闭后该用户会跳过 OTP，即使所在组要求 OTP" placement="top">
                 <i class="el-icon-question help-icon"></i>
               </el-tooltip>
+              <span v-if="ruleForm.disable_otp" class="otp-skip-tip">该用户会跳过 OTP</span>
             </div>
           </el-form-item>
           <!-- 下次登录强制修改密码（仅本地用户生效） -->
@@ -1092,7 +1095,8 @@ export default {
   flex: 1;
 }
 
-.force-pwd-tip {
+.force-pwd-tip,
+.otp-skip-tip {
   font-size: 12px;
   color: var(--color-warning);
   font-weight: 500;

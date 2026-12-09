@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import DOMPurify from 'dompurify'
 import App from './App.vue'
 import './plugins/element'
 import "./plugins/mixin";
@@ -8,6 +9,7 @@ import router from "./plugins/router";
 
 //TODO
 Vue.config.productionTip = false
+Vue.prototype.$sanitize = html => DOMPurify.sanitize(String(html || ''))
 
 
 const vm = new Vue({

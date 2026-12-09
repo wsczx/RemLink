@@ -226,7 +226,7 @@
         </div>
 
         <!-- 登录框自定义页脚（品牌设置中的页脚文本） -->
-        <div class="portal-login-footer" v-if="brand.footer" v-html="brand.footer">
+        <div class="portal-login-footer" v-if="brand.footer" v-html="$sanitize(brand.footer)">
         </div>
       </div>
     </template>
@@ -256,7 +256,7 @@
       <main class="portal-dash-main">
         <el-alert v-if="showAnnouncement" class="portal-announcement" :type="announcementType" :closable="false"
           show-icon>
-          <div class="announcement-content" v-html="dashboard.announcement"></div>
+          <div class="announcement-content" v-html="$sanitize(dashboard.announcement)"></div>
         </el-alert>
 
         <div class="welcome-banner">
@@ -442,7 +442,7 @@
                 <el-tab-pane v-for="g in clientGuide" :key="g.name" :label="g.name" :name="g.name">
                   <div class="client-step" v-for="(s, i) in g.steps" :key="i">
                     <div class="step-num">{{ i + 1 }}</div>
-                    <div v-html="replaceServerAddr(s)"></div>
+                    <div v-html="$sanitize(replaceServerAddr(s))"></div>
                   </div>
                 </el-tab-pane>
               </el-tabs>
@@ -639,7 +639,7 @@
 
         <footer class="portal-footer">
           <template v-if="brand.footer">
-            <div v-html="brand.footer"></div>
+            <div v-html="$sanitize(brand.footer)"></div>
           </template>
           <template v-else>
             <span>{{ user.issuer || '企业级安全远程接入网关' }}</span>
@@ -655,8 +655,8 @@
       @closed="onOtpDialogClosed">
       <!-- 密码确认步骤 -->
       <div class="otp-dialog-body" v-if="otpStep === 'password'">
-        <el-alert title="重新绑定后旧密钥将失效，所有已绑定设备均需重新扫码绑定" type="warning" :closable="false" show-icon class="otp-alert" />
-        <p class="otp-tip">请输入当前密码确认操作</p>
+        <el-alert v-if="otpAction === 'bind'" title="重新绑定后旧密钥将失效，所有已绑定设备均需重新扫码绑定" type="warning" :closable="false" show-icon class="otp-alert" />
+        <p class="otp-tip">{{ otpAction === 'bind' ? '请输入当前密码确认操作' : '请输入当前密码查看密钥' }}</p>
         <el-input v-model="otpPassword" type="password" placeholder="请输入当前密码" show-password
           @keydown.enter.native.prevent="submitOtpPassword" />
       </div>
@@ -693,7 +693,7 @@
 
     <el-dialog title="客户端下载" :visible.sync="downloadDialogVisible" width="560px" :close-on-click-modal="true"
       custom-class="download-dialog">
-      <div class="download-dialog-body" v-if="dashboard.client_download_html" v-html="dashboard.client_download_html">
+      <div class="download-dialog-body" v-if="dashboard.client_download_html" v-html="$sanitize(dashboard.client_download_html)">
       </div>
     </el-dialog>
   </div>
@@ -745,6 +745,7 @@ export default {
       clientTab: "win",
       otpDialogVisible: false,
       otpStep: "password",
+      otpAction: "bind",
       otpPassword: "",
       otpQrBase64: "",
       otpSecret: "",
@@ -785,7 +786,8 @@ export default {
       return this.userLabel(this.user.username, this.user.name) || "用户"
     },
     otpDialogTitle() {
-      return this.otpStep === "password" ? "重新绑定 OTP" : "OTP 密钥"
+      if (this.otpStep !== "password") return "OTP 密钥"
+      return this.otpAction === "bind" ? "重新绑定 OTP" : "查看 OTP 密钥"
     },
     typeLabel() {
       const m = { local: "本地用户", ldap: "LDAP 用户", radius: "RADIUS 用户", wxwork: "企微用户", feishu: "飞书用户", dingtalk: "钉钉用户", external: "外部用户" }
@@ -887,7 +889,15 @@ export default {
           list = []
         }
       }
-      return Array.isArray(list) ? list : []
+      if (!Array.isArray(list)) return []
+      return list.filter(item => {
+        try {
+          const u = new URL(item.url, window.location.origin)
+          return ['http:', 'https:', 'mailto:', 'tel:'].includes(u.protocol)
+        } catch (e) {
+          return false
+        }
+      })
     },
     showClientGuide() {
       return this.dashboard.client_guide_enabled === 1 && this.clientGuide.length > 0
@@ -1443,19 +1453,19 @@ export default {
       this.pwdLevel = Math.min(4, score)
     },
     showOtpQR() {
-      this.portalApi("get", "/portal/api/otp/status").then(resp => {
-        if (resp.data.code === 0) {
-          const d = resp.data.data
-          this.otpSecret = d.secret || ""
-          this.otpQrBase64 = d.qr_base64 || ""
-          this.otpStep = "qr"
-          this.otpDialogVisible = true
-        } else {
-          this.$message.error(resp.data.msg)
-        }
+      this.otpAction = "reveal"
+      this.otpStep = "password"
+      this.otpPassword = ""
+      this.otpSecret = ""
+      this.otpQrBase64 = ""
+      this.otpDialogVisible = true
+      this.$nextTick(() => {
+        const input = document.querySelector(".otp-dialog-body input")
+        if (input) input.focus()
       })
     },
     openOtpBind() {
+      this.otpAction = "bind"
       this.otpStep = "password"
       this.otpPassword = ""
       this.otpSecret = ""
@@ -1471,16 +1481,19 @@ export default {
         this.$message.warning("请输入密码")
         return
       }
+      const url = this.otpAction === "bind" ? "/portal/api/otp/regenerate" : "/portal/api/otp/reveal"
       this.otpRegenLoading = true
-      this.portalApi("post", "/portal/api/otp/regenerate", { password: this.otpPassword }).then(resp => {
+      this.portalApi("post", url, { password: this.otpPassword }).then(resp => {
         if (resp.data.code === 0) {
           const d = resp.data.data
           this.otpSecret = d.secret || ""
           this.otpQrBase64 = d.qr_base64 || ""
           this.otpStep = "qr"
           this.otpPassword = ""
-          this.user.otp_enabled = true
-          this.$message.success("请立即扫码绑定二次验证")
+          if (this.otpAction === "bind") {
+            this.user.otp_enabled = true
+            this.$message.success("请立即扫码绑定二次验证")
+          }
         } else {
           this.$message.error(resp.data.msg)
         }
@@ -1491,6 +1504,7 @@ export default {
       })
     },
     onOtpDialogClosed() {
+      this.otpAction = "bind"
       this.otpStep = "password"
       this.otpPassword = ""
       this.otpSecret = ""
@@ -1666,8 +1680,16 @@ export default {
         this.challengeSession = ""
       })
     },
+    escapeHtml(value) {
+      return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+    },
     replaceServerAddr(html) {
-      const addr = this.user.server_addr || "vpn.example.com"
+      const addr = this.escapeHtml(this.user.server_addr || "vpn.example.com")
       return String(html).replace(/\{\{server_addr\}\}/g, addr)
     },
     copyText(text) {

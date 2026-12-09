@@ -70,7 +70,7 @@
 
       <!-- 底部提示 -->
       <div class="login-footer">
-        <div v-if="brand.footer" class="login-footer-text" v-html="brand.footer"></div>
+        <div v-if="brand.footer" class="login-footer-text" v-html="$sanitize(brand.footer)"></div>
         <p>忘记管理员密码？请在服务器停止服务后执行密码重置命令，再重启服务：</p>
         <code class="reset-cmd">remlink --reset-admin-password</code>
       </div>

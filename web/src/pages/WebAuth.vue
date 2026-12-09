@@ -202,7 +202,7 @@
       </div>
 
       <!-- 自定义页脚（品牌设置中的页脚文本） -->
-      <div class="webauth-footer" v-if="brand.footer" v-html="brand.footer">
+      <div class="webauth-footer" v-if="brand.footer" v-html="$sanitize(brand.footer)">
       </div>
     </div>
   </div>
@@ -405,10 +405,16 @@ export default {
       }
     },
     onDone(data) {
-      // 重定向到服务端完成端点：设置 acSamlv2Token Cookie 供客户端读取
       if (data.complete_url) {
-        window.location.href = data.complete_url
-        return
+        try {
+          const url = new URL(data.complete_url, window.location.origin)
+          if (url.origin === window.location.origin) {
+            window.location.href = url.pathname + url.search + url.hash
+            return
+          }
+        } catch (e) {
+          // 非法完成地址时回落到完成页
+        }
       }
       this.step = 'done'
       this.portalUrl = data.portal_url || '/ui/#/portal'
