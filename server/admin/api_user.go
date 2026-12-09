@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -124,10 +125,23 @@ func (a *Api) UserSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	groupsChanged := false
+	old := &dbdata.User{}
+	if data.Id > 0 {
+		if oldUser, err := dbdata.Users.GetByID(data.Id); err == nil {
+			old = oldUser
+			groupsChanged = !slices.Equal(old.Groups, data.Groups)
+		}
+	} else if dbdata.Users.GetByUsername(data.Username, old) == nil {
+		groupsChanged = !slices.Equal(old.Groups, data.Groups)
+	}
 	plainpwd, pwdChanged, err := a.Service.SaveUser(data)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
+	}
+	if groupsChanged {
+		a.Service.RevokeJwt(data.Username)
 	}
 
 	// 审计日志

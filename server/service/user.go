@@ -52,12 +52,12 @@ func (s *Service) DeleteUser(user *dbdata.User) {
 	s.sessions.CloseUserSessions(user.Username, dbdata.UserLogoutAdmin)
 }
 
-// 批量删除后的统一联动：WebVPN 吊销异步执行避免阻塞响应，JWT 与在线会话同步联动
+// 批量删除后的统一联动：吊销阈值同步落库，避免停机时丢失
 func (s *Service) RevokeDeletedUsers(usernames []string) {
 	if len(usernames) == 0 {
 		return
 	}
-	base.SafeGo(func() { s.webvpn.RevokeUsers(usernames) })
+	s.webvpn.RevokeUsers(usernames)
 	for _, username := range usernames {
 		if n := s.RevokeJwt(username); n > 0 {
 			base.Info("用户已删除，已吊销", n, "个门户会话:", username)

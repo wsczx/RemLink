@@ -122,6 +122,7 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 
 	// 验证成功，清除锁定计数
 	lm.Success(adminUser, r.RemoteAddr)
+	jwt.RevokeJwtToken(req.OtpToken)
 	dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
 	issueLoginJWT(w, r, adminUser)
 }
@@ -474,18 +475,15 @@ func (a *Api) Logout(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, nil)
 }
 
-// 从请求头、表单或 Cookie 中提取 JWT token
+// 从请求头或 Cookie 中提取 JWT token
 func getJwt(r *http.Request) string {
-	jwtToken := r.Header.Get("Jwt")
-	if jwtToken == "" {
-		jwtToken = r.FormValue("jwt")
+	if jwtToken := r.Header.Get("Jwt"); jwtToken != "" {
+		return jwtToken
 	}
-	if jwtToken == "" {
-		if cc, err := r.Cookie("jwt"); err == nil {
-			jwtToken = cc.Value
-		}
+	if cc, err := r.Cookie("jwt"); err == nil {
+		return cc.Value
 	}
-	return jwtToken
+	return ""
 }
 
 func authMiddleware(next http.Handler) http.Handler {
