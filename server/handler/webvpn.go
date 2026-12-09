@@ -271,6 +271,7 @@ func (p *PortalService) LoginEndpoints() []PortalLoginEndpoint {
 		{"/portal/api/login-config", http.MethodGet, p.LoginConfig},
 		{"/portal/api/me", http.MethodGet, p.Me},
 		{"/portal/api/otp/status", http.MethodGet, p.OTPStatus},
+		{"/portal/api/otp/reveal", http.MethodPost, p.RevealOTP},
 		{"/portal/api/sso", http.MethodGet, p.SSOLogin},
 	}
 }

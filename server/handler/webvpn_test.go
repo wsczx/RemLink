@@ -126,7 +126,7 @@ func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
 		Name: "app2", Backend: beURL.String(), Status: 1, Users: []string{"bob"},
 	}))
 	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
-		Name: "appg", Backend: beURL.String(), Status: 1, Users: []string{"alice"}, Groups: []string{"ops"},
+		Name: "appg", Backend: beURL.String(), Status: 1, Users: []string{"alice", "opsuser"}, Groups: []string{"ops"},
 	}))
 	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "appip", Backend: beURL.String(), Status: 1, Users: []string{"alice"},
@@ -151,6 +151,8 @@ func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
 	assert.NoError(t, dbtest.DB().Insert(alice))
 	bob := &dbdata.User{Username: "bob", Type: "local", Status: 1}
 	assert.NoError(t, dbtest.DB().Insert(bob))
+	ops := &dbdata.User{Username: "opsuser", Type: "local", Status: 1, Groups: []string{"ops"}}
+	assert.NoError(t, dbtest.DB().Insert(ops))
 
 	dbdata.WebVpn.RevokeReset()
 	testWebvpn.Session().ResetCache()
@@ -463,7 +465,7 @@ func TestWebVpnProxyGroupAuthorization(t *testing.T) {
 	webVpnProxy(testWebvpn, rec, req, "appg")
 	assert.Equal(t, http.StatusForbidden, rec.Code, "无授权组的用户应 403")
 
-	req2, rec2, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "appg", groups: []string{"ops"}})
+	req2, rec2, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "appg", user: "opsuser", groups: []string{"ops"}})
 	webVpnProxy(testWebvpn, rec2, req2, "appg")
 	assert.Equal(t, http.StatusOK, rec2.Code, "命中授权组的用户应放行")
 }

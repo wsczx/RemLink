@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 // 广播消息结构
@@ -21,7 +24,18 @@ var syslogUpgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 4096,
 	CheckOrigin: func(r *http.Request) bool {
-		return true // 管理后台，允许所有来源
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.User != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			return false
+		}
+		if !strings.EqualFold(u.Host, r.Host) {
+			return false
+		}
+		return (u.Scheme == "https" && utils.IsTLS(r)) || (u.Scheme == "http" && !utils.IsTLS(r))
 	},
 }
 
@@ -30,6 +44,7 @@ type SyslogClient struct {
 	conn *websocket.Conn
 	send chan []byte
 	hub  *SyslogHub
+	ctx  context.Context
 }
 
 // WebSocket 连接管理中心
@@ -39,6 +54,7 @@ type SyslogHub struct {
 	register   chan *SyslogClient
 	unregister chan *SyslogClient
 	mu         sync.RWMutex
+	ctx        context.Context
 }
 
 // 创建系统日志 WebSocket Hub，由 App 持有并注入 handler
@@ -56,6 +72,13 @@ func (h *SyslogHub) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			h.mu.Lock()
+			for client := range h.clients {
+				close(client.send)
+				_ = client.conn.Close()
+				delete(h.clients, client)
+			}
+			h.mu.Unlock()
 			return
 		case client := <-h.register:
 			h.mu.Lock()
@@ -79,9 +102,7 @@ func (h *SyslogHub) Run(ctx context.Context) {
 				case client.send <- message:
 				default:
 					// 客户端缓冲区满，断开
-					go func(c *SyslogClient) {
-						h.unregister <- c
-					}(client)
+					go client.unregister()
 				}
 			}
 			h.mu.RUnlock()
@@ -89,10 +110,17 @@ func (h *SyslogHub) Run(ctx context.Context) {
 	}
 }
 
+func (c *SyslogClient) unregister() {
+	select {
+	case c.hub.unregister <- c:
+	case <-c.ctx.Done():
+	}
+}
+
 // 读取客户端消息
 func (c *SyslogClient) readLoop() {
 	defer func() {
-		c.hub.unregister <- c
+		c.unregister()
 		c.conn.Close()
 	}()
 	c.conn.SetReadLimit(512)
@@ -118,6 +146,8 @@ func (c *SyslogClient) writeLoop() {
 	}()
 	for {
 		select {
+		case <-c.ctx.Done():
+			return
 		case message, ok := <-c.send:
 			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if !ok {
@@ -138,6 +168,7 @@ func (c *SyslogClient) writeLoop() {
 
 // 启动系统日志实时推送
 func (h *SyslogHub) start(ctx context.Context) {
+	h.ctx = ctx
 	go h.Run(ctx)
 	go h.broadcastLoop(ctx)
 }
@@ -176,7 +207,7 @@ func HandleSyslogWS(hub *SyslogHub, w http.ResponseWriter, r *http.Request) {
 		base.Error("SyslogWS: WebSocket升级失败:", err)
 		return
 	}
-	if hub == nil {
+	if hub == nil || hub.ctx == nil {
 		base.Error("SyslogWS: Hub 未初始化")
 		conn.Close()
 		return
@@ -185,6 +216,7 @@ func HandleSyslogWS(hub *SyslogHub, w http.ResponseWriter, r *http.Request) {
 		conn: conn,
 		send: make(chan []byte, 256),
 		hub:  hub,
+		ctx:  hub.ctx,
 	}
 	hub.register <- client
 

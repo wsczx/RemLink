@@ -87,13 +87,9 @@ func (p *PortalService) OTPStatus(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// 已设置 OTP 时返回状态及密钥，方便用户绑定多设备
-	qrBase64, _ := generateOTPQR(user.Email, user.OtpSecret)
 	portalOK(w, map[string]any{
-		"enabled":   true,
-		"disabled":  user.DisableOtp,
-		"secret":    user.OtpSecret,
-		"qr_base64": qrBase64,
+		"enabled":  true,
+		"disabled": user.DisableOtp,
 	})
 }
 
@@ -138,6 +134,45 @@ func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
 	qrBase64, _ := generateOTPQR(user.Email, secret)
 	portalOK(w, map[string]any{
 		"secret":    secret,
+		"qr_base64": qrBase64,
+	})
+}
+
+func (p *PortalService) RevealOTP(w http.ResponseWriter, r *http.Request) {
+	if !base.GetCfg().EnableUserPortal {
+		http.NotFound(w, r)
+		return
+	}
+	user, ok := portalCurrentUser(r)
+	if !ok {
+		portalUnauthorized(w)
+		return
+	}
+	if user.OtpSecret == "" {
+		portalError(w, "尚未设置二次验证")
+		return
+	}
+	if user.Type != "" && user.Type != "local" {
+		portalError(w, "外部认证用户不支持查看密钥")
+		return
+	}
+
+	var req struct {
+		Password string `json:"password"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		portalError(w, "参数错误")
+		return
+	}
+	if req.Password == "" || p.svc.VerifyLocalPassword(user, req.Password) != nil {
+		portalError(w, "密码错误")
+		return
+	}
+
+	qrBase64, _ := generateOTPQR(user.Email, user.OtpSecret)
+	portalOK(w, map[string]any{
+		"secret":    user.OtpSecret,
 		"qr_base64": qrBase64,
 	})
 }

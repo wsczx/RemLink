@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"text/template"
 
@@ -50,52 +52,49 @@ type RequestData struct {
 	PhoneMasked string
 }
 
+var tplFuncs = template.FuncMap{
+	"xml": func(v string) string {
+		buf := new(bytes.Buffer)
+		_ = xml.EscapeText(buf, []byte(v))
+		return buf.String()
+	},
+	"urlquery": url.QueryEscape,
+}
+
+func renderTpl(w io.Writer, name, text string, data RequestData) {
+	t, err := template.New(name).Funcs(tplFuncs).Parse(text)
+	if err != nil {
+		base.Error("解析认证模板失败:", err)
+		return
+	}
+	if err := t.Execute(w, data); err != nil {
+		base.Error("渲染认证模板失败:", err)
+	}
+}
+
 // 根据模板类型渲染认证页面模板到 ResponseWriter
 func tplRequest(typ int, w io.Writer, data RequestData) {
 	switch typ {
 	case tpl_request:
-		t, _ := template.New("auth_request").Parse(auth_request)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "auth_request", auth_request, data)
 	case tpl_complete:
-		if data.Banner != "" {
-			buf := new(bytes.Buffer)
-			_ = xml.EscapeText(buf, []byte(data.Banner))
-			data.Banner = buf.String()
-		}
-		t, _ := template.New("auth_complete").Parse(auth_complete)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "auth_complete", auth_complete, data)
 	case tpl_otp:
-		t, _ := template.New("auth_otp").Parse(auth_otp)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "auth_otp", auth_otp, data)
 	case tpl_request_saml:
-		t, _ := template.New("auth_request_saml").Parse(auth_request_saml)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "auth_request_saml", auth_request_saml, data)
 	case tpl_accept_challenge:
-		t, _ := template.New("accept_challenge").Parse(accept_challenge)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "accept_challenge", accept_challenge, data)
 	case tpl_request_force_pwd:
-		t, _ := template.New("auth_request_force_pwd").Parse(auth_request_force_pwd)
-		if err := t.Execute(w, data); err != nil {
-			base.Error("渲染认证模板失败:", err)
-		}
+		renderTpl(w, "auth_request_force_pwd", auth_request_force_pwd, data)
 	}
 }
 
 var auth_request = `<?xml version="1.0" encoding="UTF-8"?>
 <config-auth client="vpn" type="auth-request" aggregate-auth-version="2">
     <opaque is-for="sg">
-        <tunnel-group>{{.Group}}</tunnel-group>
-        <group-alias>{{.Group}}</group-alias>
+        <tunnel-group>{{xml .Group}}</tunnel-group>
+        <group-alias>{{xml .Group}}</group-alias>
         <aggauth-handle>168179266</aggauth-handle>
         <config-hash>1595829378234</config-hash>
         <auth-method>multiple-cert</auth-method>
@@ -106,14 +105,14 @@ var auth_request = `<?xml version="1.0" encoding="UTF-8"?>
         <message>请输入你的用户名和密码</message>
         <banner></banner>
         {{if .Error}}
-        <error id="88" param1="{{.Error}}" param2="">登陆失败: {{.Error}}</error>
+        <error id="88" param1="{{xml .Error}}" param2="">登陆失败: {{xml .Error}}</error>
         {{end}}
         <form>
             <input type="text" name="username" label="Username:"></input>
             <input type="password" name="password" label="Password:"></input>
             <select name="group_list" label="GROUP:">
                 {{range $v := .Groups}}
-                <option {{if eq $v $.Group}} selected="true"{{end}}>{{$v}}</option>
+                <option {{if eq $v $.Group}} selected="true"{{end}}>{{xml $v}}</option>
                 {{end}}
             </select>
         </form>
@@ -123,10 +122,10 @@ var auth_request = `<?xml version="1.0" encoding="UTF-8"?>
 
 var auth_complete = `<?xml version="1.0" encoding="UTF-8"?>
 <config-auth client="vpn" type="complete" aggregate-auth-version="2">
-    <session-id>{{.SessionId}}</session-id>
-    <session-token>{{.SessionToken}}</session-token>
+    <session-id>{{xml .SessionId}}</session-id>
+    <session-token>{{xml .SessionToken}}</session-token>
     <auth id="success">
-        <banner>{{.Banner}}</banner>
+        <banner>{{xml .Banner}}</banner>
         <message id="0" param1="" param2=""></message>
     </auth>
     <capabilities>
@@ -134,14 +133,14 @@ var auth_complete = `<?xml version="1.0" encoding="UTF-8"?>
     </capabilities>
     <config client="vpn" type="private">
         <vpn-base-config>
-            <server-cert-hash>{{.CertHash}}</server-cert-hash>
+            <server-cert-hash>{{xml .CertHash}}</server-cert-hash>
         </vpn-base-config>
         <opaque is-for="vpn-client"></opaque>
         <vpn-profile-manifest>
             <vpn rev="1.0">
                 <file type="profile" service-type="user">
-                    <uri>/{{.ProfileName}}.xml</uri>
-                    <hash type="sha1">{{.ProfileHash}}</hash>
+                    <uri>/{{xml .ProfileName}}.xml</uri>
+                    <hash type="sha1">{{xml .ProfileHash}}</hash>
                 </file>
             </vpn>
         </vpn-profile-manifest>
@@ -155,7 +154,7 @@ var auth_otp = `<?xml version="1.0" encoding="UTF-8"?>
         <title>OTP 动态码验证</title>
         <message>请输入您的 OTP 动态码</message>
         {{if .Error}}
-        <error id="otp-verification" param1="{{.Error}}" param2="">验证失败: {{.Error}}</error>
+        <error id="otp-verification" param1="{{xml .Error}}" param2="">验证失败: {{xml .Error}}</error>
         {{end}}		
         <form method="post" action="/otp-verification">
             <input type="password" name="secondary_password" label="OTPCode:"/>
@@ -166,8 +165,8 @@ var auth_otp = `<?xml version="1.0" encoding="UTF-8"?>
 var auth_request_saml = `<?xml version="1.0" encoding="UTF-8"?>
 <config-auth client="vpn" type="auth-request" aggregate-auth-version="2">
     <opaque is-for="sg">
-        <tunnel-group>{{.Group}}</tunnel-group>
-        <group-alias>{{.Group}}</group-alias>
+        <tunnel-group>{{xml .Group}}</tunnel-group>
+        <group-alias>{{xml .Group}}</group-alias>
         <aggauth-handle>168179266</aggauth-handle>
         <config-hash>1595829378234</config-hash>
         <auth-method>single-sign-on-v2</auth-method>
@@ -177,17 +176,17 @@ var auth_request_saml = `<?xml version="1.0" encoding="UTF-8"?>
         <message>请完成SAML单点登录认证</message>
         <banner></banner>
         {{if .Error}}
-        <error id="88" param1="{{.Error}}" param2="">SAML认证失败: {{.Error}}</error>
+        <error id="88" param1="{{xml .Error}}" param2="">SAML认证失败: {{xml .Error}}</error>
         {{end}}
-        <sso-v2-login>{{.ServerAddr}}/+CSCOE+/saml/sp/login?tgname={{.Group | urlquery}}&#x26;ssotype={{.SsoType}}&#x26;acsamlcap=v2</sso-v2-login>
-        <sso-v2-login-final>{{.ServerAddr}}/+CSCOE+/saml_ac_login.html</sso-v2-login-final>
+        <sso-v2-login>{{xml .ServerAddr}}/+CSCOE+/saml/sp/login?tgname={{.Group | urlquery}}&#x26;ssotype={{.SsoType | urlquery}}&#x26;acsamlcap=v2</sso-v2-login>
+        <sso-v2-login-final>{{xml .ServerAddr}}/+CSCOE+/saml_ac_login.html</sso-v2-login-final>
         <sso-v2-token-cookie-name>acSamlv2Token</sso-v2-token-cookie-name>
-        {{if .BrowserMode}}<sso-v2-browser-mode>{{.BrowserMode}}</sso-v2-browser-mode>{{end}}
+        {{if .BrowserMode}}<sso-v2-browser-mode>{{xml .BrowserMode}}</sso-v2-browser-mode>{{end}}
         <form>
             <input type="sso" name="sso-token"></input>
             <select name="group_list" label="GROUP:">
             {{range $v := .Groups}}
-            <option {{if eq $v $.Group}} selected="true"{{end}}>{{$v}}</option>
+            <option {{if eq $v $.Group}} selected="true"{{end}}>{{xml $v}}</option>
             {{end}}
             </select>
         </form>
@@ -198,7 +197,7 @@ var accept_challenge = `<?xml version="1.0" encoding="UTF-8"?>
 <config-auth client="vpn" type="auth-request" aggregate-auth-version="2">
     <auth id="radius-challenge">
         <banner>RADIUS 二次验证</banner>
-        <message>{{if .Error}}{{.Error}}{{else}}请输入二次验证码{{end}}{{if .PhoneMasked}}（已发送至 {{.PhoneMasked}}）{{end}}</message>
+        <message>{{if .Error}}{{xml .Error}}{{else}}请输入二次验证码{{end}}{{if .PhoneMasked}}（已发送至 {{xml .PhoneMasked}}）{{end}}</message>
         <form method="post" action="/otp-verification">
             <input type="password" name="secondary_password" label="Response:"/>
         </form>
@@ -290,7 +289,21 @@ var samlSuccessHTML = `<!DOCTYPE html>
 
 // 获取当前服务地址
 func getServerAddr(r *http.Request) string {
-	return "https://" + r.Host
+	host := strings.TrimSpace(r.Host)
+	if host == "" || strings.ContainsAny(host, "\\\r\n /?#") {
+		host = base.GetCfg().WebVpnDomain
+	}
+	name, port, err := net.SplitHostPort(host)
+	if err != nil {
+		name, port = host, ""
+	}
+	if name == "" || strings.ContainsAny(name, "\\\r\n /?#") {
+		name, port = "localhost", ""
+	}
+	if port == "" || port == "443" {
+		return "https://" + name
+	}
+	return "https://" + net.JoinHostPort(name, port)
 }
 
 // 判断是否为移动设备
