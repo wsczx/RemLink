@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -57,7 +56,7 @@ func TestParseResetClaimsErrors(t *testing.T) {
 		{
 			name: "用途不符",
 			token: func(t *testing.T) string {
-				tok, err := jwt.SetJwtData(map[string]any{
+				tok, err := testTokens.Issue(map[string]any{
 					"purpose": "other", "jti": "x", "user_id": float64(1),
 				}, time.Now().Unix()+900)
 				if err != nil {
@@ -70,8 +69,8 @@ func TestParseResetClaimsErrors(t *testing.T) {
 		{
 			name: "缺少 jti",
 			token: func(t *testing.T) string {
-				// SetJwtData 会自动生成 jti；显式空值覆盖以触发防御分支
-				tok, err := jwt.SetJwtData(map[string]any{
+				// 令牌自动带 jti；显式空值覆盖以触发防御分支
+				tok, err := testTokens.Issue(map[string]any{
 					"purpose": ResetTokenPurpose, "jti": "", "user_id": float64(1),
 				}, time.Now().Unix()+900)
 				if err != nil {
@@ -84,7 +83,7 @@ func TestParseResetClaimsErrors(t *testing.T) {
 		{
 			name: "已过期令牌",
 			token: func(t *testing.T) string {
-				tok, err := jwt.SetJwtData(map[string]any{
+				tok, err := testTokens.Issue(map[string]any{
 					"purpose": ResetTokenPurpose, "jti": "expired", "user_id": float64(1),
 				}, time.Now().Unix()-1)
 				if err != nil {
@@ -192,7 +191,7 @@ func TestParseResetClaimsRejectsBadUserID(t *testing.T) {
 		{"purpose": ResetTokenPurpose, "jti": "x", "user_id": float64(0)},
 		{"purpose": ResetTokenPurpose, "jti": "x", "user_id": "7"},
 	} {
-		tok, err := jwt.SetJwtData(claims, time.Now().Unix()+900)
+		tok, err := testTokens.Issue(claims, time.Now().Unix()+900)
 		ast.NoError(err)
 		_, err = testSvc.ParseResetClaims(tok)
 		ast.ErrorIs(err, ErrResetTokenInvalid)

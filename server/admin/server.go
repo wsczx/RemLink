@@ -16,6 +16,7 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
@@ -27,6 +28,7 @@ var UiData embed.FS
 func SetUIData(fs embed.FS) { UiData = fs }
 
 type Api struct {
+	Tokens   *jwt.TokenManager
 	Sessions *session.SessionManager
 	Locks    *auth.LockManager
 	Service  *service.Service
@@ -35,7 +37,7 @@ type Api struct {
 
 func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r := mux.NewRouter()
-	r.Use(recoverHttp, authMiddleware, handlers.CompressHandler)
+	r.Use(recoverHttp, api.authMiddleware, handlers.CompressHandler)
 	// 所有路由添加安全头
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

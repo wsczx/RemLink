@@ -29,10 +29,10 @@ func (f *fakeSessionGroups) Get(name string) (SessionGroup, error) {
 type fakeSessionPolicies struct{ settings *ConnSettings }
 
 func (f *fakeSessionPolicies) Get(_, _ string) (*ConnSettings, error) { return f.settings, nil }
-func (f *fakeSessionPolicies) QuotaExceeded(string, *ConnSettings) (bool, int64) {
+func (f *fakeSessionPolicies) QuotaExceeded(*ConnSettings) (bool, int64) {
 	return false, 0
 }
-func (f *fakeSessionPolicies) AddTrafficUsed(string, int64) {}
+func (f *fakeSessionPolicies) AddSettlement(string, string, string, int64, int64) error { return nil }
 
 func testSources() *Sources {
 	return &Sources{
@@ -70,7 +70,7 @@ func resetIPMaps() *memIPMaps {
 	return testIPMaps
 }
 
-func newTestIPPool() *IPPool { return NewIPPoolWithDeps(resetIPMaps()) }
+func newTestIPPool() *IPPool { return NewIPPool(resetIPMaps()) }
 
 func (m *memIPMaps) snapshot() []IPMap {
 	m.mu.Lock()

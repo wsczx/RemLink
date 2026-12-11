@@ -59,7 +59,7 @@ func startTls(services Services) (*http.Server, error) {
 	}
 	// 客户端证书请求，支持热更新
 	tlsConfig.GetConfigForClient = func(chi *tls.ClientHelloInfo) (*tls.Config, error) {
-		if !dbdata.Groups.AnyGroupHasCertAuth() {
+		if !services.Service.HasCertGroup() {
 			return nil, nil // 无 cert 组不请求证书
 		}
 		c := tlsConfig.Clone()
@@ -142,7 +142,9 @@ func initRoute(services Services) http.Handler {
 	// WebVPN 用户侧端点（独立会话：webvpn_session）
 	r.HandleFunc("/webvpn/login-config", WebVpnLoginConfig).Methods(http.MethodGet)
 	r.HandleFunc("/webvpn/me", func(w http.ResponseWriter, r *http.Request) { WebVpnMe(services.Webvpn, w, r) }).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/my-apps", func(w http.ResponseWriter, r *http.Request) { WebVpnMyApps(services.Webvpn, w, r) }).Methods(http.MethodGet)
+	r.HandleFunc("/webvpn/my-apps", func(w http.ResponseWriter, r *http.Request) {
+		services.Portal.webVpnMyApps(w, r)
+	}).Methods(http.MethodGet)
 	r.HandleFunc("/webvpn/logout", func(w http.ResponseWriter, r *http.Request) { WebVpnLogout(services.Webvpn, w, r) }).Methods(http.MethodGet, http.MethodPost)
 	// WebAuth 端点
 	r.HandleFunc("/web-auth/start", services.WebAuth.Start).Methods(http.MethodGet)

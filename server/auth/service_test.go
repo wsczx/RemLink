@@ -17,12 +17,12 @@ func testServiceSources(users map[string]LoginUser, groups map[string]json.RawMe
 	for _, name := range disabled {
 		enabled[name] = false
 	}
-	return &Sources{
-		Users:        &fakeUsers{users: users},
-		Groups:       &fakeGroups{profiles: groups, enabled: enabled},
-		Providers:    &fakeProviders{cfg: map[string]map[string]any{}},
-		Certificates: &fakeCertificates{trusted: map[string]bool{}},
-	}
+	return buildSources(
+		&fakeUsers{users: users},
+		&fakeGroups{profiles: groups, enabled: enabled},
+		nil,
+		nil,
+	)
 }
 
 // 注册一个恒通过的桩认证器
@@ -53,7 +53,7 @@ func TestServiceAuthenticate_PassesForGroupWithoutLocalRecord(t *testing.T) {
 		map[string]json.RawMessage{"group-b": json.RawMessage(`{"step":[{"type":"test_noop_group"}]}`)},
 	))
 
-	result := svc.Authenticate("", &ConnInfo{Username: "external-user", Password: "testpass123", GroupName: "group-b"})
+	result := svc.Authenticate(svc.NewContext(&ConnInfo{Username: "external-user", Password: "testpass123", GroupName: "group-b"}))
 	assert.Equal(t, StepPass, result.Result)
 	assert.NoError(t, result.Err)
 }
@@ -65,7 +65,7 @@ func TestServiceAuthenticate_DisabledGroup(t *testing.T) {
 		"disabled_group",
 	))
 
-	result := svc.Authenticate("", &ConnInfo{Username: "testuser", Password: "testpass123", GroupName: "disabled_group"})
+	result := svc.Authenticate(svc.NewContext(&ConnInfo{Username: "testuser", Password: "testpass123", GroupName: "disabled_group"}))
 	assert.Equal(t, StepFail, result.Result)
 	assert.NotNil(t, result.Err)
 	assert.Contains(t, result.Err.Error(), "已禁用")
@@ -102,7 +102,7 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 
 	ctx := &Context{Conn: ConnInfo{Username: "resumecheck", GroupName: "default"}}
 	assert.NoError(t, svc.reloadAndCheckUser(ctx))
-	assert.NotNil(t, ctx.UserInfoLoaded(), "应刷新 UserInfo")
+	assert.NotNil(t, ctx.UserInfo, "应刷新 UserInfo")
 
 	ctxNoRec := &Context{Conn: ConnInfo{Username: "never-synced", GroupName: "default"}}
 	assert.NoError(t, svc.reloadAndCheckUser(ctxNoRec), "未同步的三方用户应放行")
@@ -125,4 +125,14 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 	err = expired.reloadAndCheckUser(&Context{Conn: ConnInfo{Username: "resumecheck"}})
 	assert.Error(t, err, "过期用户必须被拒绝")
 	assert.Contains(t, err.Error(), "过期")
+}
+
+func TestServiceChallengeSemantics(t *testing.T) {
+	svc := NewService(testServiceSources(map[string]LoginUser{}, map[string]json.RawMessage{}))
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "g"})
+
+	assert.False(t, svc.HasPendingChallenge(ctx), "新会话不应被视为断点恢复")
+
+	ctx.SetChallengeStep("otp")
+	assert.True(t, svc.HasPendingChallenge(ctx), "写入挂起步骤后应视为断点恢复")
 }

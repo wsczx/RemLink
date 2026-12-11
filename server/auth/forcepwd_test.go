@@ -20,7 +20,7 @@ func TestForcePwdLoadsUserInfoWhenMissing(t *testing.T) {
 
 func TestForcePwdBypassesExternalUser(t *testing.T) {
 	ctx := fakeAuthContext()
-	ctx.SetUserInfo(&UserInfo{Username: "alice", Type: "ldap", ForcePwd: true})
+	ctx.UserInfo = &UserInfo{Username: "alice", Type: "ldap", ForcePwd: true}
 	result, err := (&ForcePwd{}).Authenticate(ctx)
 	assert.NoError(t, err)
 	assert.Equal(t, StepPass, result, "外部认证用户密码不在本地，强制改密应透明放行")
@@ -28,7 +28,7 @@ func TestForcePwdBypassesExternalUser(t *testing.T) {
 
 func TestForcePwdBypassesWhenNotRequired(t *testing.T) {
 	ctx := fakeAuthContext()
-	ctx.SetUserInfo(&UserInfo{Username: "alice", Type: "local", ForcePwd: false})
+	ctx.UserInfo = &UserInfo{Username: "alice", Type: "local", ForcePwd: false}
 	result, err := (&ForcePwd{}).Authenticate(ctx)
 	assert.NoError(t, err)
 	assert.Equal(t, StepPass, result)

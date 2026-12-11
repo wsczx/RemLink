@@ -127,7 +127,7 @@ const (
 )
 
 // 构造并启动管理器；失败不落字段，下次调用可重试
-func (m *SessionManager) ensureFakeDNS() *FakeDNSManager {
+func (m *SessionManager) fakeDNSManager() *FakeDNSManager {
 	m.fakeDNSMu.Lock()
 	defer m.fakeDNSMu.Unlock()
 	if m.fakeDNS != nil {

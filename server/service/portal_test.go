@@ -23,7 +23,7 @@ func init() {
 		Certificates: &dbdata.AuthCertificates{},
 	}
 	testAuthSvc = auth.NewService(sources)
-	testSvc = New(nil, session.NewSessionManager(nil))
+	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 }
 
 func TestMain(m *testing.M) {
@@ -67,6 +67,7 @@ func TestPortalCandidateGroups(t *testing.T) {
 
 	seedAuthGroup(t, "cand-local", auth.AuthMethodConfig{Type: "local"})
 	seedAuthGroup(t, "cand-ldap", auth.AuthMethodConfig{Type: "ldap", Provider: "ldap-test"})
+	seedAuthGroup(t, "cand-wxwork", auth.AuthMethodConfig{Type: "wxwork", Provider: "wxwork-test"})
 
 	// 本地用户：只匹配含 local 的组
 	local := &dbdata.User{Username: "cand-local-user", Type: "local", Groups: []string{"cand-local", "cand-ldap"}}
@@ -86,6 +87,12 @@ func TestPortalCandidateGroups(t *testing.T) {
 	ast.Contains(gotUnknown, "cand-ldap", "外部用户首登应匹配 ldap 组")
 	ast.NotContains(gotUnknown, "cand-local")
 
+	// 已落库的 SSO 外部用户：按实际认证类型匹配候选组
+	ssoUser := &dbdata.User{Username: "cand-wxwork-user", Type: "wxwork", Groups: []string{"cand-wxwork", "cand-local"}}
+	gotSSO := testSvc.PortalCandidateGroups(ssoUser, true)
+	ast.Contains(gotSSO, "cand-wxwork")
+	ast.NotContains(gotSSO, "cand-local")
+
 	// 已存在但无归属组：仍按本地用户口径筛全量
 	noGroups := &dbdata.User{Username: "cand-no-group", Type: "local"}
 	gotNoGroups := testSvc.PortalCandidateGroups(noGroups, true)
@@ -94,17 +101,43 @@ func TestPortalCandidateGroups(t *testing.T) {
 }
 
 func TestResolvePortalUser(t *testing.T) {
+	setupServiceTest(t)
 	ast := assert.New(t)
+	group := seedUserGroup(t, "portal-external")
 
 	existing := &dbdata.User{Username: "existing", Status: 1, Type: "local"}
 	got, err := testSvc.ResolvePortalUser("existing", "g", existing, true)
 	ast.NoError(err)
 	ast.Same(existing, got, "已存在用户应原样返回")
 
-	got, err = testSvc.ResolvePortalUser("new-external", "ext-group", nil, false)
+	got, err = testSvc.ResolvePortalUser("new-external", group, nil, false)
 	ast.NoError(err)
 	ast.Equal("external", got.Type)
 	ast.Equal("new-external", got.Username)
-	ast.Equal([]string{"ext-group"}, got.Groups)
+	ast.Equal([]string{group}, got.Groups)
 	ast.Equal(int8(1), got.Status)
+
+	stored := &dbdata.User{}
+	ast.NoError(dbdata.Users.GetByUsername("new-external", stored), "外部用户首登应落库")
+	again, exists, err := testSvc.LoadPortalUser("new-external")
+	ast.NoError(err)
+	ast.True(exists)
+	ast.Equal("external", again.Type)
+}
+
+func TestResolvePortalUserKeepsAuthType(t *testing.T) {
+	setupServiceTest(t)
+	ast := assert.New(t)
+	group := "portal-ldap-type"
+	seedAuthGroup(t, group, auth.AuthMethodConfig{Type: "ldap", Provider: "ldap-test"})
+
+	got, err := testSvc.ResolvePortalUser("ldap-external", group, nil, false)
+	ast.NoError(err)
+	ast.Equal("ldap", got.Type)
+
+	again, exists, err := testSvc.LoadPortalUser("ldap-external")
+	ast.NoError(err)
+	ast.True(exists)
+	ast.Equal("ldap", again.Type)
+	ast.Contains(testSvc.PortalCandidateGroups(again, true), group)
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbtest"
 )
@@ -19,10 +20,12 @@ func TestWebAuthSamlAcLoginE2E(t *testing.T) {
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	state := createWebAuthSession(t, "default")
+	_, err := testAuthSession.Get(state)
+	require.NoError(t, err)
+	testAuthSvc.MarkWebAuthDone(authContextForState(testAuthSession, state), &auth.WebAuthIdentity{Username: "webuser", Nickname: "昵称"})
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
-	pending.Kind = AuthKindWebAuth
+	pending.Ctx.Transition(auth.StateWebAuthDone)
 	testAuthSession.Save(state, pending)
 
 	// 1. /web-auth/complete
@@ -58,10 +61,12 @@ func TestWebAuthSamlAcLoginInternalBrowser(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	state := createWebAuthSession(t, "default")
+	_, err := testAuthSession.Get(state)
+	require.NoError(t, err)
+	testAuthSvc.MarkWebAuthDone(authContextForState(testAuthSession, state), &auth.WebAuthIdentity{Username: "webuser", Nickname: "昵称"})
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
-	pending.Kind = AuthKindWebAuth
+	pending.Ctx.Transition(auth.StateWebAuthDone)
 	testAuthSession.Save(state, pending)
 
 	tokenCookie := &http.Cookie{Name: "acSamlv2Token", Value: state}
@@ -78,9 +83,12 @@ func TestWebAuthSamlAcLoginInternalBrowser(t *testing.T) {
 // 兑换检查：WebAuth 会话的 token 必须可被 sso-token 兑换
 func TestWebAuthSessionAllowedForSSOToken(t *testing.T) {
 	state := createWebAuthSession(t, "default")
+	_, err := testAuthSession.Get(state)
+	require.NoError(t, err)
+	testAuthSvc.MarkWebAuthDone(authContextForState(testAuthSession, state), &auth.WebAuthIdentity{Username: "webuser", Nickname: "昵称"})
 	pending, err := testAuthSession.Get(state)
 	require.NoError(t, err)
-	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
-	pending.Kind = AuthKindWebAuth
-	assert.True(t, pending.allowsSSOToken())
+	pending.Ctx.Transition(auth.StateWebAuthDone)
+	testAuthSession.Save(state, pending)
+	assert.True(t, pending.canRedeemSSO())
 }

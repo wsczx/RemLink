@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -25,7 +26,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 校验该组的认证配置确实包含请求的 SSO 类型
-	groupData, err := dbdata.Groups.FindByName(tgname)
+	_, err := h.svc.GroupByName(tgname)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			base.Error("组不存在:", tgname)
@@ -41,7 +42,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 	redirect := r.URL.Query().Get("redirect")
 
 	if ssotype == "feishu" {
-		if !dbdata.Groups.HasAuthType(groupData.AuthProfile, "feishu") {
+		if !h.svc.GroupHasAuthType(tgname, "feishu") {
 			base.Error("组未配置飞书认证:", tgname)
 			http.Error(w, "组未配置飞书认证", http.StatusBadRequest)
 			return
@@ -51,7 +52,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if ssotype == "dingtalk" {
-		if !dbdata.Groups.HasAuthType(groupData.AuthProfile, "dingtalk") {
+		if !h.svc.GroupHasAuthType(tgname, "dingtalk") {
 			base.Error("组未配置钉钉认证:", tgname)
 			http.Error(w, "组未配置钉钉认证", http.StatusBadRequest)
 			return
@@ -61,7 +62,7 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 默认企微
-	if !dbdata.Groups.HasAuthType(groupData.AuthProfile, "wxwork") {
+	if !h.svc.GroupHasAuthType(tgname, "wxwork") {
 		base.Error("组未配置企微认证:", tgname)
 		http.Error(w, "组未配置企微认证", http.StatusBadRequest)
 		return
@@ -100,8 +101,8 @@ func (h *SSOHandler) ACLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// WebAuth认证成功后直接跳转到门户
 	isWebAuth := false
-	if _, err := h.authSessions.Get(token); err == nil {
-		if _, _, _, done := h.authSvc.WebAuthDone(token); done {
+	if sess, err := h.authSessions.Get(token); err == nil && sess != nil {
+		if sess.Ctx != nil && sess.Ctx.State() == auth.StateWebAuthDone {
 			isWebAuth = true
 		}
 	}

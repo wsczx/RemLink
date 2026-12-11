@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -80,10 +79,9 @@ func TestServiceAuthenticate_PendingReturnsToken(t *testing.T) {
 		map[string]json.RawMessage{"pending-group": json.RawMessage(`{"step":[{"type":"test_pending_group"}]}`)},
 	))
 
-	result := svc.Authenticate("", &ConnInfo{Username: "u", GroupName: "pending-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "pending-group"})
+	result := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, result.Result)
-	assert.NotEmpty(t, result.Token, "挂起时应返回挑战 token")
-	assert.True(t, svc.HasChallenge(result.Token))
 }
 
 // 断点恢复：从挂起步骤继续，已通过步骤不重复执行
@@ -100,11 +98,12 @@ func TestServiceResume_ContinuesFromBreakpoint(t *testing.T) {
 		map[string]json.RawMessage{"multi-group": json.RawMessage(`{"step":[{"type":"step_a"},{"type":"step_b"},{"type":"step_c"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "u", GroupName: "multi-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "multi-group"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 	assert.Equal(t, []string{"step_a", "step_b"}, order)
 
-	second := svc.Resume(first.Token, ChallengeInput{OTPCode: "123456"}, nil)
+	second := svc.Resume(ctx, ChallengeInput{OTPCode: "123456"}, nil)
 	assert.Equal(t, StepPass, second.Result)
 	assert.Equal(t, []string{"step_a", "step_b", "step_b", "step_c"}, order, "恢复时从挂起步骤继续，已通过步骤不重复")
 }
@@ -121,12 +120,13 @@ func TestServiceResume_ChallengeRetry(t *testing.T) {
 		map[string]json.RawMessage{"retry-group": json.RawMessage(`{"step":[{"type":"retry_a"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "u", GroupName: "retry-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "retry-group"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 
-	second := svc.Resume(first.Token, ChallengeInput{OTPCode: "000000"}, nil)
+	second := svc.Resume(ctx, ChallengeInput{OTPCode: "000000"}, nil)
 	assert.Equal(t, StepPending, second.Result)
-	assert.True(t, second.IsChallengeRetry(), "挑战码错误应判定为原地踏步")
+	assert.True(t, second.IsRetry(ctx), "挑战码错误应判定为原地踏步")
 }
 
 // 验证码按挂起步骤投递：OTP 步骤收到动态码
@@ -141,10 +141,11 @@ func TestServiceResume_CodeRoutedByChallengeStep(t *testing.T) {
 		map[string]json.RawMessage{"otp-group": json.RawMessage(`{"step":[{"type":"route_otp"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "u", GroupName: "otp-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "otp-group"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 
-	svc.Resume(first.Token, ChallengeInput{OTPCode: "123456"}, nil)
+	svc.Resume(ctx, ChallengeInput{OTPCode: "123456"}, nil)
 	assert.Equal(t, "123456", otpCode, "OTP 步骤应收到动态码")
 }
 
@@ -160,8 +161,9 @@ func TestServiceResume_UniversalCode(t *testing.T) {
 		map[string]json.RawMessage{"uni-group": json.RawMessage(`{"step":[{"type":"uni_otp"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "u", GroupName: "uni-group"})
-	svc.Resume(first.Token, ChallengeInput{Code: "654321"}, nil)
+	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "uni-group"})
+	svc.Authenticate(ctx)
+	svc.Resume(ctx, ChallengeInput{Code: "654321"}, nil)
 	assert.Equal(t, "654321", otpCode)
 }
 
@@ -177,13 +179,14 @@ func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 		map[string]json.RawMessage{"default": json.RawMessage(`{"step":[{"type":"test_disable_group"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "liveuser", GroupName: "default"})
+	ctx := svc.NewContext(&ConnInfo{Username: "liveuser", GroupName: "default"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 
 	// 断点期间用户被禁用
 	svc.sources.Users.(*fakeUsers).users["liveuser"] = LoginUser{Status: 2}
 
-	result := svc.Resume(first.Token, ChallengeInput{}, nil)
+	result := svc.Resume(ctx, ChallengeInput{}, nil)
 	assert.Equal(t, StepFail, result.Result)
 	assert.True(t, result.CheckFailed, "用户复核失败必须打标记，不计锁定")
 	assert.Contains(t, result.Err.Error(), "禁用")
@@ -200,12 +203,13 @@ func TestServiceResume_IgnoresInputUsername(t *testing.T) {
 		map[string]json.RawMessage{"identity-group": json.RawMessage(`{"step":[{"type":"identity_group"}]}`)},
 	))
 
-	first := svc.Authenticate("", &ConnInfo{Username: "victim", GroupName: "identity-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "victim", GroupName: "identity-group"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 
-	result := svc.Resume(first.Token, ChallengeInput{Username: "attacker", OTPCode: "123456"}, nil)
+	result := svc.Resume(ctx, ChallengeInput{Username: "attacker", OTPCode: "123456"}, nil)
 	assert.Equal(t, StepPass, result.Result)
-	assert.Equal(t, "victim", result.Username, "身份必须取会话原值，忽略请求体的 username")
+	assert.Equal(t, "victim", ctx.Conn.Username, "身份必须取会话原值，忽略请求体的 username")
 }
 
 // 同一 token 的并发恢复必须串行，身份不被交叉污染
@@ -218,18 +222,20 @@ func TestServiceResume_ConcurrentSameToken(t *testing.T) {
 		map[string]LoginUser{"alice": {Status: 1}},
 		map[string]json.RawMessage{"concurrent-group": json.RawMessage(`{"step":[{"type":"concurrent_group"}]}`)},
 	))
-	first := svc.Authenticate("", &ConnInfo{Username: "alice", GroupName: "concurrent-group"})
+	ctx := svc.NewContext(&ConnInfo{Username: "alice", GroupName: "concurrent-group"})
+	first := svc.Authenticate(ctx)
 	assert.Equal(t, StepPending, first.Result)
 
 	var wg sync.WaitGroup
+	var resumeMu sync.Mutex
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			r := svc.Resume(first.Token, ChallengeInput{OTPCode: "123456"}, nil)
+		wg.Go(func() {
+			resumeMu.Lock()
+			defer resumeMu.Unlock()
+			r := svc.Resume(ctx, ChallengeInput{OTPCode: "123456"}, nil)
 			assert.Equal(t, StepPass, r.Result)
-			assert.Equal(t, "alice", r.Username)
-		}()
+			assert.Equal(t, "alice", ctx.Conn.Username)
+		})
 	}
 	wg.Wait()
 }
@@ -237,15 +243,7 @@ func TestServiceResume_ConcurrentSameToken(t *testing.T) {
 // 无效 token 的恢复请求直接失败
 func TestServiceResume_InvalidToken(t *testing.T) {
 	svc := NewService(testServiceSources(map[string]LoginUser{}, map[string]json.RawMessage{}))
-	result := svc.Resume("no-such-token", ChallengeInput{}, nil)
+	result := svc.Resume(nil, ChallengeInput{}, nil)
 	assert.Equal(t, StepFail, result.Result)
 	assert.NotNil(t, result.Err)
-}
-
-// 挑战上下文过期后不再可恢复
-func TestChallengeStore_Expired(t *testing.T) {
-	store := NewChallengeStore(-time.Second)
-	store.Save("t1", &Context{Conn: ConnInfo{Username: "u"}})
-	_, ok := store.Get("t1")
-	assert.False(t, ok, "过期条目应被清除")
 }

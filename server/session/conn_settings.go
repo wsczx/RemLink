@@ -52,9 +52,11 @@ type SessionGroup struct {
 
 // 数据面只读策略快照
 type ConnSettings struct {
-	GroupId   int
-	GroupName string
-	OutDev    string
+	Username      string
+	GroupId       int
+	GroupName     string
+	PolicyVersion string
+	OutDev        string
 
 	AllowLan         bool
 	RouteInclude     []RouteEntry
@@ -69,6 +71,7 @@ type ConnSettings struct {
 	BandwidthUp   int
 	TrafficQuota  int64
 	TrafficReset  string
+	TrafficPeriod string
 	EnableFakeDNS bool
 	PreferIPv6    bool
 
@@ -119,8 +122,8 @@ const (
 	userLogoutReconn  = UserLogoutReconn
 )
 
-// 从投影构造深拷贝快照
-func NewConnSettings(raw *ConnSettings) *ConnSettings {
+// 深拷贝快照
+func CopyConnSettings(raw *ConnSettings) *ConnSettings {
 	if raw == nil {
 		return &ConnSettings{}
 	}

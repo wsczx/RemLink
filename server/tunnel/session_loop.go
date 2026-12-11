@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
 // CSTP/DTLS/TUN/TAP 共用，协议差异只在 readFn/decodeFn；读侧限速由 readFn 自行处理
@@ -59,7 +58,7 @@ func runSessionWriteLoop(cSess *session.ConnSession, outCh <-chan *session.Paylo
 
 // 空闲判定：最后的数据传输时间早于 idle 秒
 func isSessionIdle(cSess *session.ConnSession, idle int64) bool {
-	return cSess.LastDataTime.Load() < (utils.NowSec().Unix() - idle)
+	return cSess.LastDataTime.Load() < (time.Now().Unix() - idle)
 }
 
 // 超时则关闭会话；done 为当前数据通道的关闭信号

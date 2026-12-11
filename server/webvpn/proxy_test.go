@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/dbdata"
 )
 
 func TestPathAllowedRejectsDotSegment(t *testing.T) {
@@ -78,4 +79,32 @@ func TestScrubSetCookieDomain(t *testing.T) {
 func TestPathAllowedRejectsBackslash(t *testing.T) {
 	assert.False(t, pathAllowed(`/public\..\secret`, "/public"))
 	assert.False(t, pathAllowed(`/public\secret`, "/public"))
+}
+
+type fakeAppRecords struct {
+	byName map[string]*dbdata.WebVpnApp
+	all    []dbdata.WebVpnApp
+}
+
+func (f *fakeAppRecords) GetAppByName(name string) (*dbdata.WebVpnApp, error) {
+	return f.byName[name], nil
+}
+
+func (f *fakeAppRecords) EnabledApps() ([]dbdata.WebVpnApp, error) {
+	return f.all, nil
+}
+
+func (f *fakeAppRecords) InvalidateAppCache() {}
+
+func (f *fakeAppRecords) UserAllowed(*dbdata.WebVpnApp, *dbdata.User) bool { return true }
+
+func TestAppStoreUsesInjectedRecords(t *testing.T) {
+	ast := assert.New(t)
+	records := &fakeAppRecords{byName: map[string]*dbdata.WebVpnApp{"test": {Name: "test"}}}
+	store := NewAppStore()
+	store.SetRecords(records)
+
+	app, err := store.GetByName("test")
+	ast.NoError(err)
+	ast.Equal("test", app.Name)
 }

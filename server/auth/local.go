@@ -30,7 +30,7 @@ func (a *LocalAuth) Authenticate(ctx *Context) (StepResult, error) {
 	}
 
 	// 将用户信息写入 ctx.UserInfo，供后续步骤（otp 等）共享
-	ctx.SetUserInfo(&UserInfo{
+	ctx.UserInfo = &UserInfo{
 		Username:   ctx.Conn.Username,
 		Nickname:   u.Nickname,
 		Type:       u.Type,
@@ -41,7 +41,7 @@ func (a *LocalAuth) Authenticate(ctx *Context) (StepResult, error) {
 		Phone:      u.Phone,
 		Email:      u.Email,
 		ForcePwd:   u.ForcePwd,
-	})
+	}
 	ctx.Conn.Nickname = u.Nickname
 
 	// 先校验密码，再校验组/类型等配置项：避免在校验密码前按组归属泄露用户名是否存在

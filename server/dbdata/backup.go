@@ -56,6 +56,7 @@ var backupTables = []backupTable{
 	{"webvpn_app", "WebVPN应用", "business", WebVpnApp{}},
 	{"webvpn_audit", "WebVPN审计", "log", WebVpnAudit{}},
 	{"webvpn_revoke", "WebVPN会话吊销", "business", WebVpnRevoke{}},
+	{"traffic_settlement", "流量结算账本", "business", TrafficSettlement{}},
 }
 
 func backupTableByNameMap() map[string]backupTable {

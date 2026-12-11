@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/session"
 )
 
@@ -34,7 +33,7 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 			return n, err
 		}
 		// 设置超时限制，使空闲/断链能在 DPD 周期内被探知
-		if err := conn.SetReadDeadline(utils.NowSec().Add(dead)); err != nil {
+		if err := conn.SetReadDeadline(time.Now().Add(dead)); err != nil {
 			return 0, err
 		}
 		n, err := bufRW.Read(pl.Data)
@@ -171,6 +170,6 @@ func (d *cstpDecoder) handleData(pl *session.Payload, n int) bool {
 	if d.sess.PayloadInbound(pl) {
 		return true
 	}
-	d.sess.LastDataTime.Store(utils.NowSec().Unix())
+	d.sess.LastDataTime.Store(time.Now().Unix())
 	return false
 }

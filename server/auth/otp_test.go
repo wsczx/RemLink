@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestOTPLimiter_IPWindow(t *testing.T) {
 		ipWin: make(map[string]*ipOtpWindow),
 	}
 	// 同一 IP 连续发送多个不同用户，超过窗口上限应限流
-	for i := 0; i < otpIPMaxPerWindow; i++ {
+	for i := range otpIPMaxPerWindow {
 		ok, _ := l.SendAllowed("user"+string(rune('0'+i)), "10.0.0.1")
 		assert.True(t, ok)
 	}
@@ -110,4 +111,27 @@ func TestOTPAuth_InjectMocks(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, 30, wait)
 	assert.True(t, a.checker.CheckOtp("alice", "anything", "secret"))
+}
+
+func TestOTPChecker_TimeWindow(t *testing.T) {
+	secret := gotp.RandomSecret(16)
+	totp := gotp.NewDefaultTOTP(secret)
+	c := newOTPChecker()
+	now := time.Now().Unix()
+
+	for _, offset := range []int64{0, -30, 30, -60, 60} {
+		assert.True(t, c.CheckOtp(fmt.Sprintf("offset-%d", offset), totp.At(now+offset), secret), "offset=%d", offset)
+	}
+	assert.False(t, c.CheckOtp("offset-90", totp.At(now-90), secret))
+	assert.False(t, c.CheckOtp("offset-90-plus", totp.At(now+90), secret))
+}
+
+func TestOTPLimiter_ResendAfterWindow(t *testing.T) {
+	l := &otpLimiterImpl{
+		next:  map[string]time.Time{"window-user": time.Now().Add(-time.Second)},
+		ipWin: map[string]*ipOtpWindow{},
+	}
+	ok, wait := l.SendAllowed("window-user", "10.0.0.9")
+	assert.True(t, ok)
+	assert.Equal(t, 0, wait)
 }

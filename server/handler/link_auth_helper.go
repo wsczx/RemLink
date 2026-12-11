@@ -91,16 +91,16 @@ func (s *LinkAuthService) checkLocked(w http.ResponseWriter, r *http.Request, cr
 	} else {
 		ua.Info = "账号已被锁定，请稍后重试"
 	}
-	dbdata.UserActLogIns.Add(*ua, cr.UserAgent)
+	s.audit.Record(*ua, cr.UserAgent)
 	w.WriteHeader(http.StatusBadRequest)
 	return true
 }
 
 // 拒绝原生客户端无法完成的认证方式：
 // 手机端 SSO 组（扫码无法在内置浏览器完成）与 SMS 认证
-func checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog, authSvc *auth.Service) bool {
+func (s *LinkAuthService) checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog) bool {
 	// allow_mobile_sso 开启时放行移动端 SSO 组
-	if cr.GroupSelect != "" && authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
 		w.WriteHeader(http.StatusForbidden)
 		return true
 	}
@@ -109,16 +109,12 @@ func checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest,
 	if cr.GroupSelect == "" {
 		return false
 	}
-	groupData, err := dbdata.Groups.FindByName(cr.GroupSelect)
-	if err != nil {
-		return false
-	}
-	if !dbdata.Groups.HasAuthType(groupData.AuthProfile, "sms") {
+	if !s.svc.GroupHasAuthType(cr.GroupSelect, "sms") {
 		return false
 	}
 	ua.Status = dbdata.UserAuthFail
 	ua.Info = "原生客户端不支持 SMS 认证"
-	dbdata.UserActLogIns.Add(*ua, cr.UserAgent)
+	s.audit.Record(*ua, cr.UserAgent)
 	base.Warn("原生客户端不支持 SMS 认证，已拒绝: user=", cr.Auth.Username, "group=", cr.GroupSelect)
 	w.WriteHeader(http.StatusForbidden)
 	return true
@@ -146,29 +142,32 @@ func (s *LinkAuthService) resumeSavedAuth(w http.ResponseWriter, r *http.Request
 	}
 	sess.UserActLog = sessionData.UserActLog
 	input := auth.ChallengeInput{
-		Username:    sess.Conn.Username,
+		Username:    sess.Ctx.Conn.Username,
 		Password:    cr.Auth.Password,
 		HasPassword: true,
 		OTPCode:     cr.Auth.SecondaryPassword,
 		RemoteAddr:  r.RemoteAddr,
 		TLS:         r.TLS,
 	}
-	result := s.authSvc.Resume(sessionID, input, nil)
+	defer s.authSessions.Lock(sessionID)()
+	result := s.authSvc.Resume(sess.Ctx, input, nil)
 	s.handlePipelineResult(w, r, result, sess)
 	return true
 }
 
-// 判断会话是否可被 SSO token 兑换：
-// 仅 SSO 流程产生的会话（sso-done/sso-pending/webauth）或带 ForcePwd 标记的
-// 强制改密 pipeline 会话允许；普通管道会话（OTP/RADIUS/SMS 等待）必须拒绝以防冒用
-func (s *AuthSession) allowsSSOToken() bool {
-	switch s.Kind {
-	case AuthKindSSODone, AuthKindSSOPending, AuthKindWebAuth:
+// 判断会话是否可被 SSO token 兑换
+func (s *AuthSession) canRedeemSSO() bool {
+	if s == nil || s.Ctx == nil {
+		return false
+	}
+	switch s.Ctx.State() {
+	case auth.StateSSODone, auth.StateSSOForcePwd, auth.StateForcePwd, auth.StateWebAuthDone:
 		return true
-	case AuthKindPipeline:
-		// SSO 会话进入强制改密管道后被标记为 pipeline，原 SSO token 仍需可兑换续跑
-		return s.ForcePwd
 	default:
 		return false
 	}
+}
+
+func hasSSOIdentity(ctx *auth.Context) bool {
+	return ctx != nil && ctx.SSO != nil && ctx.SSO.UserID != ""
 }

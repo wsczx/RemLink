@@ -35,7 +35,7 @@ func BenchmarkCheckLinkAcl(b *testing.B) {
 		Val: "2001:db8::/32", IpNet: v6net,
 	}}}
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: benchV6Packet()}
-	c := &ConnSession{ConnSettings: NewConnSettings(policy)}
+	c := &ConnSession{ConnSettings: CopyConnSettings(policy)}
 	for b.Loop() {
 		c.CheckLinkAcl(pl)
 	}
@@ -45,7 +45,7 @@ func BenchmarkIsFakeIPDst(b *testing.B) {
 	_, fakeNet, _ := net.ParseCIDR("10.0.0.0/24")
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: benchV4Packet()}
 	c := &ConnSession{
-		ConnSettings: NewConnSettings(&ConnSettings{EnableFakeDNS: true}),
+		ConnSettings: CopyConnSettings(&ConnSettings{EnableFakeDNS: true}),
 		FakeDNS:      &FakeDNSManager{pool: &fakeIPPool{IPNet: fakeNet}},
 	}
 	for b.Loop() {

@@ -13,7 +13,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestContext_LogInfo_WithSetInfo(t *testing.T) {
+func TestContextLogInfo(t *testing.T) {
 	ast := assert.New(t)
 
 	ctx := &Context{}

@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestNewConnSettingsDeepCopy(t *testing.T) {
+func TestCopyConnSettingsDeepCopy(t *testing.T) {
 	_, ipNet, _ := net.ParseCIDR("10.0.0.0/8")
 	raw := &ConnSettings{
 		ClientDns:         []RouteEntry{{Val: "8.8.8.8"}},
@@ -17,7 +17,7 @@ func TestNewConnSettingsDeepCopy(t *testing.T) {
 			Ports: map[uint16]int8{443: 1},
 		}},
 	}
-	s := NewConnSettings(raw)
+	s := CopyConnSettings(raw)
 	s.ClientDns[0].Val = "1.1.1.1"
 	s.LinkAcl[0].Ports[443] = 0
 	s.LinkAcl[0].IpNet.IP[0] = 9

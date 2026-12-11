@@ -15,8 +15,3 @@ func Secret(s string) string {
 func IsPlaceholder(s string) bool {
 	return s == "" || s == Placeholder
 }
-
-// 供 security.EncryptedString.Masked() 等类型方法内部调用
-func SecretStr(s string) string {
-	return Secret(s)
-}

@@ -40,7 +40,7 @@ func newTencentSender(cfg *SmsConfig) *tencentSender {
 	}
 }
 
-// buildTemplateParams 按模板变量序号排序
+// 按模板变量序号排序
 func getTemplateParams(params map[string]string) []string {
 	if len(params) == 0 {
 		return []string{}

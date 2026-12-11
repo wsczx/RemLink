@@ -23,7 +23,7 @@ func (a *SSOAuth) Name() string { return a.ssoType }
 
 func (a *SSOAuth) Authenticate(ctx *Context) (StepResult, error) {
 	if sso := ctx.SSO; sso != nil {
-		if sso.Authenticated && sso.UserID != "" {
+		if sso.UserID != "" {
 			ctx.Conn.Username = sso.UserID
 			ctx.SetInfo("用户通过" + a.nickname + "认证登录")
 			return StepPass, nil

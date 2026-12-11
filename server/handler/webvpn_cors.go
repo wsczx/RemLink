@@ -2,6 +2,7 @@ package handler
 
 import (
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/webvpn"
 	"net/http"
 	"strings"
 )
@@ -13,13 +14,13 @@ func setCORSHeaders(h http.Header, origin string) {
 	h.Set("Vary", "Origin")
 }
 
-func webVpnCrossOriginAllowed(r *http.Request, app *dbdata.WebVpnApp) bool {
+func webVpnCrossOriginAllowed(mgr *webvpn.WebVPNManager, r *http.Request, app *dbdata.WebVpnApp) bool {
 	origin := r.Header.Get("Origin")
-	return origin != "" && !webVpnSameOrigin(r) && dbdata.WebVpn.CorsOriginAllowed(app, origin)
+	return origin != "" && !webVpnSameOrigin(r) && mgr.CorsOriginAllowed(app, origin)
 }
 
-func webVpnWriteCrossOriginStatus(w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp, status int) bool {
-	if !webVpnCrossOriginAllowed(r, app) {
+func writeCORSStatus(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp, status int) bool {
+	if !webVpnCrossOriginAllowed(mgr, r, app) {
 		return false
 	}
 	writeWebVpnCORSHeaders(w, r)
@@ -27,9 +28,9 @@ func webVpnWriteCrossOriginStatus(w http.ResponseWriter, r *http.Request, app *d
 	return true
 }
 
-func writeWebVpnCORSHeadersForApp(w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp) {
+func writeWebVpnCORSHeadersForApp(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp) {
 	origin := r.Header.Get("Origin")
-	if origin == "" || (!webVpnSameOrigin(r) && !dbdata.WebVpn.CorsOriginAllowed(app, origin)) {
+	if origin == "" || (!webVpnSameOrigin(r) && !mgr.CorsOriginAllowed(app, origin)) {
 		return
 	}
 	setCORSHeaders(w.Header(), origin)
@@ -72,8 +73,8 @@ func webVpnValidHeaderName(name string) bool {
 }
 
 // 处理跨域预检（OPTIONS）：直接回应 204 + CORS 头，不反代到后端
-func webVpnHandlePreflight(w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp) {
-	if r.Header.Get("Origin") == "" || (!webVpnSameOrigin(r) && !dbdata.WebVpn.CorsOriginAllowed(app, r.Header.Get("Origin"))) {
+func webVpnHandlePreflight(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request, app *dbdata.WebVpnApp) {
+	if r.Header.Get("Origin") == "" || (!webVpnSameOrigin(r) && !mgr.CorsOriginAllowed(app, r.Header.Get("Origin"))) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

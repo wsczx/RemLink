@@ -1,0 +1,110 @@
+package session
+
+import (
+	"sync"
+	"time"
+
+	"github.com/wsczx/remlink/base"
+)
+
+// 管理进程内 IP 占用索引与 ip_map 持久化访问
+type IPLeaseManager struct {
+	active map[string]bool
+	ipMaps IPMaps
+	mu     sync.Mutex
+}
+
+func NewIPLeaseManager(ipMaps IPMaps) *IPLeaseManager {
+	return &IPLeaseManager{
+		active: make(map[string]bool),
+		ipMaps: ipMaps,
+	}
+}
+
+// 标记地址在本进程内被占用
+func (m *IPLeaseManager) Hold(ip string) {
+	if m == nil || ip == "" {
+		return
+	}
+	m.mu.Lock()
+	m.active[ip] = true
+	m.mu.Unlock()
+}
+
+// 查询地址是否在本进程内被占用
+func (m *IPLeaseManager) IsActive(ip string) bool {
+	if m == nil || ip == "" {
+		return false
+	}
+	m.mu.Lock()
+	active := m.active[ip]
+	m.mu.Unlock()
+	return active
+}
+
+// 释放本进程内地址占用
+func (m *IPLeaseManager) Free(ip string) {
+	if m == nil || ip == "" {
+		return
+	}
+	m.mu.Lock()
+	delete(m.active, ip)
+	m.mu.Unlock()
+}
+
+// 清空本进程内地址占用索引
+func (m *IPLeaseManager) Reset() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.active = make(map[string]bool)
+	m.mu.Unlock()
+}
+
+func (m *IPLeaseManager) ByIP(ip string, dest *IPMap) error {
+	return m.ipMaps.ByIP(ip, dest)
+}
+
+func (m *IPLeaseManager) ByMAC(mac, group string) (*IPMap, error) {
+	return m.ipMaps.ByMAC(mac, group)
+}
+
+func (m *IPLeaseManager) ByUser(username, group string, limit int) ([]IPMap, error) {
+	return m.ipMaps.ByUser(username, group, limit)
+}
+
+func (m *IPLeaseManager) Save(entry *IPMap) error {
+	if m == nil || entry == nil {
+		return nil
+	}
+	entry.Status = "active"
+	entry.LeaseUntil = time.Now().Add(time.Duration(base.GetCfg().IpLease) * time.Second)
+	return m.ipMaps.Save(entry)
+}
+
+func (m *IPLeaseManager) Release(entry *IPMap) error {
+	if m == nil || entry == nil {
+		return nil
+	}
+	entry.Status = "expired"
+	entry.LeaseUntil = time.Now()
+	return m.ipMaps.Save(entry)
+}
+
+func leaseExpired(entry *IPMap, now time.Time) bool {
+	if entry == nil {
+		return true
+	}
+	if entry.Status == "expired" {
+		return true
+	}
+	if entry.LeaseUntil.IsZero() {
+		return entry.LastLogin.Before(now.Add(-time.Duration(base.GetCfg().IpLease) * time.Second))
+	}
+	return !entry.LeaseUntil.After(now)
+}
+
+func (m *IPLeaseManager) Delete(id int) error {
+	return m.ipMaps.Delete(id)
+}

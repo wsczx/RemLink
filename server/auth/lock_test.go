@@ -428,7 +428,7 @@ func TestCleanupExpiredLocks(t *testing.T) {
 	})
 }
 
-func TestUserIPLockNotCrossIP_ButGlobalUserLockDoes(t *testing.T) {
+func TestUserLockGlobal(t *testing.T) {
 	lm := resetLockManager()
 	base.Test()
 	setupTestConfig()

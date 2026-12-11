@@ -4,79 +4,41 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
-func portalSSOGroup(ssoType string) (string, error) {
-	groups, err := dbdata.Groups.GetAllGroups()
-	if err != nil {
-		return "", fmt.Errorf("获取用户组失败")
-	}
-	// 查找纯SSO类型的组
-	for _, group := range groups {
-		if profile, perr := auth.ParseAuthProfile(group.AuthProfile); perr == nil {
-			if len(profile.Step) == 1 && profile.Step[0].Type == ssoType {
-				return group.Name, nil
-			}
-		}
-	}
-	// 无纯 SSO 组时返回第一个含该类型的组
-	for _, group := range groups {
-		if dbdata.Groups.HasAuthType(group.AuthProfile, ssoType) {
-			return group.Name, nil
-		}
-	}
-	return "", fmt.Errorf("未找到可用的第三方登录配置")
+func (p *PortalService) FinishSSOLogin(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool {
+	return p.ssoLogin(w, r, pending, ssoType, username)
 }
 
 func (p *PortalService) ssoLogin(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool {
 	if pending == nil {
 		return false
 	}
-	ssoInfo, found := p.authSvc.SSOPending(pending.SessionID)
+	ssoInfo, found := p.authSvc.SSOPending(pending.Ctx)
 	if !found || ssoInfo.From != "portal" {
 		return false
 	}
 	if pending.SessionID != "" {
 		defer p.authSessions.Delete(pending.SessionID)
 	}
-	user := &dbdata.User{}
-	userExists := true
-	if err := dbdata.Users.GetByUsername(username, user); err != nil {
-		if utils.CheckErrNotFound(err) {
-			userExists = false
-			user = &dbdata.User{Username: username, Type: ssoType, Status: 1}
-		} else {
-			SAMLError(w, fmt.Errorf("用户查询失败"))
-			return true
-		}
-	}
-	if userExists && user.Status != 1 {
-		SAMLError(w, fmt.Errorf("用户不存在或已停用"))
+	user, err := p.svc.ResolveSSOUser(username, ssoType, ssoInfo.Group)
+	if err != nil {
+		SAMLError(w, err)
 		return true
 	}
 	group := ssoInfo.Group
-	if group == "" {
-		SAMLError(w, fmt.Errorf("认证会话数据异常"))
-		return true
-	}
-	// SSO 用户未同步本地时也需带认证组
-	if !slices.Contains(user.Groups, group) {
-		user.Groups = append(user.Groups, group)
-	}
 	conn := auth.ConnInfo{
 		Username:   username,
 		GroupName:  group,
 		RemoteAddr: r.RemoteAddr,
 		UserAgent:  r.UserAgent(),
 	}
-	result := p.authSvc.AuthenticateSSO("", &conn, &auth.SSOIdentity{UserID: username, Type: ssoType})
+	ctx := p.authSvc.NewContext(&conn)
+	result := p.authSvc.AuthenticateSSO(ctx, &auth.SSOIdentity{UserID: username, Type: ssoType})
 	switch result.Result {
 	case auth.StepPass:
 		_ = p.issueLoginResponse(w, r, user, result.Info)
@@ -88,7 +50,7 @@ func (p *PortalService) ssoLogin(w http.ResponseWriter, r *http.Request, pending
 			http.Redirect(w, r, "/ui/#/portal", http.StatusFound)
 		}
 	case auth.StepPending:
-		sessionID := p.saveChallengeSession(result)
+		sessionID := p.saveChallengeSession(ctx)
 		http.Redirect(w, r, "/ui/#/portal?session_id="+url.QueryEscape(sessionID)+"&challenge=otp", http.StatusFound)
 	default:
 		if result.Err != nil {

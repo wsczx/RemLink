@@ -29,7 +29,7 @@ func TestPolicyChanged(t *testing.T) {
 
 func TestSavePolicyInvalidatesSessions(t *testing.T) {
 	setupServiceTest(t)
-	testSvc = New(nil, session.NewSessionManager(nil))
+	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 
 	pt := &dbdata.Policy{
 		Name: "p-invalidate", Status: 1, TrafficQuota: 100,
@@ -65,7 +65,7 @@ func TestSavePolicyInvalidatesSessions(t *testing.T) {
 
 func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 	setupServiceTest(t)
-	testSvc = New(nil, session.NewSessionManager(nil))
+	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 
 	pA := &dbdata.Policy{Name: "p-personal-a", Status: 1, TrafficQuota: 100,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
@@ -93,7 +93,7 @@ func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 
 func TestApplyUserPolicy(t *testing.T) {
 	setupServiceTest(t)
-	testSvc = New(nil, session.NewSessionManager(nil))
+	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 	pt := &dbdata.Policy{Name: "p-apply", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
 	assert.NoError(t, dbdata.Policies.SetPolicy(pt))
 	g := &dbdata.Group{Name: "g-apply", Status: 1, PolicyId: pt.Id}

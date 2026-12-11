@@ -8,41 +8,26 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-func TestExternalUserFromClaims_ForcePwdFlow(t *testing.T) {
+func TestExternalUserRequiresDBProjection(t *testing.T) {
 	setupDB(t)
 	defer dbdata.Stop()
-	m := testManager
 
-	ding := m.Session().externalUserFromClaims("zhangsan", map[string]any{
+	policy := &dbdata.Policy{Name: "external-projection", Status: 1, TrafficQuota: 0, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
+	require.NoError(t, dbdata.Policies.SetPolicy(policy))
+	group := &dbdata.Group{Name: "external-projection", Status: 1, PolicyId: policy.Id}
+	require.NoError(t, dbdata.Groups.SetGroup(group))
+
+	claims := map[string]any{
 		"webvpn_grant_type": "dingtalk",
-		"webvpn_groups":     []string{"groupA"},
-	})
-	require.NotNil(t, ding, "三方用户应放行")
-	assert.Equal(t, "dingtalk", ding.Type)
-	assert.Equal(t, []string{"groupA"}, ding.Groups)
+		"webvpn_groups":     []string{group.Name},
+	}
 
-	feishu := m.Session().externalUserFromClaims("lisi", map[string]any{
-		"portal_type":   "feishu",
-		"portal_groups": []string{"groupB"},
-	})
-	require.NotNil(t, feishu)
-	assert.Equal(t, "feishu", feishu.Type)
+	assert.Nil(t, testManager.Users().Resolve("not-projected", claims), "claims 不能替代 DB 用户事实")
 
-	// 本地账户即使带 groups 也拒绝：必须落库，避免凭旧 JWT 重建
-	local := m.Session().externalUserFromClaims("admin", map[string]any{
-		"webvpn_grant_type": "local",
-		"webvpn_groups":     []string{"groupA"},
-	})
-	assert.Nil(t, local, "local 用户必须落库才认，不凭 JWT 重建")
-
-	noGroup := m.Session().externalUserFromClaims("wangwu", map[string]any{
-		"webvpn_grant_type": "dingtalk",
-		"webvpn_groups":     []string{},
-	})
-	assert.Nil(t, noGroup, "空 groups 的三方用户必须拒绝")
-
-	assert.Nil(t, m.Session().externalUserFromClaims("", map[string]any{
-		"webvpn_grant_type": "dingtalk",
-		"webvpn_groups":     []string{"g"},
-	}))
+	user := &dbdata.User{Username: "projected", Type: "dingtalk", Status: 1, Groups: []string{group.Name}}
+	require.NoError(t, dbdata.Users.SetUser(user))
+	resolved := testManager.Users().Resolve("projected", claims)
+	require.NotNil(t, resolved)
+	assert.Equal(t, "dingtalk", resolved.Type)
+	assert.Equal(t, []string{group.Name}, resolved.Groups)
 }

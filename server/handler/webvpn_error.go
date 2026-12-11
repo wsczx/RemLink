@@ -1,9 +1,10 @@
 package handler
 
 import (
+	"net/http"
+
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/webvpn"
-	"net/http"
 )
 
 // 在 WebVPN 子域本地渲染「无权限」错误页
@@ -49,8 +50,8 @@ type webVpnErrorData struct {
 
 func webVpnErrorHTML(m *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request, data webVpnErrorData) {
 	if data.AppName != "" {
-		if app, err := m.Apps().GetByName(data.AppName); err == nil && app != nil {
-			writeWebVpnCORSHeadersForApp(w, r, app)
+		if app, err := m.AppByName(data.AppName); err == nil && app != nil {
+			writeWebVpnCORSHeadersForApp(m, w, r, app)
 		}
 	}
 	if data.Title == "" {

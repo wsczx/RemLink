@@ -46,7 +46,7 @@ func (p *PortalService) Me(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -70,27 +70,7 @@ func (p *PortalService) LoginConfig(w http.ResponseWriter, r *http.Request) {
 		"issuer":            base.GetCfg().Issuer,
 		"domain":            base.GetCfg().WebVpnDomain,
 		"webvpn_sso_domain": base.GetCfg().WebVpnSsoDomain,
-		"sso_types":         p.sso.EnabledTypes(),
+		"sso_types":         p.svc.SSOEnabledTypes(),
 		"sms_enabled":       notify.IsSmsConfigured(),
 	})
-}
-
-// 返回门户支持且至少存在一个组已配置的 SSO 类型
-func (h *SSOHandler) EnabledTypes() []string {
-	types := make([]string, 0, len(h.providers))
-	for t := range h.providers {
-		if _, err := portalSSOGroup(t); err == nil {
-			types = append(types, t)
-		}
-	}
-	return types
-}
-
-// 判断该 SSO 类型是否在 SSOHandler 注册
-func (h *SSOHandler) TypeEnabled(ssoType string) bool {
-	if ssoType == "" {
-		return false
-	}
-	_, ok := h.providers[ssoType]
-	return ok
 }

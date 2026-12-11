@@ -11,13 +11,19 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
+func TestSameGroupsIgnoresOrder(t *testing.T) {
+	assert.True(t, sameGroups([]string{"a", "b"}, []string{"b", "a"}))
+	assert.False(t, sameGroups([]string{"a", "b"}, []string{"a", "c"}))
+	assert.False(t, sameGroups([]string{"a", "b"}, []string{"a", "a"}))
+}
+
 func TestSaveUser_NewGeneratesPassword(t *testing.T) {
 	setupServiceTest(t)
 	ast := assert.New(t)
 
 	group := seedUserGroup(t, "new")
 	u := &dbdata.User{Username: "svc-new-user", Status: 1, Groups: []string{group}}
-	plain, changed, err := testSvc.SaveUser(u)
+	plain, changed, err := testSvc.storeUser(u)
 
 	ast.NoError(err)
 	ast.True(changed, "新建用户的随机口令应视为变更")
@@ -33,13 +39,13 @@ func TestSaveUser_EditKeepsExistingPassword(t *testing.T) {
 
 	group := seedUserGroup(t, "edit")
 	u := &dbdata.User{Username: "svc-edit-user", Status: 1, Groups: []string{group}, PinCode: "orig-pass"}
-	_, _, err := testSvc.SaveUser(u)
+	_, _, err := testSvc.storeUser(u)
 	ast.NoError(err)
 
 	var stored dbdata.User
 	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
 	edit := &dbdata.User{Id: u.Id, Username: u.Username, Status: 1, Groups: []string{group}}
-	plain, changed, err := testSvc.SaveUser(edit)
+	plain, changed, err := testSvc.storeUser(edit)
 
 	ast.NoError(err)
 	ast.False(changed, "修改资料未填口令不应视为口令变更")
@@ -53,7 +59,7 @@ func TestSaveUser_ExplicitPasswordMarksChanged(t *testing.T) {
 
 	group := seedUserGroup(t, "explicit")
 	u := &dbdata.User{Username: "svc-explicit-user", Status: 1, Groups: []string{group}, PinCode: "new-pass"}
-	plain, changed, err := testSvc.SaveUser(u)
+	plain, changed, err := testSvc.storeUser(u)
 	ast.NoError(err)
 	ast.True(changed)
 	ast.Equal("new-pass", plain)
@@ -65,7 +71,7 @@ func TestSaveUser_FailureReturnsError(t *testing.T) {
 
 	// 归属不存在的组会被 SetUser 拒绝
 	u := &dbdata.User{Username: "svc-invalid-user", Status: 1, Groups: []string{"不存在的组"}}
-	_, changed, err := testSvc.SaveUser(u)
+	_, changed, err := testSvc.storeUser(u)
 	ast.Error(err)
 	ast.False(changed)
 }
@@ -84,7 +90,7 @@ func TestApplyUserChange_DoesNotPanic(t *testing.T) {
 func TestDeleteUser_CleansUp(t *testing.T) {
 	setupServiceTest(t)
 
-	testSvc.DeleteUser(&dbdata.User{Username: "svc-del-user"})
+	testSvc.revokeUser(&dbdata.User{Username: "svc-del-user"})
 	// 不应 panic，且不应留下残留错误
 }
 

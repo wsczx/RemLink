@@ -19,6 +19,7 @@ import (
 
 var testAuthSvc *auth.Service
 var testManager *WebVPNManager
+var testTokens *jwt.TokenManager
 
 func setupDB(t *testing.T) {
 	t.Helper()
@@ -31,12 +32,11 @@ func setupDB(t *testing.T) {
 		Certificates: &dbdata.AuthCertificates{},
 	}
 	testAuthSvc = auth.NewService(sources)
-	testManager = NewManager()
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
+	testManager = NewManager(testTokens, dbdata.NewUserStore(nil))
 	testManager.Session().ResetCache()
-	testManager.Apps().Invalidate()
 	t.Cleanup(func() {
 		testManager.Session().ResetCache()
-		testManager.Apps().Invalidate()
 	})
 }
 
@@ -132,7 +132,7 @@ func TestExchangeGrantRevokedFallsBackToPortalSession(t *testing.T) {
 	}
 
 	// 吊销后重新签发门户会话；它代表仍有效的门户登录态
-	portalToken, err := jwt.SetJwtData(map[string]any{
+	portalToken, err := testTokens.Issue(map[string]any{
 		"portal_user": "carol",
 		"portal_type": "local",
 	}, time.Now().Add(time.Hour).Unix())
@@ -195,15 +195,16 @@ func TestExchangeGrantCookieRequiresClientIP(t *testing.T) {
 	})
 }
 
-func TestRenewKeepsExternalUserWithoutDBRow(t *testing.T) {
+func TestRenewRequiresProjectedExternalUser(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
 	base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnSessionTTL = 60 })
 
-	// 第三方用户未落库，token 由既有登录流程签发（含三方身份声明）
+	// 第三方用户已投影到 DB，claims 仅保留为签发快照
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "feishu-user", Type: "feishu", Status: 1, Groups: []string{"group-a"}}))
 	iat := time.Now().Add(-31 * time.Minute).Unix()
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := testTokens.Issue(map[string]any{
 		"iat":           iat,
 		"webvpn_user":   "feishu-user",
 		"webvpn_type":   "feishu",
@@ -217,7 +218,7 @@ func TestRenewKeepsExternalUserWithoutDBRow(t *testing.T) {
 
 	renewed, err := m.Session().Renew(w, r)
 	require.NoError(t, err)
-	assert.True(t, renewed, "未落库的第三方用户会话应可续期")
+	assert.True(t, renewed, "已投影的第三方用户会话应可续期")
 
 	c := findCookie(t, w, sessionCookieName)
 	require.NotNil(t, c, "续期应刷新会话 cookie")
@@ -229,9 +230,9 @@ func TestExchangeGrantConcurrentConsume(t *testing.T) {
 
 	m := testManager
 	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "race-user", Status: 1}))
-	portalToken, err := jwt.SetJwtData(map[string]any{}, time.Now().Add(time.Hour).Unix())
+	portalToken, err := testTokens.Issue(map[string]any{}, time.Now().Add(time.Hour).Unix())
 	require.NoError(t, err)
-	portalJTI, err := jwt.JtiOf(portalToken)
+	portalJTI, err := testTokens.JTI(portalToken)
 	require.NoError(t, err)
 	grantResp := httptest.NewRecorder()
 	_, err = m.Session().IssueGrant(grantResp, httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil), &dbdata.User{Username: "race-user"}, portalJTI)
@@ -274,9 +275,9 @@ func TestExchangeGrantConsumes(t *testing.T) {
 	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "bob", Status: 1}))
 
 	// 签发门户会话，再用其 jti 绑定 grant
-	portalToken, err := jwt.SetJwtData(map[string]any{"portal_user": "bob"}, time.Now().Add(time.Hour).Unix())
+	portalToken, err := testTokens.Issue(map[string]any{"portal_user": "bob"}, time.Now().Add(time.Hour).Unix())
 	require.NoError(t, err)
-	portalJTI, err := jwt.JtiOf(portalToken)
+	portalJTI, err := testTokens.JTI(portalToken)
 	require.NoError(t, err)
 	w0 := httptest.NewRecorder()
 	r0 := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)

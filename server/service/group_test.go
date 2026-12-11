@@ -8,13 +8,18 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
+	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/session"
 )
 
-var testSvc *Service
+var (
+	testSvc    *Service
+	testTokens *jwt.TokenManager
+)
 
 func init() {
-	testSvc = New(nil, session.NewSessionManager(nil))
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
+	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 }
 
 func setupServiceTest(t *testing.T) {

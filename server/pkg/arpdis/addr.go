@@ -4,8 +4,6 @@ import (
 	"net"
 	"sync"
 	"time"
-
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
 const (
@@ -49,7 +47,7 @@ func tableLookup(ip net.IP) *Addr {
 	}
 
 	// 判断老化过期时间
-	tSub := utils.NowSec().Sub(addr.disTime)
+	tSub := time.Since(addr.disTime)
 	switch addr.Type {
 	case TypeStatic:
 	case TypeNormal:
@@ -71,7 +69,7 @@ func Add(addr *Addr) {
 		return
 	}
 	if addr.disTime.IsZero() {
-		addr.disTime = utils.NowSec()
+		addr.disTime = time.Now()
 	}
 	ip := addr.IP.To4().String()
 	tableMu.Lock()

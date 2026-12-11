@@ -38,7 +38,7 @@ func newDNSQuerySession(t *testing.T) *ConnSession {
 	// 只做解析与拦截判定，不分配 FakeIP，故用空管理器绕开 iptables 链初始化
 	return &ConnSession{
 		FakeDNS: &FakeDNSManager{},
-		ConnSettings: NewConnSettings(&ConnSettings{
+		ConnSettings: CopyConnSettings(&ConnSettings{
 			EnableFakeDNS:     true,
 			ClientDns:         []RouteEntry{{Val: "8.8.8.8"}},
 			FakeDNSIncludeSet: map[string]struct{}{"example.com": {}},
@@ -143,14 +143,14 @@ func TestShouldUseFakeIPRules(t *testing.T) {
 	ast := assert.New(t)
 
 	include := &ConnSettings{FakeDNSIncludeSet: map[string]struct{}{"example.com": {}}}
-	ast.True(shouldUseFakeIP("www.example.com", NewConnSettings(include)))
-	ast.False(shouldUseFakeIP("example.org", NewConnSettings(include)))
+	ast.True(shouldUseFakeIP("www.example.com", CopyConnSettings(include)))
+	ast.False(shouldUseFakeIP("example.org", CopyConnSettings(include)))
 
 	exclude := &ConnSettings{FakeDNSExcludeSet: map[string]struct{}{"internal.test": {}}}
-	ast.True(shouldUseFakeIP("public.test", NewConnSettings(exclude)))
-	ast.False(shouldUseFakeIP("a.internal.test", NewConnSettings(exclude)))
+	ast.True(shouldUseFakeIP("public.test", CopyConnSettings(exclude)))
+	ast.False(shouldUseFakeIP("a.internal.test", CopyConnSettings(exclude)))
 
-	ast.False(shouldUseFakeIP("example.com", NewConnSettings(&ConnSettings{})), "无规则时不得默认接管")
+	ast.False(shouldUseFakeIP("example.com", CopyConnSettings(&ConnSettings{})), "无规则时不得默认接管")
 }
 
 // 超短 IP 报文不得让 FakeIP/ACL/FakeDNS 还原路径越界读取
@@ -158,7 +158,7 @@ func TestShortIPPacketsDoNotPanic(t *testing.T) {
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: []byte{0x45}}
 	c := &ConnSession{
 		FakeDNS: &FakeDNSManager{},
-		ConnSettings: NewConnSettings(&ConnSettings{
+		ConnSettings: CopyConnSettings(&ConnSettings{
 			EnableFakeDNS: true,
 			LinkAcl:       []AclRule{{Val: "10.0.0.0/8", Action: "allow"}},
 		}),

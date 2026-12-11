@@ -7,14 +7,11 @@ import (
 	"strings"
 
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/webvpn"
 )
 
-// WebVPN 子域的反向代理入口：按子域（host 第一段）匹配应用
-// 串起「认证 → 免登兑换 → 续期 → 授权 → 反代 → 审计」完整链路
-// 返回 true 表示请求已被本处理器使用（是 WebVPN 子域请求），false 表示应交由其它路由处理
+// 处理 WebVPN 子域请求，返回是否已消费该请求
 func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bool {
 	mgr := services.Webvpn
 	if base.GetCfg().WebVpnDomain == "" {
@@ -45,7 +42,7 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 		return true
 	}
 
-	app, err := dbdata.WebVpn.GetAppByName(prefix)
+	app, err := mgr.AppByName(prefix)
 	// 仅对明确开启跨站访问且配置了来源白名单的应用放宽会话 Cookie
 	r = webvpn.WithCrossSiteCookie(r, err == nil && app != nil && app.Status == 1 && app.AllowCrossSite && len(app.CorsAllowedOrigins) > 0)
 
@@ -55,16 +52,16 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 			w.WriteHeader(http.StatusNotFound)
 			return true
 		}
-		webVpnHandlePreflight(w, r, app)
+		webVpnHandlePreflight(mgr, w, r, app)
 		return true
 	}
 
 	// 认证优先：已登录 WebVPN 会话用户直接放行
-	user, ok := services.Webvpn.Session().UserFromRequest(r)
+	user, ok := services.Webvpn.CurrentUser(r)
 	grantRedirect := r.URL.Query().Get(webvpnGrantQuery) != ""
 	if !ok || user == nil {
 		// 门户登录后下发的 webvpn_grant 一次性换取正式会话（并写入会话 cookie）
-		if token, gu, exchanged := mgr.Session().ExchangeGrant(w, r); exchanged {
+		if token, gu, exchanged := mgr.ExchangeGrant(w, r); exchanged {
 			// 注入请求 cookie，使同一次请求内后续 webVpnProxy 的 CurrentUser 能读到，
 			// 避免兑换成功却又误判未登录而跳登录页
 			r.AddCookie(&http.Cookie{Name: webVpnSessionCookie, Value: token})
@@ -98,8 +95,8 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 		// 门户会话有效但免登兑换失败（权限中途被取消 / grant 过期 / 会话已被吊销）：
 		// 直接渲染无权限提示页，而非跳登录页。否则门户已登录的前端会自动回跳、
 		// 后端又判定未登录再次跳转，形成高频率刷新死循环
-		if puser, pok := portalCurrentUser(r); pok && puser != nil {
-			if webVpnWriteCrossOriginStatus(w, r, app, http.StatusForbidden) {
+		if puser, pok := services.Portal.sessionUser(r); pok && puser != nil {
+			if writeCORSStatus(mgr, w, r, app, http.StatusForbidden) {
 				return true
 			}
 			webVpnForbiddenPage(mgr, w, r, puser.Username, "")
@@ -107,7 +104,7 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 		}
 		// 跨站接口未登录时返回可识别的 401，避免把接口请求重定向为登录 HTML
 		// 普通浏览器直接打开 WebVPN 页面仍跳转到当前子域的登录页
-		if webVpnWriteCrossOriginStatus(w, r, app, http.StatusUnauthorized) {
+		if writeCORSStatus(mgr, w, r, app, http.StatusUnauthorized) {
 			return true
 		}
 		// 完全未登录：跳转到当前 WebVPN 子域自身的登录页（/ui/#/portal，
@@ -304,24 +301,22 @@ const (
 	webvpnGrantQuery    = "webvpn_grant"
 )
 
-// WebVPN 反向代理的内部执行体。负责：认证取用户 → 查应用配置
-// → 滑动续期 → 请求级授权 → 构造反代 → 投递审计 → 转发。WebVpnHandler 完成
-// 免登兑换后调用本函数，测试亦直接调用以覆盖授权/审计逻辑，二者共用同一实现
+// 执行 WebVPN 反向代理与请求级授权
 func webVpnProxy(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request, prefix string) {
-	user, _ := mgr.Session().UserFromRequest(r)
+	user, _ := mgr.CurrentUser(r)
 	if user == nil {
 		// 未登录：跳转到当前 WebVPN 子域自身的登录页，与 WebVpnHandler 入口一致，
 		// 避免跳错父域/丢失端口。登录成功后由 ExchangeGrant 自动兑换会话
 		http.Redirect(w, r, webVpnLoginURL(r), http.StatusFound)
 		return
 	}
-	app, err := mgr.Apps().GetByName(prefix)
+	app, err := mgr.AppByName(prefix)
 	if err != nil || app == nil {
 		webVpnAppErrorPage(mgr, w, r, prefix, "notfound", "应用不存在或已删除")
 		return
 	}
 	// 滑动续期（距签发超过 TTL-1h 时重签）
-	if _, err := mgr.Session().Renew(w, r); err != nil {
+	if _, err := mgr.Renew(w, r); err != nil {
 		base.Error("WebVPN 会话续期失败:", err)
 	}
 	// 请求级完整授权（用户/组/IP/路径白名单）
@@ -338,6 +333,6 @@ func webVpnProxy(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Reque
 		w.Write([]byte("WebVPN 配置错误"))
 		return
 	}
-	proxy.ModifyResponse = withCORS(withAudit(proxy.ModifyResponse, rec, mgr.Audit(), rw), r, app)
+	proxy.ModifyResponse = withCORS(mgr, withAudit(proxy.ModifyResponse, rec, mgr, rw), r, app)
 	proxy.ServeHTTP(rw, r)
 }

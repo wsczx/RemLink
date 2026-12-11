@@ -7,7 +7,6 @@ import (
 
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/jwt"
 )
 
 func LinkHome(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +51,7 @@ func (s *LinkAuthService) OTPQR(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	idS := r.FormValue("id")
 	jwtToken := r.FormValue("jwt")
-	data, err := jwt.GetJwtData(jwtToken)
+	data, err := s.tokens.Get(jwtToken)
 	if err != nil || idS != fmt.Sprint(data["id"]) {
 		w.WriteHeader(http.StatusForbidden)
 		return

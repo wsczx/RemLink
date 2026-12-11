@@ -2,9 +2,10 @@ package handler
 
 import (
 	"fmt"
-	"github.com/wsczx/remlink/base"
 	"net/http"
 	"net/url"
+
+	"github.com/wsczx/remlink/base"
 )
 
 func (p *PortalService) SSOLogin(w http.ResponseWriter, r *http.Request) {
@@ -13,7 +14,7 @@ func (p *PortalService) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ssoType := r.URL.Query().Get("type")
-	if !p.sso.TypeEnabled(ssoType) {
+	if !p.ssoEnabled(ssoType) {
 		http.Error(w, "不支持的第三方登录类型", http.StatusBadRequest)
 		return
 	}
@@ -33,7 +34,7 @@ func (p *PortalService) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	group, err := portalSSOGroup(ssoType)
+	group, err := p.svc.SSOGroup(ssoType)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -44,4 +45,12 @@ func (p *PortalService) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		target += "&redirect=" + url.QueryEscape(redirect)
 	}
 	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func (p *PortalService) ssoEnabled(ssoType string) bool {
+	if _, ok := ssoProviders()[ssoType]; !ok {
+		return false
+	}
+	_, err := p.svc.SSOGroup(ssoType)
+	return err == nil
 }

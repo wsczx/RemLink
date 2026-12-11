@@ -46,7 +46,7 @@ func (a *Api) UserUpload(w http.ResponseWriter, r *http.Request) {
 		os.Remove(fileName)
 		return
 	}
-	if err = uploadUser(newFile.Name()); err != nil {
+	if err = a.uploadUser(newFile.Name()); err != nil {
 		RespError(w, RespInternalErr, err)
 		os.Remove(fileName)
 		return
@@ -56,7 +56,7 @@ func (a *Api) UserUpload(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, "批量添加成功")
 }
 
-func uploadUser(file string) error {
+func (a *Api) uploadUser(file string) error {
 	f, err := excelize.OpenFile(file)
 	if err != nil {
 		return err
@@ -127,7 +127,7 @@ func uploadUser(file string) error {
 		}
 		user.PinCode = row[4]
 		if user.SendEmail {
-			if err := userAccountMail(user); err != nil {
+			if err := a.userAccountMail(user); err != nil {
 				return err
 			}
 		}

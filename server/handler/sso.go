@@ -9,8 +9,8 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/service"
 )
 
 // 钉钉新版 OAuth2 的多权限必须用空格分隔，且多个值之间需要用 %20 来分隔，拼 URL 时不能裸空格直接拼
@@ -25,23 +25,28 @@ type ssoProvider struct {
 
 // 新增 SSO 类型需同时登记：providers 表、auth 包的 Challenger 与回调路由、
 // dbdata 的 Provider 配置与用户同步、base 配置结构、前端下拉选项
+type SSOLoginDone func(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool
+
 type SSOHandler struct {
-	providers    map[string]ssoProvider
-	callbacks    map[string]func(groupName string) (ssoCallback, error)
-	authSessions *AuthSessionManager
-	portal       *PortalService // 组装期由 App.UsePortal 接线
-	authSvc      *auth.Service
+	providers     map[string]ssoProvider
+	callbacks     map[string]func(groupName string) (ssoCallback, error)
+	authSessions  *AuthSessionManager
+	loginFinisher SSOLoginDone
+	authSvc       *auth.Service
+	svc           *service.Service
 }
 
-func (h *SSOHandler) UsePortal(p *PortalService) { h.portal = p }
+func (h *SSOHandler) SetSSOLoginDone(f SSOLoginDone) {
+	h.loginFinisher = f
+}
 
-func NewSSOHandler(authSessions *AuthSessionManager, authSvc *auth.Service) *SSOHandler {
+func NewSSOHandler(services Services) *SSOHandler {
 	return &SSOHandler{
 		providers: map[string]ssoProvider{
 			"wxwork": {
 				callbackPath: "WXAuth",
 				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
-					cfg, err := dbdata.Groups.GetAuthWework(groupName)
+					cfg, err := services.Service.WeworkConfig(groupName)
 					if err != nil {
 						return "", err
 					}
@@ -51,7 +56,7 @@ func NewSSOHandler(authSessions *AuthSessionManager, authSvc *auth.Service) *SSO
 			"feishu": {
 				callbackPath: "FeishuAuth",
 				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
-					cfg, err := dbdata.Groups.GetAuthFeishu(groupName)
+					cfg, err := services.Service.FeishuConfig(groupName)
 					if err != nil {
 						return "", err
 					}
@@ -61,7 +66,7 @@ func NewSSOHandler(authSessions *AuthSessionManager, authSvc *auth.Service) *SSO
 			"dingtalk": {
 				callbackPath: "DingtalkAuth",
 				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
-					cfg, err := dbdata.Groups.GetAuthDingtalk(groupName)
+					cfg, err := services.Service.DingtalkConfig(groupName)
 					if err != nil {
 						return "", err
 					}
@@ -71,33 +76,42 @@ func NewSSOHandler(authSessions *AuthSessionManager, authSvc *auth.Service) *SSO
 		},
 		callbacks: map[string]func(groupName string) (ssoCallback, error){
 			"wxwork": func(groupName string) (ssoCallback, error) {
-				cfg, err := dbdata.Groups.GetAuthWework(groupName)
+				cfg, err := services.Service.WeworkConfig(groupName)
 				if err != nil {
 					return nil, err
 				}
 				return &wxworkSSOCallback{cfg: &cfg.WXWorkConfig}, nil
 			},
 			"feishu": func(groupName string) (ssoCallback, error) {
-				cfg, err := dbdata.Groups.GetAuthFeishu(groupName)
+				cfg, err := services.Service.FeishuConfig(groupName)
 				if err != nil {
 					return nil, err
 				}
 				return &feishuSSOCallback{cfg: &cfg.FeishuConfig}, nil
 			},
 			"dingtalk": func(groupName string) (ssoCallback, error) {
-				cfg, err := dbdata.Groups.GetAuthDingtalk(groupName)
+				cfg, err := services.Service.DingtalkConfig(groupName)
 				if err != nil {
 					return nil, err
 				}
 				return &dingtalkSSOCallback{cfg: &cfg.DingtalkConfig}, nil
 			},
 		},
-		authSessions: authSessions,
-		authSvc:      authSvc,
+		authSessions: services.AuthSessions,
+		authSvc:      services.AuthSvc,
+		svc:          services.Service,
 	}
 }
 
 // SSO OAuth 跳转地址
+func ssoProviders() map[string]ssoProvider {
+	return map[string]ssoProvider{
+		"wxwork":   {callbackPath: "WXAuth"},
+		"feishu":   {callbackPath: "FeishuAuth"},
+		"dingtalk": {callbackPath: "DingtalkAuth"},
+	}
+}
+
 func (h *SSOHandler) BuildAuthURL(ssoType, groupName, redirectURI, state string) (string, error) {
 	p, ok := h.providers[ssoType]
 	if !ok {
@@ -115,19 +129,14 @@ func (h *SSOHandler) verifySAMLPending(w http.ResponseWriter, r *http.Request, s
 		SAMLError(w, fmt.Errorf("认证会话已过期或无效"))
 		return nil, "", false
 	}
-	ssoInfo, found := h.authSvc.SSOPending(state)
+	ssoInfo, found := h.authSvc.SSOPending(authContextForState(h.authSessions, state))
 	if !found {
 		base.Error("SSO pending 会话缺少上下文:", state[:min(16, len(state))])
 		SAMLError(w, fmt.Errorf("认证会话已过期或无效"))
 		return nil, "", false
 	}
-	if ssoInfo.Authenticated {
-		base.Error("SSO state 已被使用（疑似重放）:", state[:min(16, len(state))])
-		SAMLError(w, fmt.Errorf("认证会话已过期或无效"))
-		return nil, "", false
-	}
 	// 仅接受 SSO 待回调会话，防止其它类型会话被当作 SSO state 使用
-	if pending.Kind != AuthKindSSOPending {
+	if pending.Ctx == nil || pending.Ctx.State() != auth.StateSSOPending {
 		base.Error("SSO state 类型非法:", state[:min(16, len(state))])
 		SAMLError(w, fmt.Errorf("认证会话已过期或无效"))
 		return nil, "", false
@@ -156,12 +165,18 @@ func (h *SSOHandler) verifySAMLPending(w http.ResponseWriter, r *http.Request, s
 // 建立 SAML 会话、写入 Cookie 并跳转至断言消费端点
 func (h *SSOHandler) completeSSO(w http.ResponseWriter, r *http.Request, state, ssoType, groupname, userID string) {
 	samlSession := &AuthSession{
-		Kind:      AuthKindSSODone,
-		Username:  userID,
-		GroupName: groupname,
+		SessionID: state,
+		Ctx:       h.authSvc.NewContext(&auth.ConnInfo{GroupName: groupname}),
+	}
+	if !samlSession.finishSSO(
+		h.authSvc,
+		&auth.SSOIdentity{UserID: userID, Type: ssoType},
+	) {
+		base.Error("SSO 回调状态写入失败:", state)
+		SAMLError(w, fmt.Errorf("认证会话状态异常"))
+		return
 	}
 	h.authSessions.Save(state, samlSession)
-	h.authSvc.CompleteSSO(state, ssoType, groupname, userID, "")
 
 	// 设置 Cookie（Base64 编码 state）
 	encodeState := base64.StdEncoding.EncodeToString([]byte(state))
@@ -172,10 +187,10 @@ func (h *SSOHandler) completeSSO(w http.ResponseWriter, r *http.Request, state, 
 
 // 优先走门户二次登录；否则建立 SAML 会话并完成跳转
 func (h *SSOHandler) finishSAMLOAuth(w http.ResponseWriter, r *http.Request, state, ssoType, userID string, pending *AuthSession) {
-	if h.portal.ssoLogin(w, r, pending, ssoType, userID) {
+	if h.loginFinisher != nil && h.loginFinisher(w, r, pending, ssoType, userID) {
 		return
 	}
-	h.completeSSO(w, r, state, ssoType, pending.GroupName, userID)
+	h.completeSSO(w, r, state, ssoType, pending.Ctx.Conn.GroupName, userID)
 }
 
 // 生成 SSO state、创建 pending 会话并跳转至厂商授权页
@@ -187,12 +202,10 @@ func (h *SSOHandler) Start(w http.ResponseWriter, r *http.Request, tgname, ssoTy
 		return
 	}
 	state := utils.RandomRunes(ssoStatePrefixLen)
-	pending := &AuthSession{
-		Kind:      AuthKindSSOPending,
-		GroupName: tgname,
-	}
+	conn := auth.ConnInfo{GroupName: tgname, RemoteAddr: r.RemoteAddr}
+	pending := newSSOPendingSession(state, h.authSvc.NewContext(&conn))
+	pending.beginSSO(h.authSvc, &auth.SSORequest{Type: ssoType, From: r.URL.Query().Get("from"), Redirect: redirect})
 	h.authSessions.Save(state, pending)
-	h.authSvc.BeginSSO(state, tgname, ssoType, r.URL.Query().Get("from"), r.RemoteAddr, redirect)
 
 	redirectURI := fmt.Sprintf("%s/%s/callback", getServerAddr(r), p.callbackPath)
 	authURL, err := h.BuildAuthURL(ssoType, tgname, redirectURI, state)

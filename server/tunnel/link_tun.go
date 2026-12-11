@@ -5,6 +5,7 @@ import (
 	"github.com/wsczx/remlink/session"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/songgao/water"
 	"github.com/vishvananda/netlink"
@@ -194,7 +195,7 @@ func LinkTun(sessions *session.SessionManager, cSess *session.ConnSession) error
 		}
 		decodeFn := func(pl *session.Payload, n int) bool {
 			pl.Data = pl.Data[:n]
-			cSess.LastDataTime.Store(utils.NowSec().Unix())
+			cSess.LastDataTime.Store(time.Now().Unix())
 			return cSess.PayloadOut(pl)
 		}
 		writeFn := func(pl *session.Payload) (int, error) {

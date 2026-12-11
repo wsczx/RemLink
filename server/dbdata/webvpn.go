@@ -66,7 +66,7 @@ func ParseBackendURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// 应用配置的进程内缓存，避免每个请求都查库
+// 包级例外：应用配置派生缓存，事实源为 DB；Set/Del 后主动失效，TTL 仅兜底
 // Set/Del 后通过 InvalidateAppCache 主动失效；TTL 兜底防止遗漏
 var webVpnAppCache = struct {
 	mu     sync.RWMutex
@@ -97,51 +97,6 @@ type WebVpnApp struct {
 }
 
 // 权限白名单（用户/组）变更后，仅吊销「被移除授权」的用户 WebVPN 会话，
-// 使已签发的会话（token 内固化的 webvpn_groups）立即失效，下次访问须重新授权
-func (st *WebVpnStore) revokeAffected(oldUsers, oldGroups, newUsers, newGroups []string) {
-	keepUsers := make(map[string]bool, len(newUsers))
-	for _, u := range newUsers {
-		if u != "" {
-			keepUsers[u] = true
-		}
-	}
-	keepGroups := make(map[string]bool, len(newGroups))
-	for _, g := range newGroups {
-		if g != "" {
-			keepGroups[g] = true
-		}
-	}
-
-	seen := make(map[string]bool)
-	var toKick []string
-	add := func(u string) {
-		if u != "" && !seen[u] {
-			seen[u] = true
-			toKick = append(toKick, u)
-		}
-	}
-	// 仅吊销：旧用户白名单中、已不在新白名单里的
-	for _, u := range oldUsers {
-		if !keepUsers[u] {
-			add(u)
-		}
-	}
-	// 仅吊销：旧组白名单中、且不在新组/新用户白名单里的成员
-	for _, g := range oldGroups {
-		if g == "" || keepGroups[g] {
-			continue
-		}
-		for _, u := range st.UsernamesOfGroup(g) {
-			if !keepUsers[u] {
-				add(u)
-			}
-		}
-	}
-	if len(toKick) > 0 {
-		st.RevokeUsers(toKick)
-	}
-}
-
 func (a *WebVpnApp) normalizeCors() error {
 	if len(a.CorsAllowedOrigins) == 0 {
 		a.CorsAllowedOrigins = nil
@@ -250,14 +205,6 @@ func (st *WebVpnStore) SetApp(a *WebVpnApp) error {
 	if err := a.normalizeCors(); err != nil {
 		return err
 	}
-	// 记录变更前的授权范围，用于权限收窄/调整时吊销相关用户会话
-	var oldUsers, oldGroups []string
-	if a.Id > 0 {
-		var old WebVpnApp
-		if err := st.database().Get("Id", a.Id, &old); err == nil {
-			oldUsers, oldGroups = old.Users, old.Groups
-		}
-	}
 	a.UpdatedAt = time.Now()
 	var err error
 	if a.Id > 0 {
@@ -273,7 +220,6 @@ func (st *WebVpnStore) SetApp(a *WebVpnApp) error {
 	if err == nil {
 		st.InvalidateAppCache()
 
-		st.revokeAffected(oldUsers, oldGroups, a.Users, a.Groups)
 	}
 	return err
 }
@@ -283,16 +229,9 @@ func (st *WebVpnStore) DelApp(id int) error {
 	if id < 1 {
 		return errWebVpnInvalidId
 	}
-	// 删除前取出授权范围，删除后吊销相关用户会话
-	var delUsers, delGroups []string
-	var old WebVpnApp
-	if err := st.database().Get("Id", id, &old); err == nil {
-		delUsers, delGroups = old.Users, old.Groups
-	}
 	err := st.database().Delete(&WebVpnApp{Id: id})
 	if err == nil {
 		st.InvalidateAppCache()
-		st.revokeAffected(delUsers, delGroups, nil, nil)
 	}
 	return err
 }
@@ -600,4 +539,20 @@ func (st *WebVpnStore) UsernamesOfGroup(groupName string) []string {
 // 按 ID 加载 WebVPN 应用
 func (st *WebVpnStore) GetApp(id int, dest *WebVpnApp) error {
 	return st.database().Get("Id", id, dest)
+}
+
+type WebVpnRevocations struct {
+	store *WebVpnStore
+}
+
+func NewWebVpnRevocations(db *DB) *WebVpnRevocations {
+	return &WebVpnRevocations{store: NewWebVpnStore(db)}
+}
+
+func (r *WebVpnRevocations) RevokeBefore(username string) int64 {
+	return r.store.RevokeBeforeOf(username)
+}
+
+func (r *WebVpnRevocations) RevokeUser(username string) error {
+	return r.store.RevokeUser(username)
 }

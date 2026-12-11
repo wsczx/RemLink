@@ -17,34 +17,82 @@ import (
 	"github.com/wsczx/remlink/session"
 )
 
-// 认证会话来源标记：确保 SSO token 只能兑换 SSO 流程产生的会话
-// 杜绝“等待第二因素”的认证管道会话被当作 SSO 会话重放冒用
-const (
-	AuthKindPipeline   = "pipeline"     // 原生客户端/门户认证管道会话（含 OTP/RADIUS/SMS 等待断点）
-	AuthKindSSOPending = "sso-pending"  // SSO OAuth 已发起、等待回调
-	AuthKindSSODone    = "sso-done"     // SSO 回调已完成（completeSSO）
-	AuthKindWebAuth    = "webauth-done" // WebAuth 门户管道已全部通过
-)
-
 // 临时认证会话存储
-// 认证中间态（步骤状态、用户信息、Resume 断点）由 auth 域按 SessionID 保管，
-// 此处只留渲染与审计所需的连接信息快照
+// 认证状态只在 Ctx 中维护
 type AuthSession struct {
-	SessionID  string             // 认证会话ID（同时是 auth 域的挑战 token）
-	Username   string             // 用户名
-	GroupName  string             // 用户组
-	Conn       auth.ConnInfo      // 连接信息快照
-	UserActLog *dbdata.UserActLog // 审计日志
-	ForcePwd   bool               // 强制改密会话
-	LimitTime  *time.Time         // 用户过期时间（认证成功后回填）
+	SessionID  string             // 认证会话ID
+	Ctx        *auth.Context      // 唯一认证状态：连接信息/用户信息/断点/SSO/生命周期
+	UserActLog *dbdata.UserActLog // 审计日志缓冲（只写，不参与认证判断）
 	CreatedAt  time.Time
-	Kind       string // 会话来源：pipeline / sso-pending / sso-done / webauth-done
+}
+
+// 新建管道会话
+func newPipelineSession(id string, ctx *auth.Context, ua *dbdata.UserActLog) *AuthSession {
+	if ctx != nil && !ctx.Transition(auth.StatePipeline) {
+		base.Error("管道会话初始状态无效:", id)
+		return nil
+	}
+	return &AuthSession{SessionID: id, Ctx: ctx, UserActLog: ua}
+}
+
+// 新建 SSO 待回调会话
+func newSSOPendingSession(id string, ctx *auth.Context) *AuthSession {
+	if ctx != nil && !ctx.Transition(auth.StateSSOPending) {
+		base.Error("SSO 会话初始状态无效:", id)
+		return nil
+	}
+	return &AuthSession{SessionID: id, Ctx: ctx}
+}
+
+// 开始 SSO 授权
+func (s *AuthSession) beginSSO(svc *auth.Service, request *auth.SSORequest) bool {
+	if s == nil {
+		return false
+	}
+	return svc.BeginSSO(s.authContext(), request)
+}
+
+// 完成 SSO 回调
+func (s *AuthSession) finishSSO(svc *auth.Service, identity *auth.SSOIdentity) bool {
+	if s == nil {
+		return false
+	}
+	return svc.CompleteSSO(s.authContext(), identity)
+}
+
+// 将 SSO 身份写入管道会话
+func (s *AuthSession) acceptSSO(svc *auth.Service, identity *auth.SSOIdentity) bool {
+	if s == nil {
+		return false
+	}
+	return svc.SetSSOIdentity(s.authContext(), identity)
+}
+
+// 完成 WebAuth 流程
+func (s *AuthSession) finishWebAuth(svc *auth.Service, identity *auth.WebAuthIdentity) bool {
+	if s == nil {
+		return false
+	}
+	return svc.MarkWebAuthDone(s.authContext(), identity)
+}
+
+// 返回认证上下文，数据源由服务在执行时绑定
+func (s *AuthSession) authContext() *auth.Context {
+	if s != nil && s.Ctx == nil {
+		s.Ctx = &auth.Context{}
+	}
+	if s == nil {
+		return nil
+	}
+	return s.Ctx
 }
 
 // 会话管理器（单例）
 type AuthSessionManager struct {
 	mu              sync.Mutex
 	sessions        map[string]*AuthSession
+	locksMu         sync.Mutex
+	locks           map[string]*sessionLock
 	ttl             time.Duration
 	cleanupInterval time.Duration
 	stopCh          chan struct{}
@@ -56,6 +104,7 @@ type AuthSessionManager struct {
 func NewAuthSessionManager() *AuthSessionManager {
 	return &AuthSessionManager{
 		sessions:        make(map[string]*AuthSession),
+		locks:           make(map[string]*sessionLock),
 		ttl:             5 * time.Minute,
 		cleanupInterval: 1 * time.Minute,
 	}
@@ -103,13 +152,48 @@ func (m *AuthSessionManager) Stop() {
 	m.wg.Wait()
 }
 
+type sessionLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// 串行化同一认证会话的恢复操作
+func (m *AuthSessionManager) Lock(id string) func() {
+	if id == "" || m == nil {
+		return func() {}
+	}
+	m.locksMu.Lock()
+	entry := m.locks[id]
+	if entry == nil {
+		entry = &sessionLock{}
+		m.locks[id] = entry
+	}
+	entry.refs++
+	m.locksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		m.locksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && m.locks[id] == entry {
+			delete(m.locks, id)
+		}
+		m.locksMu.Unlock()
+	}
+}
+
 // 保存会话，自动记录创建时间与会话ID
 func (m *AuthSessionManager) Save(id string, data *AuthSession) {
-	data.CreatedAt = time.Now()
-	data.SessionID = id
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if old, ok := m.sessions[id]; ok && old != nil && !old.CreatedAt.IsZero() {
+		data.CreatedAt = old.CreatedAt
+	} else {
+		data.CreatedAt = time.Now()
+	}
+	data.SessionID = id
 	m.sessions[id] = data
-	m.mu.Unlock()
 }
 
 // 获取认证会话并做 TTL 过期校验
@@ -149,7 +233,7 @@ func (m *AuthSessionManager) cleanExpired() {
 
 func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *AuthSession) {
 	ua := authSession.UserActLog
-	conn := authSession.Conn
+	conn := authSession.Ctx.Conn
 
 	token := utils.RandomHex(32)
 	uniqueMac := true
@@ -181,8 +265,8 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 		MacAddr:         macHw.String(),
 		MacHw:           macHw,
 	}
-	if authSession.LimitTime != nil {
-		sess.LimitTime = authSession.LimitTime
+	if authSession.Ctx != nil && authSession.Ctx.UserInfo != nil && authSession.Ctx.UserInfo.LimitTime != nil {
+		sess.LimitTime = authSession.Ctx.UserInfo.LimitTime
 	}
 
 	other := &dbdata.SettingOther{}

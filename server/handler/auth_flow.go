@@ -4,11 +4,10 @@ package handler
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/service"
 )
 
 // 三端对认证终态的响应回调
@@ -21,22 +20,37 @@ type FlowCallbacks struct {
 // 承载一次认证流程的结果和请求元信息
 type Flow struct {
 	Result     *auth.PipelineResult
-	Token      string        // 挑战 token（auth 域保管中间态的键）
-	Conn       auth.ConnInfo // 连接信息
-	RemoteAddr string
-	Username   string
-	Source     string // 来源标识：native / webauth / portal，用于日志标注
+	Ctx        *auth.Context // 唯一认证状态
+	RemoteAddr string        // 当前请求地址，仅用于锁定与审计
+	Source     string        // 来源标识：native / webauth / portal，用于日志标注
 	Callbacks  FlowCallbacks
 	Session    *AuthSession // 非 nil 时，savePendingState 在写回断点后持久化会话
 
 	locks        *auth.LockManager
 	authSessions authSessions
 	authSvc      *auth.Service
+	audit        *service.AuditLog
+}
+
+// 返回首个认证身份
+func (f *Flow) username() string {
+	if f == nil || f.Ctx == nil {
+		return ""
+	}
+	return f.Ctx.Conn.Username
+}
+
+// 返回连接快照
+func (f *Flow) conn() auth.ConnInfo {
+	if f == nil || f.Ctx == nil {
+		return auth.ConnInfo{}
+	}
+	return f.Ctx.Conn
 }
 
 // 首次执行认证管道并按结果分发
 func (f *Flow) Run(w http.ResponseWriter, r *http.Request) {
-	result := f.authSvc.Authenticate(f.Token, &f.Conn)
+	result := f.authSvc.Authenticate(f.Ctx)
 	f.dispatch(w, r, result)
 }
 
@@ -46,27 +60,18 @@ func (f *Flow) RecordFail() {
 	if f.Source != "" {
 		info = "[" + f.Source + "]" + info
 	}
-	recordFailAudit(f.Conn, f.Username, f.RemoteAddr, info, f.Source == "门户")
-}
-
-func recordFailAudit(conn auth.ConnInfo, username, remoteAddr, info string, isPortal ...bool) {
-	u := dbdata.UserActLog{
-		Username:        username,
-		RemoteAddr:      remoteAddr,
-		Status:          dbdata.UserAuthFail,
-		Info:            info,
-		DeviceType:      conn.DeviceType,
-		PlatformVersion: conn.PlatformVer,
-	}
-	if strings.Contains(info, "锁定") {
-		u.IsLockedFail = true
-	}
-	dbdata.UserActLogIns.Add(u, conn.UserAgent, isPortal...)
+	conn := f.conn()
+	conn.Username = f.username()
+	conn.RemoteAddr = f.RemoteAddr
+	f.audit.RecordFail(conn, info, f.Source == "门户")
 }
 
 // 从挂起状态恢复管道并按结果分发
 func (f *Flow) Resume(w http.ResponseWriter, r *http.Request, input auth.ChallengeInput) {
-	result := f.authSvc.Resume(f.Token, input, nil)
+	if f.Session != nil && f.authSessions != nil {
+		defer f.authSessions.Lock(f.Session.SessionID)()
+	}
+	result := f.authSvc.Resume(f.Ctx, input, nil)
 	f.dispatch(w, r, result)
 }
 
@@ -81,14 +86,14 @@ func (f *Flow) dispatch(w http.ResponseWriter, r *http.Request, result *auth.Pip
 
 	switch result.Result {
 	case auth.StepPass:
-		f.locks.Success(f.Username, f.RemoteAddr)
+		f.locks.Success(f.username(), f.RemoteAddr)
 		if f.Callbacks.OnPass != nil {
 			f.Callbacks.OnPass(f, w, r)
 		}
 
 	case auth.StepFail:
 		if !result.CheckFailed {
-			f.locks.Fail(f.Username, f.RemoteAddr)
+			f.locks.Fail(f.username(), f.RemoteAddr)
 		}
 		if f.Callbacks.OnFail != nil {
 			f.Callbacks.OnFail(f, w, r)
@@ -101,7 +106,7 @@ func (f *Flow) dispatch(w http.ResponseWriter, r *http.Request, result *auth.Pip
 		}
 
 	default:
-		f.locks.Fail(f.Username, f.RemoteAddr)
+		f.locks.Fail(f.username(), f.RemoteAddr)
 		base.Warn("认证管道返回未知结果:", result.Result)
 		if f.Callbacks.OnFail != nil {
 			f.Callbacks.OnFail(f, w, r)
@@ -109,11 +114,9 @@ func (f *Flow) dispatch(w http.ResponseWriter, r *http.Request, result *auth.Pip
 	}
 }
 
-// 挑战阶段锁定计数决策：true=阶段成功（仅清首因子计数）
-// false=挑战失败（独立计数）。挑战码错误或无活动挑战计失败；正常进入挑战仅清首因子——
-// 防已知口令者反复重跑认证重置 OTP 尝试
-func (f *Flow) isChallengeStageSuccess(result *auth.PipelineResult) bool {
-	if result.IsChallengeRetry() {
+// 判断是否首次进入挑战
+func (f *Flow) isNewChallenge(result *auth.PipelineResult) bool {
+	if result.IsRetry(f.Ctx) {
 		return false
 	}
 	if result.Challenge == nil {
@@ -122,12 +125,12 @@ func (f *Flow) isChallengeStageSuccess(result *auth.PipelineResult) bool {
 	return true
 }
 
-// 维护挑战阶段的锁定计数：挑战码错误则累加挑战计数；首次进入挑战（带 Challenge）仅清首因子计数
+// 更新挑战阶段的锁定计数
 func (f *Flow) handlePendingLock(result *auth.PipelineResult) {
-	if f.isChallengeStageSuccess(result) {
-		f.locks.StageSuccess(f.Username, f.RemoteAddr)
+	if f.isNewChallenge(result) {
+		f.locks.StageSuccess(f.username(), f.RemoteAddr)
 	} else {
-		f.locks.ChallengeFail(f.Username, f.RemoteAddr)
+		f.locks.ChallengeFail(f.username(), f.RemoteAddr)
 	}
 }
 

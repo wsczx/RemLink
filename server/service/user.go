@@ -6,9 +6,26 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
+func sameGroups(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	counts := make(map[string]int, len(a))
+	for _, group := range a {
+		counts[group]++
+	}
+	for _, group := range b {
+		counts[group]--
+		if counts[group] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // 补全默认口令并保存，返回明文口令与口令是否变更
 // 新建未填口令时随机生成；修改未填时沿用原口令；显式填写视为变更
-func (s *Service) SaveUser(data *dbdata.User) (plainPwd string, pwdChanged bool, err error) {
+func (s *Service) storeUser(data *dbdata.User) (plainPwd string, pwdChanged bool, err error) {
 	if data.PinCode == "" {
 		var exist dbdata.User
 		if data.Id > 0 && s.users.FindByID(data.Id, &exist) == nil {
@@ -29,27 +46,58 @@ func (s *Service) SaveUser(data *dbdata.User) (plainPwd string, pwdChanged bool,
 }
 
 // 应用用户变更：刷新在线缓存、停用断线、必要时吊销门户 JWT
-func (s *Service) ApplyUserChange(data *dbdata.User, pwdChanged bool) {
+func (s *Service) ApplyUserChange(data *dbdata.User, pwdChanged bool) error {
+	return s.applyUserChange(data, pwdChanged, false)
+}
+
+func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged bool) error {
+	if s.usersCache != nil {
+		s.usersCache.Invalidate(data.Username)
+	}
 	s.sessions.UpdateUserLimitTime(data.Username, data.LimitTime)
 	if data.Status != 1 {
 		s.sessions.CloseUserSessions(data.Username, dbdata.UserLogoutAdmin)
 	}
-	if pwdChanged || data.Status != 1 {
-		if n := s.RevokeJwt(data.Username); n > 0 {
-			base.Info("用户口令/状态变更，已吊销", n, "个门户会话:", data.Username)
-		}
+	if pwdChanged || groupsChanged || data.Status != 1 {
+		s.revokeUserTokens([]string{data.Username}, "用户口令/状态变更吊销持久化失败:")
 	}
+	return nil
 }
 
 // 单个删除：WebVPN 吊销同步落库（失败记录不阻断），JWT 与在线会话同步联动
-func (s *Service) DeleteUser(user *dbdata.User) {
-	if err := s.webvpn.RevokeUser(user.Username); err != nil {
-		base.Error("用户删除成功但 WebVPN 会话吊销持久化失败:", user.Username, err)
+func (s *Service) revokeUser(user *dbdata.User) error {
+	if s.usersCache != nil {
+		s.usersCache.Invalidate(user.Username)
 	}
-	if n := s.RevokeJwt(user.Username); n > 0 {
-		base.Info("用户已删除，已吊销", n, "个门户会话:", user.Username)
-	}
+	s.revokeUserTokens([]string{user.Username}, "用户删除成功但会话吊销持久化失败:")
 	s.sessions.CloseUserSessions(user.Username, dbdata.UserLogoutAdmin)
+	return nil
+}
+
+// 失效用户缓存
+func (s *Service) invalidateUserCache(usernames []string) {
+	if s.usersCache == nil || len(usernames) == 0 {
+		return
+	}
+	for _, username := range usernames {
+		s.usersCache.Invalidate(username)
+	}
+}
+
+// 吊销用户令牌并记录持久化失败
+func (s *Service) revokeUserTokens(usernames []string, reason string) {
+	if len(usernames) == 0 {
+		return
+	}
+	if err := s.tokens.RevokeSubjects(usernames); err != nil {
+		base.Error(reason, err)
+	}
+}
+
+// 用户变更后刷新缓存与吊销状态
+func (s *Service) refreshUserAuth(usernames []string, reason string) {
+	s.invalidateUserCache(usernames)
+	s.revokeUserTokens(usernames, reason)
 }
 
 // 批量删除后的统一联动：吊销阈值同步落库，避免停机时丢失
@@ -57,11 +105,73 @@ func (s *Service) RevokeDeletedUsers(usernames []string) {
 	if len(usernames) == 0 {
 		return
 	}
-	s.webvpn.RevokeUsers(usernames)
+	s.refreshUserAuth(usernames, "批量删除用户后会话吊销持久化失败:")
 	for _, username := range usernames {
-		if n := s.RevokeJwt(username); n > 0 {
-			base.Info("用户已删除，已吊销", n, "个门户会话:", username)
-		}
 		s.sessions.CloseUserSessions(username, dbdata.UserLogoutAdmin)
 	}
+}
+
+type AdminUserChange struct {
+	PlainPwd   string
+	PwdChanged bool
+}
+
+// 管理端用户保存编排
+func (s *Service) SaveUser(data *dbdata.User) (*AdminUserChange, error) {
+	var old dbdata.User
+	if data.Id > 0 {
+		if found, err := s.users.GetByID(data.Id); err == nil {
+			old = *found
+		}
+	} else if err := s.users.GetByUsername(data.Username, &old); err != nil {
+		old = dbdata.User{}
+	}
+	groupsChanged := old.Id > 0 && !sameGroups(old.Groups, data.Groups)
+
+	plainPwd, pwdChanged, err := s.storeUser(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.applyUserChange(data, pwdChanged, groupsChanged); err != nil {
+		return nil, err
+	}
+	return &AdminUserChange{PlainPwd: plainPwd, PwdChanged: pwdChanged}, nil
+}
+
+// 管理端删除用户编排
+func (s *Service) DeleteUser(id int) (*dbdata.User, error) {
+	user, err := s.users.GetByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.users.Delete(id); err != nil {
+		return nil, err
+	}
+	if err := s.revokeUser(user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
+// 管理端批量删除用户编排
+func (s *Service) DeleteUsers(ids []int) (usernames []string, affected int, err error) {
+	users, err := s.users.ByIDs(ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, user := range users {
+		usernames = append(usernames, user.Username)
+	}
+	rows, err := s.users.DeleteUsers(ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.RevokeDeletedUsers(usernames)
+	return usernames, int(rows), nil
+}
+
+// 踢出用户全部会话
+func (s *Service) KickUser(username string) error {
+	_, err := s.tokens.RevokeSubject(username)
+	return err
 }

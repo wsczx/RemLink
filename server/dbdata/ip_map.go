@@ -36,19 +36,22 @@ func NewIpMapStore(db *DB) *IpMapStore {
 }
 
 type IpMap struct {
-	Id        int       `json:"id" xorm:"pk autoincr not null"`
-	IpAddr    string    `json:"ip_addr" xorm:"varchar(64) not null unique"`
-	IpAddr6   string    `json:"ip_addr6" xorm:"varchar(64)"`                                              // IPv6 双栈地址；与 v4 同属一行（同 mac_addr+ip_group），不单独建行以避免 mac_addr 唯一约束冲突
-	MacAddr   string    `json:"mac_addr" xorm:"varchar(32) not null unique(MacGroup)"`                    // mac_addr 与 ip_group 组成复合唯一（同 MAC 跨组可有多行绑定）
-	Group     string    `json:"group" xorm:"varchar(60) not null default '' 'ip_group' unique(MacGroup)"` // 所属组/出口；同 MAC 跨组允许多行
-	UniqueMac bool      `json:"unique_mac" xorm:"Bool index"`
-	Username  string    `json:"username" xorm:"varchar(60)"`
-	Nickname  string    `json:"nickname" xorm:"-"`
-	Keep      bool      `json:"keep" xorm:"Bool"` // 保留 ip-mac 绑定
-	KeepTime  time.Time `json:"keep_time" xorm:"DateTime"`
-	Note      string    `json:"note" xorm:"varchar(255)"` // 备注
-	LastLogin time.Time `json:"last_login" xorm:"DateTime"`
-	UpdatedAt time.Time `json:"updated_at" xorm:"DateTime updated"`
+	Id         int       `json:"id" xorm:"pk autoincr not null"`
+	IpAddr     string    `json:"ip_addr" xorm:"varchar(64) not null unique"`
+	IpAddr6    string    `json:"ip_addr6" xorm:"varchar(64)"`                                              // IPv6 双栈地址；与 v4 同属一行（同 mac_addr+ip_group），不单独建行以避免 mac_addr 唯一约束冲突
+	MacAddr    string    `json:"mac_addr" xorm:"varchar(32) not null unique(MacGroup)"`                    // mac_addr 与 ip_group 组成复合唯一（同 MAC 跨组可有多行绑定）
+	Group      string    `json:"group" xorm:"varchar(60) not null default '' 'ip_group' unique(MacGroup)"` // 所属组/出口；同 MAC 跨组允许多行
+	UniqueMac  bool      `json:"unique_mac" xorm:"Bool index"`
+	Username   string    `json:"username" xorm:"varchar(60)"`
+	Nickname   string    `json:"nickname" xorm:"-"`
+	Keep       bool      `json:"keep" xorm:"Bool"` // 保留 ip-mac 绑定
+	KeepTime   time.Time `json:"keep_time" xorm:"DateTime"`
+	Note       string    `json:"note" xorm:"varchar(255)"` // 备注
+	LastLogin  time.Time `json:"last_login" xorm:"DateTime"`
+	NodeID     string    `json:"node_id" xorm:"varchar(64)"`
+	LeaseUntil time.Time `json:"lease_until" xorm:"DateTime index"`
+	Status     string    `json:"status" xorm:"varchar(16) default 'expired' index"`
+	UpdatedAt  time.Time `json:"updated_at" xorm:"DateTime updated"`
 }
 
 func (st *IpMapStore) SetIpMap(v *IpMap) error {
@@ -76,10 +79,20 @@ func (st *IpMapStore) SetIpMap(v *IpMap) error {
 
 	v.UpdatedAt = time.Now()
 	if v.Id > 0 {
-		err = st.database().Save(v)
-	} else {
-		err = st.database().Insert(v)
+		var old IpMap
+		if err = st.database().Get("Id", v.Id, &old); err != nil {
+			return err
+		}
+		v.NodeID = old.NodeID
+		v.LeaseUntil = old.LeaseUntil
+		v.Status = old.Status
+		_, err = st.database().Engine().ID(v.Id).Cols(
+			"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
+			"keep", "keep_time", "note", "last_login", "lease_until", "status", "updated_at",
+		).Update(v)
+		return err
 	}
+	err = st.database().Insert(v)
 	return err
 }
 

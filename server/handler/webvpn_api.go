@@ -8,7 +8,7 @@ import (
 
 // 返回当前 WebVPN 会话用户基本信息
 func WebVpnMe(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request) {
-	user, ok := mgr.Session().UserFromRequest(r)
+	user, ok := mgr.CurrentUser(r)
 	if !ok || user == nil {
 		portalError(w, "未登录")
 		return
@@ -34,24 +34,21 @@ func WebVpnLogout(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	mgr.Session().RevokeGrantFromRequest(r)
-	mgr.Session().RevokeFromRequest(r)
-	mgr.Session().ClearCookie(w, r)
-	mgr.Session().ClearGrantCookie(w, r)
+	mgr.ClearCookies(w, r)
 	portalOK(w, nil)
 }
 
 // 供门户"我的应用"展示当前用户有权访问的 WebVPN 应用列表
-func WebVpnMyApps(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Request) {
-	user, ok := mgr.Session().UserFromRequest(r)
+func (p *PortalService) webVpnMyApps(w http.ResponseWriter, r *http.Request) {
+	user, ok := p.webvpn.CurrentUser(r)
 	if !ok || user == nil {
-		user, ok = portalCurrentUser(r)
+		user, ok = p.sessionUser(r)
 		if !ok || user == nil {
 			portalError(w, "未登录")
 			return
 		}
 	}
-	apps, err := mgr.Apps().ForUser(user)
+	apps, err := p.webvpn.AppsForUser(user)
 	if err != nil {
 		portalError(w, "获取应用列表失败")
 		return
