@@ -108,12 +108,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import userLabel from "@/mixins/userLabel";
 
 export default {
   name: "auditAccess",
-  mixins: [userLabel],
+  mixins: [userLabel, common],
   data() {
     return {
       tableData: [],

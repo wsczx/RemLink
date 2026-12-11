@@ -700,6 +700,7 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios"
 import { applyBrandToDocument } from "../plugins/brand"
 import { defaultClientGuide } from "../plugins/clientGuide"
@@ -707,7 +708,7 @@ import userLabel from "@/mixins/userLabel"
 
 export default {
   name: "Portal",
-  mixins: [userLabel],
+  mixins: [userLabel, common],
   data() {
     return {
       loggedIn: false,

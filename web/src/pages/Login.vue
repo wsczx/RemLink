@@ -80,12 +80,14 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import qs from "qs";
 import { applyBrandToDocument } from "../plugins/brand";
 import { setUser, checkAuth } from "@/plugins/auth";
 
 export default {
+  mixins: [common],
   name: "Login",
   data() {
     return {

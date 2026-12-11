@@ -332,11 +332,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import draggable from 'vuedraggable'
 import axios from 'axios'
 import { fetchAllPages } from '../plugins/fetch-all'
 
 export default {
+  mixins: [common],
   name: 'PolicyForm',
   components: { draggable },
   props: {

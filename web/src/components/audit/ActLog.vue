@@ -98,13 +98,14 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import userLabel from "@/mixins/userLabel";
 
 export default {
     name: "List",
     components: {},
-    mixins: [userLabel],
+    mixins: [userLabel, common],
     created() {
     },
     data() {
