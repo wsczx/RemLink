@@ -45,22 +45,6 @@ func (u *User) IsExpired() bool {
 	return utils.IsExpired(u.LimitTime)
 }
 
-func sameGroups(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	m := make(map[string]struct{}, len(a))
-	for _, g := range a {
-		m[g] = struct{}{}
-	}
-	for _, g := range b {
-		if _, ok := m[g]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
 // 插入数据库前加密密码
 func (u *User) BeforeInsert() {
 	if base.GetCfg().EncryptionPassword && !utils.IsBcryptHash(u.PinCode) {
@@ -149,8 +133,6 @@ func (st *UserStore) SetUser(v *User) error {
 
 	var old User
 	isUpdate := v.Id > 0 && st.database().Get("Id", v.Id, &old) == nil
-	pwdChanged := !isUpdate || v.PinCode != old.PinCode
-	groupsChanged := isUpdate && !sameGroups(v.Groups, old.Groups)
 
 	if isUpdate {
 		v.TrafficUsed = old.TrafficUsed
@@ -166,14 +148,6 @@ func (st *UserStore) SetUser(v *User) error {
 		err = st.database().Save(v)
 	} else {
 		err = st.database().Insert(v)
-	}
-	if err == nil {
-
-		if pwdChanged || v.Status != 1 || groupsChanged {
-			if revokeErr := WebVpn.RevokeUser(v.Username); revokeErr != nil {
-				base.Error("用户更新成功但 WebVPN 会话吊销持久化失败:", v.Username, revokeErr)
-			}
-		}
 	}
 
 	return err
@@ -356,7 +330,7 @@ func (st *UserStore) Delete(id int) error {
 	return err
 }
 
-func (st *UserStore) DeleteUsersByIDs(ids []int) (int64, error) {
+func (st *UserStore) DeleteUsers(ids []int) (int64, error) {
 	return st.engine().In("id", ids).Delete(&User{})
 }
 

@@ -17,7 +17,7 @@ type ssoCallback interface {
 	isAllowed(userID string) bool                         // 允许的用户名单
 }
 
-func (h *SSOHandler) CallbackFor(ssoType, groupName string) (ssoCallback, error) {
+func (h *SSOHandler) resolveCallback(ssoType, groupName string) (ssoCallback, error) {
 	resolve, ok := h.callbacks[ssoType]
 	if !ok {
 		return nil, fmt.Errorf("不支持的 SSO 类型: %s", ssoType)
@@ -59,7 +59,7 @@ func (h *SSOHandler) callback(w http.ResponseWriter, r *http.Request, ssoType, n
 		return
 	}
 
-	cb, err := h.CallbackFor(ssoType, groupname)
+	cb, err := h.resolveCallback(ssoType, groupname)
 	if err != nil {
 		base.Error("获取"+name+"配置失败", err)
 		SAMLError(w, err)

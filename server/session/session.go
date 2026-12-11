@@ -25,29 +25,27 @@ type SessionManager struct {
 	firewall  *FirewallManager
 	fakeDNS   *FakeDNSManager
 	fakeDNSMu sync.Mutex
+	policy    *PolicyRuntime
 	sources   *Sources
 	events    SessionEvents
-	nodeID    string
 }
 
-func NewSessionManager(sources *Sources, nodeID ...string) *SessionManager {
-	id := "local"
-	if len(nodeID) > 0 && nodeID[0] != "" {
-		id = nodeID[0]
-	}
+func NewSessionManager(sources *Sources) *SessionManager {
 	m := &SessionManager{
 		sessions: make(map[string]*Session),
 		dtlsIds:  make(map[string]string),
 		limiter:  NewClientLimiter(),
 		firewall: &FirewallManager{},
 		events:   NoopSessionEvents{},
-		nodeID:   id,
 	}
 	m.sources = sources
+	if sources != nil {
+		m.policy = NewPolicyRuntime(sources.Policies)
+	}
 	if sources != nil && sources.IPMaps != nil {
-		m.pools = NewIPPoolWithDeps(sources.IPMaps)
+		m.pools = NewIPPool(sources.IPMaps)
 	} else {
-		m.pools = NewIPPool()
+		m.pools = NewIPPool(nil)
 	}
 	return m
 }
@@ -112,7 +110,7 @@ type ConnSession struct {
 	BandwidthDownPeriod atomic.Uint64 // 上一周期每秒下行速率
 	BandwidthUpAll      atomic.Uint64 // 会话累计上行字节
 	BandwidthDownAll    atomic.Uint64 // 会话累计下行字节
-	trafficSettled      atomic.Uint64 // 已结算到 DB 的流量累计
+	traffic             *TrafficLedger
 	closeOnce           sync.Once
 	rateWg              sync.WaitGroup // ratePeriod goroutine 退出信号
 	CloseChan           chan struct{}
@@ -246,7 +244,7 @@ func (m *SessionManager) Add(sess *Session) *Session {
 	m.sessions[sess.Token] = sess
 	m.dtlsIds[sess.DtlsSid] = sess.Token
 	m.mu.Unlock()
-	m.events.Added(sess.Token, m.nodeID)
+	m.events.Added(sess.Token)
 	return sess
 }
 
@@ -298,7 +296,7 @@ func (s *Session) NewConn() *ConnSession {
 
 	// 获取组的 IP 池（组未配置则回退全局）
 	ipPool := s.manager.pools.GetGroupPool(group)
-	ip := s.manager.pools.AcquireWithRange(username, macAddr, uniqueMac, ipPool)
+	ip := s.manager.pools.Acquire(username, macAddr, uniqueMac, ipPool)
 	if ip == nil {
 		s.manager.limiter.LimitClient(username, true)
 		return nil
@@ -324,6 +322,7 @@ func (s *Session) NewConn() *ConnSession {
 		IpAddr6:        ip6,
 		IpPool:         ipPool,
 		IpPoolGlobal:   ipPool == s.manager.pools.Global,
+		traffic:        &TrafficLedger{},
 		closeOnce:      sync.Once{},
 		CloseChan:      make(chan struct{}),
 		PayloadIn:      make(chan *Payload, 256),
@@ -354,7 +353,7 @@ func (s *Session) NewConn() *ConnSession {
 		return nil
 	}
 
-	if exceeded, used := s.manager.sources.Policies.QuotaExceeded(username, cSess.ConnSettings); exceeded {
+	if exceeded, used := s.manager.sources.Policies.QuotaExceeded(cSess.ConnSettings); exceeded {
 		base.Warn("流量配额已超，拒绝连接:", username, "used:", used, "quota:", cSess.ConnSettings.TrafficQuota)
 		s.manager.pools.Release(ip, ip6, macAddr)
 		s.manager.limiter.LimitClient(username, true)
@@ -368,7 +367,7 @@ func (s *Session) NewConn() *ConnSession {
 		cSess.LimitUp = NewLimitRater(cSess.ConnSettings.BandwidthUp)
 	}
 	if cSess.ConnSettings.EnableFakeDNS {
-		cSess.FakeDNS = s.manager.ensureFakeDNS()
+		cSess.FakeDNS = s.manager.fakeDNSManager()
 	}
 	cSess.rateWg.Add(1)
 	go cSess.ratePeriod()
@@ -510,6 +509,7 @@ func (cs *ConnSession) ratePeriod() {
 	tick := time.NewTicker(time.Second * BandwidthPeriodSec)
 	defer tick.Stop()
 	var quotaTick int
+	var policyTick int
 
 	for range tick.C {
 		select {
@@ -523,8 +523,19 @@ func (cs *ConnSession) ratePeriod() {
 		rtDown := cs.BandwidthDown.Swap(0)
 		cs.BandwidthUpPeriod.Swap(rtUp / BandwidthPeriodSec)
 		cs.BandwidthDownPeriod.Swap(rtDown / BandwidthPeriodSec)
-		cs.BandwidthUpAll.Add(rtUp)
-		cs.BandwidthDownAll.Add(rtDown)
+		cs.traffic.Add(rtUp, rtDown)
+
+		if cs.ConnSettings != nil && cs.manager.policy != nil {
+			policyTick++
+			if policyTick*BandwidthPeriodSec >= QuotaCheckSec {
+				policyTick = 0
+				if cs.manager.policy.Outdated(cs.Username, cs.ConnSettings) {
+					base.Warn("策略已变更，强制重连:", cs.Username)
+					base.SafeGo(func() { cs.CloseSess(userLogoutReconn) })
+					return
+				}
+			}
+		}
 
 		// 配额检查：独立周期（QuotaCheckSec），减少 DB 压力
 		if cs.ConnSettings == nil || cs.ConnSettings.TrafficQuota <= 0 {
@@ -536,7 +547,7 @@ func (cs *ConnSession) ratePeriod() {
 		}
 		quotaTick = 0
 		cs.settleTraffic()
-		if exceeded, _ := cs.manager.sources.Policies.QuotaExceeded(cs.Username, cs.ConnSettings); exceeded {
+		if exceeded, _ := cs.manager.sources.Policies.QuotaExceeded(cs.ConnSettings); exceeded {
 			base.Warn("流量配额超限，强制下线:", cs.Username)
 			base.SafeGo(func() { cs.CloseSess(userLogoutQuota) }) // 异步避免死锁
 			return
@@ -549,17 +560,7 @@ func (cs *ConnSession) settleTraffic() {
 	if cs.ConnSettings == nil || cs.ConnSettings.TrafficQuota <= 0 {
 		return
 	}
-	totalAll := cs.BandwidthUpAll.Load() + cs.BandwidthDownAll.Load()
-	for {
-		settled := cs.trafficSettled.Load()
-		if totalAll <= settled {
-			return
-		}
-		if cs.trafficSettled.CompareAndSwap(settled, totalAll) {
-			cs.manager.sources.Policies.AddTrafficUsed(cs.Username, int64(totalAll-settled))
-			return
-		}
-	}
+	cs.traffic.Settle(tokenOf(cs), periodOf(cs), cs.Username, cs.manager.sources.Policies)
 }
 
 const defaultMtu = 1460
@@ -811,10 +812,9 @@ func (m *SessionManager) addUserActLog(cs *ConnSession, loginTime time.Time) {
 	audit := m.sources.Audit
 	info := audit.LogoutReason(cs.LogoutCode())
 	duration := time.Since(loginTime)
+	up, down := cs.traffic.Total()
 	info = fmt.Sprintf("%s | 上行:%s 下行:%s | 在线:%s", info,
-		utils.HumanByte(cs.BandwidthUpAll.Load()),
-		utils.HumanByte(cs.BandwidthDownAll.Load()),
-		formatDuration(duration))
+		utils.HumanByte(up), utils.HumanByte(down), formatDuration(duration))
 	audit.Emit(ActLog{
 		Username: cs.Sess.Username, GroupName: cs.Sess.Group,
 		IpAddr: cs.IpAddr.String(), RemoteAddr: cs.RemoteAddr,
@@ -854,4 +854,16 @@ func formatDuration(d time.Duration) string {
 }
 
 // 返回当前会话管理器所属节点标识
-func (m *SessionManager) NodeID() string { return m.nodeID }
+func tokenOf(cs *ConnSession) string {
+	if cs == nil || cs.Sess == nil {
+		return ""
+	}
+	return cs.Sess.Token
+}
+
+func periodOf(cs *ConnSession) string {
+	if cs == nil || cs.ConnSettings == nil {
+		return ""
+	}
+	return cs.ConnSettings.TrafficPeriod
+}

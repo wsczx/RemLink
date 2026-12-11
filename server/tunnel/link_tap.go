@@ -5,6 +5,7 @@ import (
 	"github.com/wsczx/remlink/session"
 	"io"
 	"net"
+	"time"
 
 	"github.com/google/gopacket"
 	"github.com/google/gopacket/layers"
@@ -15,7 +16,6 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/arpdis"
 	"github.com/wsczx/remlink/pkg/ndpdis"
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
 const bridgeName = "remlink0"
@@ -286,7 +286,7 @@ func (t *TapLink) read(ifce LinkDriver, cSess *session.ConnSession) {
 			return false
 		}
 		pl.Data = pl.Data[:n]
-		cSess.LastDataTime.Store(utils.NowSec().Unix())
+		cSess.LastDataTime.Store(time.Now().Unix())
 
 		frame := ethernet.Frame(pl.Data)
 		switch frame.Ethertype() {

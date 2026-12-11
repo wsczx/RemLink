@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func TestPolicySetAndLoad(t *testing.T) {
@@ -116,11 +117,11 @@ func TestQuotaExceededAndAdd(t *testing.T) {
 	exceeded, used := Policies.QuotaExceeded("quota-user", p)
 	ast.False(exceeded)
 	ast.Equal(int64(0), used)
-	Policies.AddTrafficUsed("quota-user", 500)
+	Policies.AddSettlement("session-a", "period", "quota-user", 500, 500)
 	exceeded, used = Policies.QuotaExceeded("quota-user", p)
 	ast.False(exceeded)
 	ast.Equal(int64(500), used)
-	Policies.AddTrafficUsed("quota-user", 500)
+	Policies.AddSettlement("session-a-2", "period", "quota-user", 1000, 500)
 	exceeded, used = Policies.QuotaExceeded("quota-user", p)
 	ast.True(exceeded)
 	ast.Equal(int64(1000), used)
@@ -138,8 +139,8 @@ func TestQuotaExceededAndAdd(t *testing.T) {
 	exceeded, _ = Policies.QuotaExceeded("quota-user", nil)
 	ast.False(exceeded)
 
-	exceeded, _ = Policies.QuotaExceeded("non-existent-user", p)
-	ast.False(exceeded)
+	exceeded, _ = Policies.QuotaExceeded("quota-user", p)
+	ast.True(exceeded)
 }
 
 // 并发累加安全性
@@ -163,7 +164,7 @@ func TestAddTrafficUsedConcurrent(t *testing.T) {
 	done := make(chan struct{}, 100)
 	for range 100 {
 		go func() {
-			Policies.AddTrafficUsed("concurrent-user", 100)
+			Policies.AddSettlement(utils.RandomRunes(16), "period", "concurrent-user", 100, 100)
 			done <- struct{}{}
 		}()
 	}
@@ -191,7 +192,7 @@ func TestResetTrafficUsed(t *testing.T) {
 	p := &Policy{Name: "reset-policy", Status: 1, TrafficQuota: 1000, TrafficReset: "daily",
 		ClientDns: []ValData{{Val: "8.8.8.8"}}}
 	_ = Policies.SetPolicy(p)
-	Policies.AddTrafficUsed("reset-user", 500)
+	Policies.AddSettlement("session-c", "period", "reset-user", 500, 500)
 
 	err := Policies.ResetTrafficUsed("reset-user", p)
 	ast.Nil(err)
@@ -205,7 +206,7 @@ func TestResetTrafficUsed(t *testing.T) {
 	_, err = getDB().Engine().Where("username=?", "reset-user").
 		Cols("traffic_reset_at").Update(&User{TrafficResetAt: &pastTime})
 	ast.Nil(err)
-	Policies.AddTrafficUsed("reset-user", 200)
+	Policies.AddSettlement("session-d", "period", "reset-user", 200, 200)
 
 	exceeded, _ := Policies.QuotaExceeded("reset-user", p)
 	ast.False(exceeded)
@@ -214,4 +215,29 @@ func TestResetTrafficUsed(t *testing.T) {
 	_ = Users.GetByUsername("reset-user", u3)
 	ast.NotNil(u3.TrafficResetAt)
 	ast.True(u3.TrafficResetAt.After(time.Now()))
+}
+
+func TestAddTrafficUsedIdempotent(t *testing.T) {
+	ast := assert.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	policy := &Policy{Name: "traffic-idempotent-policy", Status: 1, ClientDns: []ValData{{Val: "1.1.1.1"}}}
+	ast.NoError(Policies.SetPolicy(policy))
+	group := &Group{Name: "traffic-idempotent", Status: 1, PolicyId: policy.Id}
+	ast.NoError(Groups.SetGroup(group))
+	user := &User{Username: "traffic-idempotent-user", Groups: []string{group.Name}, Status: 1, PinCode: "123456"}
+	ast.NoError(Users.SetUser(user))
+
+	Policies.AddSettlement("session-idempotent", "period-1", user.Username, 250, 250)
+	Policies.AddSettlement("session-idempotent", "period-1", user.Username, 250, 250)
+
+	got := &User{}
+	ast.NoError(Users.GetByUsername(user.Username, got))
+	ast.Equal(int64(250), got.TrafficUsed, "相同游标重复提交只记一次")
+
+	Policies.AddSettlement("session-idempotent", "period-1", user.Username, 500, 250)
+	got = &User{}
+	ast.NoError(Users.GetByUsername(user.Username, got))
+	ast.Equal(int64(500), got.TrafficUsed, "相同 delta 但新游标必须继续记账")
 }

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,24 +124,12 @@ func (a *Api) UserSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	groupsChanged := false
-	old := &dbdata.User{}
-	if data.Id > 0 {
-		if oldUser, err := dbdata.Users.GetByID(data.Id); err == nil {
-			old = oldUser
-			groupsChanged = !slices.Equal(old.Groups, data.Groups)
-		}
-	} else if dbdata.Users.GetByUsername(data.Username, old) == nil {
-		groupsChanged = !slices.Equal(old.Groups, data.Groups)
-	}
-	plainpwd, pwdChanged, err := a.Service.SaveUser(data)
+	change, err := a.Service.SaveUser(data)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	if groupsChanged {
-		a.Service.RevokeJwt(data.Username)
-	}
+	plainpwd, pwdChanged := change.PlainPwd, change.PwdChanged
 
 	// 审计日志
 	dbdata.AdminLogs.AdminLog("用户管理", data.Username, "创建/修改了用户", r.RemoteAddr)
@@ -150,12 +137,11 @@ func (a *Api) UserSet(w http.ResponseWriter, r *http.Request) {
 	// 发送邮件（邮件中包含明文密码）；仅在密码确实变更（新建或显式改密）时下发
 	if data.SendEmail && pwdChanged {
 		data.PinCode = plainpwd
-		if err := userAccountMail(data); err != nil {
+		if err := a.userAccountMail(data); err != nil {
 			RespError(w, RespInternalErr, err)
 			return
 		}
 	}
-	a.Service.ApplyUserChange(data, pwdChanged)
 	RespSuccess(w, nil)
 }
 
@@ -164,16 +150,11 @@ func (a *Api) UserDel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	user, err := dbdata.Users.GetByID(id)
+	user, err := a.Service.DeleteUser(id)
 	if err != nil {
 		RespError(w, RespParamErr, "用户id错误")
 		return
 	}
-	if err := dbdata.Users.Delete(id); err != nil {
-		RespError(w, RespInternalErr, err)
-		return
-	}
-	a.Service.DeleteUser(user)
 	dbdata.AdminLogs.AdminLog("用户管理", user.Username, "删除了用户", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
@@ -320,7 +301,7 @@ func (a *Api) UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			err = userAccountMail(user)
+			err = a.userAccountMail(user)
 			mu.Lock()
 			if err != nil {
 				base.Error("批量发送邮件失败:", user.Username, err)
@@ -364,32 +345,15 @@ func (a *Api) UserBatchDelete(w http.ResponseWriter, r *http.Request) {
 	skipCount := 0
 
 	// 一次性查出待删除用户，同时收集 username 供后续吊销 WebVPN 会话
-	users, err := dbdata.Users.ByIDs(req.UserIds)
-	if err != nil {
-		base.Error("批量删除用户-查询失败:", err)
-		RespError(w, RespInternalErr, err)
-		return
-	}
-	usernames := make([]string, 0, len(users))
-	for _, u := range users {
-		usernames = append(usernames, u.Username)
-	}
-
-	// 单条 DELETE ... WHERE id IN (?) 一次删完（1 次写，避免逐个 Del 在 SQLite 单写锁下反复竞争导致部分删除失败）
-	affected, err := dbdata.Users.DeleteUsersByIDs(req.UserIds)
+	_, affected, err := a.Service.DeleteUsers(req.UserIds)
 	if err != nil {
 		base.Error("批量删除用户失败:", err)
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	successCount = int(affected)
+	successCount = affected
 	// 列表里不在库中的（已删除/重复提交）计入跳过
 	skipCount = len(req.UserIds) - successCount
-
-	// 删除后统一吊销 WebVPN、门户 JWT 与在线会话
-	if len(usernames) > 0 {
-		a.Service.RevokeDeletedUsers(usernames)
-	}
 
 	dbdata.AdminLogs.AdminLog("用户管理", "批量操作", "批量删除了"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)
 
@@ -418,7 +382,7 @@ type userAccountMailData struct {
 	DisableOtp   bool
 }
 
-func userAccountMail(user *dbdata.User) error {
+func (a *Api) userAccountMail(user *dbdata.User) error {
 	// 平台通知
 	htmlBody := `
 <!DOCTYPE html>
@@ -441,9 +405,9 @@ func userAccountMail(user *dbdata.User) error {
 	htmlBody = fmt.Sprintf(htmlBody, dataOther.AccountMail)
 
 	// token有效期3天
-	expiresAt := time.Now().Unix() + jwt.JwtUserResetTTLSec
+	expiresAt := time.Now().Unix() + jwt.UserResetTTL
 	jwtData := map[string]any{"id": user.Id}
-	tokenString, err := jwt.SetJwtData(jwtData, expiresAt)
+	tokenString, err := a.Tokens.Issue(jwtData, expiresAt)
 	if err != nil {
 		return err
 	}

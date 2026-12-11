@@ -17,7 +17,7 @@ func settingsFromPolicy(p *session.ConnSettings) *session.ConnSettings {
 	if p == nil {
 		return &session.ConnSettings{}
 	}
-	return session.NewConnSettings(p)
+	return session.CopyConnSettings(p)
 }
 
 func sessionGroupValue(g *session.SessionGroup) session.SessionGroup {

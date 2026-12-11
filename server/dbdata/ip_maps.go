@@ -52,12 +52,17 @@ func (s SessionIPMaps) Save(m *session.IPMap) error {
 		Id: m.Id, IpAddr: m.IpAddr, IpAddr6: m.IpAddr6, MacAddr: m.MacAddr,
 		Group: m.Group, UniqueMac: m.UniqueMac, Username: m.Username,
 		Nickname: m.Nickname, Keep: m.Keep, KeepTime: m.KeepTime,
-		Note: m.Note, LastLogin: m.LastLogin, UpdatedAt: m.UpdatedAt,
+		Note: m.Note, LastLogin: m.LastLogin,
+		LeaseUntil: m.LeaseUntil, Status: m.Status, UpdatedAt: m.UpdatedAt,
 	}
 	if row.Id == 0 {
 		return s.maps().Insert(row)
 	}
-	return s.maps().Save(row)
+	_, err := s.maps().database().Engine().ID(row.Id).Cols(
+		"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
+		"keep", "keep_time", "note", "last_login", "lease_until", "status", "updated_at",
+	).Update(row)
+	return err
 }
 
 func (s SessionIPMaps) Delete(id int) error { return s.maps().Delete(id) }
@@ -75,5 +80,7 @@ func assignIPMap(dest *session.IPMap, src *IpMap) {
 	dest.KeepTime = src.KeepTime
 	dest.Note = src.Note
 	dest.LastLogin = src.LastLogin
+	dest.LeaseUntil = src.LeaseUntil
+	dest.Status = src.Status
 	dest.UpdatedAt = src.UpdatedAt
 }

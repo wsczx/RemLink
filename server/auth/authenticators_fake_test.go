@@ -98,12 +98,12 @@ func TestFakeAuthenticatorForcePwd(t *testing.T) {
 	assert.Equal(t, StepFail, result)
 	assert.Error(t, err)
 
-	ctx.SetUserInfo(&UserInfo{Type: "local"})
+	ctx.UserInfo = &UserInfo{Type: "local"}
 	result, err = (&ForcePwd{}).Authenticate(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, StepPass, result)
 
-	ctx.SetUserInfo(&UserInfo{Type: "local", ForcePwd: true})
+	ctx.UserInfo = &UserInfo{Type: "local", ForcePwd: true}
 	result, err = (&ForcePwd{}).Authenticate(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, StepPending, result)
@@ -156,7 +156,6 @@ func TestFakeAuthenticatorSSOAuthenticated(t *testing.T) {
 			ctx := fakeAuthContext()
 			sso := ctx.GetSSO()
 			sso.Type = tc.name
-			sso.Authenticated = true
 			sso.UserID = "sso-user"
 
 			result, err := tc.auth.Authenticate(ctx)

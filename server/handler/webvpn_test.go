@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,10 +12,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
-	"github.com/wsczx/remlink/pkg/jwt"
+	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/webvpn"
 )
 
@@ -53,7 +55,7 @@ func TestWebVpnPreflightRejectsUnsafeOrigins(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Forwarded-Proto", "https")
 		w := httptest.NewRecorder()
-		webVpnHandlePreflight(w, r, &dbdata.WebVpnApp{})
+		webVpnHandlePreflight(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), w, r, &dbdata.WebVpnApp{})
 		assert.Equal(t, http.StatusForbidden, w.Code, "Origin=%s", origin)
 	}
 }
@@ -65,7 +67,7 @@ func TestWebVpnPreflightAllowsConfiguredOrigin(t *testing.T) {
 	r.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	r.Header.Set("Access-Control-Request-Headers", "sess-auth-token, content-type")
 	w := httptest.NewRecorder()
-	webVpnHandlePreflight(w, r, &dbdata.WebVpnApp{AllowCrossSite: true, CorsAllowedOrigins: []string{"https://app2.wv.example.com"}})
+	webVpnHandlePreflight(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), w, r, &dbdata.WebVpnApp{AllowCrossSite: true, CorsAllowedOrigins: []string{"https://app2.wv.example.com"}})
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Equal(t, "https://app2.wv.example.com", w.Header().Get("Access-Control-Allow-Origin"))
 	assert.Equal(t, "true", w.Header().Get("Access-Control-Allow-Credentials"))
@@ -79,7 +81,7 @@ func TestWebVpnWithCORSRejectsUnsafeOrigins(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Forwarded-Proto", "https")
 		resp := &http.Response{Header: make(http.Header)}
-		callback := withCORS(nil, r, &dbdata.WebVpnApp{})
+		callback := withCORS(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), nil, r, &dbdata.WebVpnApp{})
 		if callback != nil {
 			require.NoError(t, callback(resp))
 		}
@@ -168,7 +170,7 @@ func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
 }
 
 func newWebVpnReq(t *testing.T, _ *httptest.Server, user, path string) (*http.Request, *httptest.ResponseRecorder) {
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := testTokens.Issue(map[string]any{
 		"webvpn_user":   user,
 		"webvpn_type":   "local",
 		"webvpn_groups": []string{},
@@ -259,7 +261,7 @@ func issueWebVpnTokenWithIssued(t *testing.T, user string, groups []string, iat,
 	if issued > 0 {
 		data["webvpn_issued"] = issued
 	}
-	tok, err := jwt.SetJwtData(data, exp)
+	tok, err := testTokens.Issue(data, exp)
 	assert.NoError(t, err)
 	return tok
 }
@@ -400,7 +402,7 @@ func TestWebVpnRevokeAllForUser(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := testTokens.Issue(map[string]any{
 		"webvpn_user": "alice", "webvpn_type": "local", "webvpn_groups": []string{},
 	}, time.Now().Add(3*time.Hour).Unix())
 	assert.NoError(t, err)
@@ -536,11 +538,11 @@ func TestWebVpnExchangeFromPortal(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	portalTok, err := jwt.SetJwtData(map[string]any{
+	portalTok, err := testTokens.Issue(map[string]any{
 		"portal_user": "alice",
 	}, time.Now().Add(time.Hour).Unix())
 	assert.NoError(t, err)
-	portalJTI, err := jwt.JtiOf(portalTok)
+	portalJTI, err := testTokens.JTI(portalTok)
 	assert.NoError(t, err)
 	req, rec, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true, portal: portalTok})
 	grantTok, err := testWebvpn.Session().IssueGrant(
@@ -589,7 +591,7 @@ func TestWebVpnInvalidQueryGrantRedirectsToCleanURL(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	portalTok, err := jwt.SetJwtData(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
+	portalTok, err := testTokens.Issue(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
 	assert.NoError(t, err)
 
 	req, rec, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true, portal: portalTok})
@@ -605,9 +607,9 @@ func TestWebVpnGrantIsReusable(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	portalTok, err := jwt.SetJwtData(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
+	portalTok, err := testTokens.Issue(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
 	assert.NoError(t, err)
-	portalJTI, err := jwt.JtiOf(portalTok)
+	portalJTI, err := testTokens.JTI(portalTok)
 	assert.NoError(t, err)
 	req1, rec1, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true, portal: portalTok})
 	grantTok, err := testWebvpn.Session().IssueGrant(
@@ -622,7 +624,7 @@ func TestWebVpnGrantIsReusable(t *testing.T) {
 	assert.True(t, WebVpnHandler(testServices, rec2, req2), "二次兑换请求仍应被本处理器消费")
 	assert.NotEqual(t, http.StatusOK, rec2.Code, "同一 grant 二次兑换不得再次放行")
 
-	_, err = jwt.GetJwtData(portalTok)
+	_, err = testTokens.Get(portalTok)
 	assert.NoError(t, err, "兑换 grant 不应吊销门户会话 jti，门户登录态仍有效")
 }
 
@@ -631,7 +633,7 @@ func TestWebVpnGrantExpires(t *testing.T) {
 	defer teardown()
 
 	portalJTI := "portal-jti-expired"
-	expiredTok, err := jwt.SetJwtData(map[string]any{
+	expiredTok, err := testTokens.Issue(map[string]any{
 		"webvpn_grant_user": "alice",
 		"webvpn_grant_type": "local",
 		"webvpn_grant_jti":  portalJTI,
@@ -648,9 +650,9 @@ func TestWebVpnExchangeKeepsPortalSession(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	portalTok, err := jwt.SetJwtData(map[string]any{"username": "bob"}, time.Now().Add(time.Hour).Unix())
+	portalTok, err := testTokens.Issue(map[string]any{"username": "bob"}, time.Now().Add(time.Hour).Unix())
 	assert.NoError(t, err)
-	portalJTI, err := jwt.JtiOf(portalTok)
+	portalJTI, err := testTokens.JTI(portalTok)
 	assert.NoError(t, err)
 
 	req, rec, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true, portal: portalTok})
@@ -661,7 +663,7 @@ func TestWebVpnExchangeKeepsPortalSession(t *testing.T) {
 	WebVpnHandler(testServices, rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
 
-	_, err = jwt.GetJwtData(portalTok)
+	_, err = testTokens.Get(portalTok)
 	assert.NoError(t, err, "门户会话 jti 不应被 WebVPN 兑换流程吊销")
 }
 
@@ -696,7 +698,7 @@ func TestPortalLogoutRevokesWebVpnSession(t *testing.T) {
 	_, _, token := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", user: "alice"})
 	assert.NotEmpty(t, token)
 
-	portalTok, err := jwt.SetJwtData(map[string]any{
+	portalTok, err := testTokens.Issue(map[string]any{
 		"portal_user": "alice",
 		"portal_type": "local",
 	}, time.Now().Add(time.Hour).Unix())
@@ -712,7 +714,7 @@ func TestPortalLogoutRevokesWebVpnSession(t *testing.T) {
 	_, ok := mgr.Session().UserFromToken(token)
 	assert.False(t, ok, "门户登出后该用户的 WebVPN 会话应被联动吊销")
 
-	bobTok, err := jwt.SetJwtData(map[string]any{
+	bobTok, err := testTokens.Issue(map[string]any{
 		"webvpn_user":   "bob",
 		"webvpn_type":   "local",
 		"webvpn_groups": []string{},
@@ -729,7 +731,7 @@ func TestWebVpnPortalLoggedInAutoExchange(t *testing.T) {
 	_, teardown := setupWebVpnTest(t)
 	defer teardown()
 
-	portalTok, err := jwt.SetJwtData(map[string]any{
+	portalTok, err := testTokens.Issue(map[string]any{
 		"portal_user": "alice",
 		"portal_type": "local",
 	}, time.Now().Add(time.Hour).Unix())
@@ -1068,6 +1070,18 @@ func TestWebVpnPortalSSOSubdomainRedirect(t *testing.T) {
 	defer teardown()
 	ast := assert.New(t)
 
+	policy := &dbdata.Policy{Name: "portal-sso-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
+	ast.NoError(dbdata.Policies.SetPolicy(policy))
+	ast.NoError(dbdata.Providers.Set(&dbdata.Provider{
+		Name:   "portal-sso-wxwork",
+		Type:   "wxwork",
+		Status: 1,
+		Config: security.EncryptedJSON[json.RawMessage]{Data: json.RawMessage(`{"corp_id":"test","agent_id":"test","secret":"test"}`)},
+	}))
+	profile, err := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "wxwork", Provider: "portal-sso-wxwork"}}})
+	ast.NoError(err)
+	ast.NoError(dbdata.Groups.SetGroup(&dbdata.Group{Name: "portal-sso", Status: 1, PolicyId: policy.Id, AuthProfile: profile}))
+
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.WebVpnSsoDomain = "vpntest.example.com"
@@ -1183,9 +1197,9 @@ func TestWebVpnSessionScopedToAppPermission(t *testing.T) {
 	defer teardown()
 	ast := assert.New(t)
 
-	portalTok, err := jwt.SetJwtData(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
+	portalTok, err := testTokens.Issue(map[string]any{"portal_user": "alice"}, time.Now().Add(time.Hour).Unix())
 	ast.NoError(err)
-	portalJTI, err := jwt.JtiOf(portalTok)
+	portalJTI, err := testTokens.JTI(portalTok)
 	ast.NoError(err)
 	req, rec, _ := newWebVpnReqEx(t, webVpnReqOpts{host: "app1", noSession: true, portal: portalTok})
 	grantTok, err := testWebvpn.Session().IssueGrant(

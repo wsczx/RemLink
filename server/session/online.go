@@ -103,6 +103,7 @@ func (m *SessionManager) ListOnline(search_cate string, search_text string, show
 					usedStr = utils.HumanByte(uint64(used))
 					resetStr = cSess.ConnSettings.TrafficReset
 				}
+				upAll, downAll := cSess.traffic.Total()
 				val := Online{
 					Token:             v.Token,
 					IsActive:          v.IsActive,
@@ -121,8 +122,8 @@ func (m *SessionManager) ListOnline(search_cate string, search_text string, show
 					PlatformVersion:   v.PlatformVersion,
 					BandwidthUp:       utils.HumanByte(cSess.BandwidthUpPeriod.Load()) + "/s",
 					BandwidthDown:     utils.HumanByte(cSess.BandwidthDownPeriod.Load()) + "/s",
-					BandwidthUpAll:    utils.HumanByte(cSess.BandwidthUpAll.Load()),
-					BandwidthDownAll:  utils.HumanByte(cSess.BandwidthDownAll.Load()),
+					BandwidthUpAll:    utils.HumanByte(upAll),
+					BandwidthDownAll:  utils.HumanByte(downAll),
 					TrafficQuota:      quotaStr,
 					TrafficUsed:       usedStr,
 					TrafficReset:      resetStr,

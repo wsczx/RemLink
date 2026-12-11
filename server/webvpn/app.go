@@ -1,30 +1,47 @@
 package webvpn
 
 import (
+	"net/url"
+	"strings"
+
 	"slices"
 
 	"github.com/wsczx/remlink/dbdata"
 )
 
-type AppStore struct{}
+type AppRecords interface {
+	GetAppByName(name string) (*dbdata.WebVpnApp, error)
+	EnabledApps() ([]dbdata.WebVpnApp, error)
+	InvalidateAppCache()
+	UserAllowed(app *dbdata.WebVpnApp, user *dbdata.User) bool
+}
+
+type AppStore struct{ records AppRecords }
 
 func NewAppStore() *AppStore {
-	return &AppStore{}
+	return &AppStore{records: dbdata.WebVpn}
+}
+
+// 注入应用数据来源
+func (s *AppStore) SetRecords(records AppRecords) {
+	if records != nil {
+		s.records = records
+	}
 }
 
 // 按名称查找应用
 func (s *AppStore) GetByName(name string) (*dbdata.WebVpnApp, error) {
-	return dbdata.WebVpn.GetAppByName(name)
+	return s.records.GetAppByName(name)
 }
 
 // 配置变更后失效缓存
 func (s *AppStore) Invalidate() {
-	dbdata.WebVpn.InvalidateAppCache()
+	s.records.InvalidateAppCache()
 }
 
 // 返回用户可访问的启用应用
 func (s *AppStore) ForUser(user *dbdata.User) ([]dbdata.WebVpnApp, error) {
-	apps, err := dbdata.WebVpn.EnabledApps()
+	apps, err := s.records.EnabledApps()
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +77,29 @@ func (s *AppStore) ForUser(user *dbdata.User) ([]dbdata.WebVpnApp, error) {
 			continue
 		}
 		seen[a.Id] = true
-		if !dbdata.WebVpn.UserAllowed(&a, user) {
+		if !s.records.UserAllowed(&a, user) {
 			continue
 		}
 		result = append(result, a)
 	}
 	return result, nil
+}
+
+// 判断跨域来源是否在应用白名单内
+func (s *AppStore) CorsOriginAllowed(app *dbdata.WebVpnApp, origin string) bool {
+	if app == nil || !app.AllowCrossSite || origin == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	key := strings.ToLower(u.Scheme + "://" + u.Host)
+	for _, allowed := range app.CorsAllowedOrigins {
+		v, err := url.Parse(strings.TrimSpace(allowed))
+		if err == nil && strings.ToLower(v.Scheme+"://"+v.Host) == key {
+			return true
+		}
+	}
+	return false
 }

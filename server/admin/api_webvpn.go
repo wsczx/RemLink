@@ -71,7 +71,7 @@ func (a *Api) WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := dbdata.WebVpn.SetApp(v); err != nil {
+	if err := a.Service.SaveWebVpnApp(v); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -94,9 +94,12 @@ func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 	id := req.Id
 
 	app := &dbdata.WebVpnApp{}
-	dbdata.WebVpn.GetApp(id, app)
+	if err := dbdata.WebVpn.GetApp(id, app); err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
 
-	if err := dbdata.WebVpn.DelApp(id); err != nil {
+	if err := a.Service.DeleteWebVpnApp(id); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -142,7 +145,7 @@ func (a *Api) WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "用户名不能为空")
 		return
 	}
-	if err := dbdata.WebVpn.RevokeUser(req.Username); err != nil {
+	if err := a.Service.KickUser(req.Username); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}

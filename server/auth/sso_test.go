@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,10 +20,8 @@ func TestSSOAuthAllowUsersAndDepartment(t *testing.T) {
 			return false, nil
 		},
 		checkBlocked: func(user string, blocked []string) error {
-			for _, v := range blocked {
-				if v == user {
-					return errors.New("blocked")
-				}
+			if slices.Contains(blocked, user) {
+				return errors.New("blocked")
 			}
 			return nil
 		},

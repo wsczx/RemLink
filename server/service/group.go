@@ -8,8 +8,16 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
+// 判断用户组是否包含指定认证方式
+func (s *Service) GroupHasAuthType(group, authType string) bool {
+	data, err := s.groups.FindByName(group)
+	if err != nil {
+		return false
+	}
+	return dbdata.Groups.HasAuthType(data.AuthProfile, authType)
+}
+
 // 保存组并联动：证书缓存失效、旧 NAT 清理、外部用户同步
-// 旧值读取失败按"视为新建"处理
 func (s *Service) SaveGroup(v *dbdata.Group) error {
 	oldName := v.Name
 	var old dbdata.Group
@@ -27,7 +35,10 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 	}
 
 	// 组配置变化后成员 Token 中固化的组信息可能过期，统一在 service 触发撤回
-	base.SafeGo(func() { s.webvpn.RevokeGroupMembers([]string{oldName}) })
+	affected := usersInGroup(s.users, oldName)
+	base.SafeGo(func() {
+		s.refreshUserAuth(affected, "用户组变更吊销持久化失败:")
+	})
 	s.groups.InvalidateCertAuthCache()
 	if (old.ClientCidr != "" || old.ClientCidr6 != "") &&
 		(old.ClientCidr != v.ClientCidr || old.ClientCidr6 != v.ClientCidr6 || old.OutDev != v.OutDev) {
@@ -55,8 +66,24 @@ func groupSessionFieldsChanged(old, v *dbdata.Group) bool {
 func (s *Service) DeleteGroup(g *dbdata.Group) {
 	s.groups.InvalidateCertAuthCache()
 	s.sessions.RemoveGroupNAT(g.ClientCidr, g.ClientCidr6, g.OutDev)
-	base.SafeGo(func() { s.webvpn.RevokeGroupMembers([]string{g.Name}) })
+	affected := usersInGroup(s.users, g.Name)
+	base.SafeGo(func() {
+		s.refreshUserAuth(affected, "用户组变更吊销持久化失败:")
+	})
 	if err := s.users.RemoveGroupFromUsers(g.Name); err != nil {
 		base.Error(err)
 	}
+}
+
+func usersInGroup(users *dbdata.UserStore, group string) []string {
+	rows, err := users.InGroups([]string{group})
+	if err != nil {
+		base.Error("查询组成员失败:", group, err)
+		return nil
+	}
+	names := make([]string, 0, len(rows))
+	for _, user := range rows {
+		names = append(names, user.Username)
+	}
+	return names
 }

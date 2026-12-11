@@ -25,8 +25,8 @@ type Groups interface {
 // 策略查询与配额操作
 type Policies interface {
 	Get(user, group string) (*ConnSettings, error)
-	QuotaExceeded(username string, settings *ConnSettings) (bool, int64)
-	AddTrafficUsed(username string, delta int64)
+	QuotaExceeded(settings *ConnSettings) (bool, int64)
+	AddSettlement(sessionToken, period, username string, cursor, delta int64) error
 }
 
 // 会话审计记录
@@ -65,6 +65,8 @@ type IPMap struct {
 	Username, Nickname              string
 	UniqueMac, Keep                 bool
 	KeepTime, LastLogin, UpdatedAt  time.Time
+	LeaseUntil                      time.Time
+	Status                          string
 	Note                            string
 }
 
@@ -79,12 +81,12 @@ type IPMaps interface {
 
 // 会话事件钩子
 type SessionEvents interface {
-	Added(token, nodeID string)
+	Added(token string)
 	Closed(token string)
 }
 
 // 空会话事件钩子
 type NoopSessionEvents struct{}
 
-func (NoopSessionEvents) Added(string, string) {}
-func (NoopSessionEvents) Closed(string)        {}
+func (NoopSessionEvents) Added(string)  {}
+func (NoopSessionEvents) Closed(string) {}

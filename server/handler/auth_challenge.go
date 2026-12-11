@@ -4,7 +4,6 @@ package handler
 
 import (
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 规范化挑战状态码
@@ -34,25 +33,26 @@ type ChallengeView struct {
 	Message     string // 统一文案（RADIUS challenge_msg / OTP 错误 / ForcePwd 提示）
 	PhoneMasked string // SMS 脱敏手机号，仅 SMS 挑战有值
 	Group       string
+	Groups      []string
 	SsoType     string // 仅 SSO 挑战有值
 }
 
 // 由管道结果构造挑战视图
 // retry 表示挑战码错误（如 OTP 码不对），用于生成对应错误文案
-func BuildChallengeView(result *auth.PipelineResult, retry bool) *ChallengeView {
+func BuildChallengeView(ctx *auth.Context, result *auth.PipelineResult, retry bool) *ChallengeView {
 	ch := result.Challenge
 	if ch == nil {
 		// NopChallenger（如 ldap/radius 缺凭据）→ 凭据输入界面
 		return &ChallengeView{
 			Type:    auth.ChallengeType(""),
-			Group:   result.GroupName,
+			Group:   challengeGroup(ctx),
 			Message: "请输入登录凭据",
 		}
 	}
 
 	v := &ChallengeView{
 		Type:    ch.Type,
-		Group:   result.GroupName,
+		Group:   challengeGroup(ctx),
 		SsoType: ssoTypeOf(ch),
 	}
 
@@ -103,7 +103,7 @@ func maskPhone(phone string) string {
 
 // 将挑战视图序列化为原生管道 XML 渲染数据
 func (v *ChallengeView) ToXML() RequestData {
-	data := RequestData{Group: v.Group, Groups: dbdata.Groups.GetGroupNamesNormal()}
+	data := RequestData{Group: v.Group, Groups: v.Groups}
 	switch v.Type {
 	case auth.ChallengeOTP:
 		data.Error = v.Message
@@ -153,4 +153,11 @@ func (v *ChallengeView) ToPortalJSON(sessionID string) map[string]any {
 		body["token"] = sessionID
 	}
 	return body
+}
+
+func challengeGroup(ctx *auth.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	return ctx.Conn.GroupName
 }

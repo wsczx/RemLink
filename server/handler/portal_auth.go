@@ -7,7 +7,6 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -23,13 +22,13 @@ func (p *PortalService) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		portalError(w, "参数错误")
-		portalRecordFail(r, req.Username, "[门户]参数解析失败")
+		p.recordFail(r, req.Username, "[门户]参数解析失败")
 		return
 	}
 	resp := p.startAuth(w, req.Username, req.Password, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		portalRecordFail(r, req.Username, "[门户]"+resp.Msg, resp.IsLocked)
+		p.recordFail(r, req.Username, "[门户]"+resp.Msg, resp.IsLocked)
 		return
 	}
 	portalOK(w, resp.Data)
@@ -52,7 +51,7 @@ func (p *PortalService) Verify(w http.ResponseWriter, r *http.Request) {
 	resp := p.resumeAuth(w, req.SessionID, req.Code, r)
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		portalRecordFail(r, "", "[门户]"+resp.Msg)
+		p.recordFail(r, "", "[门户]"+resp.Msg)
 		return
 	}
 	portalOK(w, resp.Data)
@@ -74,20 +73,20 @@ func (p *PortalService) Logout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	if base.GetCfg().WebVpnDomain != "" {
-		user, ok := portalCurrentUser(r)
-		if !ok {
-			user, ok = p.webvpn.Session().UserFromRequest(r)
-		}
-		if ok && user != nil {
-			p.webvpn.Session().RevokeUser(user.Username)
+	user, ok := p.sessionUser(r)
+	if !ok {
+		user, ok = p.webvpn.CurrentUser(r)
+	}
+	if ok && user != nil {
+		if err := p.tokens.RevokeSubjects([]string{user.Username}); err != nil {
+			base.Error("门户登出吊销持久化失败:", err)
 		}
 	}
 
-	p.webvpn.Session().ClearGrantCookie(w, r)
-	p.webvpn.Session().ClearCookie(w, r)
+	p.webvpn.ClearGrantCookie(w, r)
+	p.webvpn.ClearCookie(w, r)
 	if c, err := r.Cookie(portalCookieName); err == nil && c.Value != "" {
-		jwt.RevokeJwtToken(c.Value)
+		p.tokens.RevokeToken(c.Value)
 	}
 	portalOK(w, map[string]string{"message": "已退出"})
 }
@@ -105,8 +104,8 @@ func (p *PortalService) startAuth(w http.ResponseWriter, username, password stri
 	}
 
 	if !p.locks.Check(username, r.RemoteAddr) {
-		recordFailAudit(auth.ConnInfo{Username: username, RemoteAddr: r.RemoteAddr, UserAgent: r.UserAgent()},
-			username, r.RemoteAddr, "[门户]账号已被锁定，请稍后重试", true)
+		p.audit.RecordFail(auth.ConnInfo{Username: username, RemoteAddr: r.RemoteAddr, UserAgent: r.UserAgent()},
+			"[门户]账号已被锁定，请稍后重试", true)
 		resp := portalAuthError("账号已被锁定，请稍后重试")
 		resp.IsLocked = true
 		return resp
@@ -128,10 +127,9 @@ func (p *PortalService) startAuth(w http.ResponseWriter, username, password stri
 			RemoteAddr: r.RemoteAddr,
 			UserAgent:  r.UserAgent(),
 		}
+		ctx := p.authSvc.NewContext(&conn)
 		flow := &Flow{
-			Token:        "",
-			Conn:         conn,
-			Username:     username,
+			Ctx:          ctx,
 			Source:       "门户",
 			locks:        p.locks,
 			authSessions: p.authSessions,
@@ -152,8 +150,8 @@ func (p *PortalService) startAuth(w http.ResponseWriter, username, password stri
 					}
 				},
 				OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
-					sessionID := p.saveChallengeSession(fl.Result)
-					finalResp = portalChallengeResponse(sessionID, fl.Result)
+					sessionID := p.saveChallengeSession(fl.Ctx)
+					finalResp = p.challengeResponse(fl.Ctx, sessionID, fl.Result)
 				},
 			},
 		}
@@ -184,13 +182,11 @@ func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string
 		return portalAuthError("认证会话已过期，请重新登录")
 	}
 
-	username := sess.Username
+	username := sess.Ctx.Conn.Username
 
 	var resp portalAuthResponse
 	flow := &Flow{
-		Token:        sessionID,
-		Conn:         sess.Conn,
-		Username:     username,
+		Ctx:          sess.Ctx,
 		Source:       "门户",
 		Session:      sess,
 		locks:        p.locks,
@@ -199,12 +195,12 @@ func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				p.authSessions.Delete(sessionID)
-				user, userExists, err := p.svc.LoadPortalUser(fl.Result.Username)
+				user, userExists, err := p.svc.LoadPortalUser(fl.Ctx.Conn.Username)
 				if err != nil {
 					resp = portalAuthError(err.Error())
 					return
 				}
-				portalUser, err := p.svc.ResolvePortalUser(fl.Result.Username, fl.Result.GroupName, user, userExists)
+				portalUser, err := p.svc.ResolvePortalUser(fl.Ctx.Conn.Username, fl.Ctx.Conn.GroupName, user, userExists)
 				if err != nil {
 					resp = portalAuthError(err.Error())
 					return
@@ -223,7 +219,7 @@ func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string
 			},
 			OnChallenge: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				fl.savePendingState()
-				resp = portalChallengeResponse(sessionID, fl.Result)
+				resp = p.challengeResponse(fl.Ctx, sessionID, fl.Result)
 			},
 		},
 	}
@@ -238,20 +234,13 @@ func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string
 	return portalAuthError("验证失败")
 }
 
-func (p *PortalService) saveChallengeSession(result *auth.PipelineResult) string {
-	sessionID := result.Token
-	if sessionID == "" {
-		sessionID = GenerateSessionID()
-	}
-	p.authSessions.Save(sessionID, &AuthSession{
-		SessionID: sessionID,
-		Username:  result.Username,
-		GroupName: result.GroupName,
-	})
+func (p *PortalService) saveChallengeSession(ctx *auth.Context) string {
+	sessionID := GenerateSessionID()
+	p.authSessions.Save(sessionID, newPipelineSession(sessionID, ctx, nil))
 	return sessionID
 }
 
-func portalChallengeResponse(sessionID string, result *auth.PipelineResult) portalAuthResponse {
+func (p *PortalService) challengeResponse(ctx *auth.Context, sessionID string, result *auth.PipelineResult) portalAuthResponse {
 	if result.Challenge != nil && result.Challenge.Type == auth.ChallengeSSO {
 		return portalAuthResponse{Data: map[string]any{
 			"status":     "sso",
@@ -260,7 +249,8 @@ func portalChallengeResponse(sessionID string, result *auth.PipelineResult) port
 		}}
 	}
 
-	view := BuildChallengeView(result, result.IsChallengeRetry())
+	view := BuildChallengeView(ctx, result, result.IsRetry(ctx))
+	view.Groups = p.svc.GroupNames()
 	return portalAuthResponse{Data: view.ToPortalJSON(sessionID)}
 }
 
@@ -272,7 +262,7 @@ func (p *PortalService) issueLoginResponse(w http.ResponseWriter, r *http.Reques
 	if logInfo == "" {
 		logInfo = "门户登录成功"
 	}
-	dbdata.UserActLogIns.Add(dbdata.UserActLog{
+	p.audit.Record(dbdata.UserActLog{
 		Username:   user.Username,
 		GroupName:  groupName,
 		RemoteAddr: r.RemoteAddr,
@@ -298,9 +288,9 @@ func (p *PortalService) issueLoginResponse(w http.ResponseWriter, r *http.Reques
 		})
 	}
 	if base.GetCfg().WebVpnDomain != "" {
-		if jti, jerr := jwt.JtiOf(token); jerr == nil {
+		if jti, jerr := p.tokens.JTI(token); jerr == nil {
 			var gerr error
-			webVPNGrant, gerr = p.webvpn.Session().IssueGrant(w, r, user, jti)
+			webVPNGrant, gerr = p.webvpn.IssueGrant(w, r, user, jti)
 			if gerr != nil {
 				base.Warn("WebVPN 免登授权签发失败:", gerr)
 				webVPNGrant = ""
@@ -323,7 +313,7 @@ func portalAuthError(msg string) portalAuthResponse {
 }
 
 // 统一记录门户认证失败审计日志
-func portalRecordFail(r *http.Request, username, info string, isLocked ...bool) {
+func (p *PortalService) recordFail(r *http.Request, username, info string, isLocked ...bool) {
 	u := dbdata.UserActLog{
 		Username:   username,
 		RemoteAddr: r.RemoteAddr,
@@ -333,5 +323,5 @@ func portalRecordFail(r *http.Request, username, info string, isLocked ...bool) 
 	if len(isLocked) > 0 && isLocked[0] {
 		u.IsLockedFail = true
 	}
-	dbdata.UserActLogIns.Add(u, r.UserAgent(), true)
+	p.audit.Record(u, r.UserAgent(), true)
 }

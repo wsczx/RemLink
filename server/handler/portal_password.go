@@ -22,7 +22,7 @@ func (p *PortalService) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -99,13 +99,13 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 		portalError(w, "改密会话已过期，请重新登录")
 		return
 	}
-	username := sess.Username
+	username := sess.Ctx.Conn.Username
 	if username == "" {
 		portalError(w, "改密会话数据异常")
 		return
 	}
-	user := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, user); err != nil || user.Status != 1 {
+	user, err := p.svc.ActiveUserByUsername(username)
+	if err != nil {
 		portalError(w, "用户不存在或已停用")
 		return
 	}
@@ -118,20 +118,21 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := RunForcePasswordChange(sess.SessionID, username, req.NewPassword, p.authSvc); err != nil {
+	if err := p.svc.ForcePasswordChange(sess.Ctx, req.NewPassword); err != nil {
 		base.Error("用户门户强制改密失败:", err)
 		portalError(w, "修改密码失败")
 		return
 	}
 
-	result := p.authSvc.Resume(req.Token, auth.ChallengeInput{
+	defer p.authSessions.Lock(req.Token)()
+	result := p.authSvc.Resume(sess.Ctx, auth.ChallengeInput{
 		Username:   username,
 		RemoteAddr: r.RemoteAddr,
 	}, nil)
 	switch result.Result {
 	case auth.StepPass:
 		p.authSessions.Delete(req.Token)
-		portalUser, err := p.svc.ResolvePortalUser(username, result.GroupName, user, true)
+		portalUser, err := p.svc.ResolvePortalUser(username, sess.Ctx.Conn.GroupName, user, true)
 		if err != nil {
 			portalError(w, err.Error())
 			return
@@ -145,7 +146,7 @@ func (p *PortalService) ForceChangePassword(w http.ResponseWriter, r *http.Reque
 		portalOK(w, resp.Data)
 	case auth.StepPending:
 		p.authSessions.Save(req.Token, sess)
-		portalOK(w, portalChallengeResponse(req.Token, result).Data)
+		portalOK(w, p.challengeResponse(sess.Ctx, req.Token, result).Data)
 	case auth.StepFail:
 		if result.Err != nil {
 			base.Warn("用户门户强制改密后续认证失败:", result.Err)
@@ -196,9 +197,8 @@ func (p *PortalService) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	p.forgotLimiter.mu.Unlock()
 
-	user := &dbdata.User{}
-	err = dbdata.Users.GetByUsername(req.Username, user)
-	if err != nil || user.Status != 1 {
+	user, err := p.svc.ActiveUserByUsername(req.Username)
+	if err != nil {
 		portalOK(w, map[string]string{"message": "如果账号匹配，重置邮件已发送"})
 		return
 	}

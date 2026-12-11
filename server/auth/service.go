@@ -1,11 +1,9 @@
 package auth
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"time"
 
 	"github.com/wsczx/remlink/pkg/utils"
 )
@@ -29,50 +27,73 @@ type SSOIdentity struct {
 	Type   string // SSO 类型："wxwork"|"feishu" 等
 }
 
+type WebAuthIdentity struct {
+	Username string
+	Nickname string
+}
+
 // SSO 回调会话摘要
 type SSOInfo struct {
-	Type          string
-	From          string
-	ClientIP      string
-	Group         string
-	Redirect      string
-	Authenticated bool
-	UserID        string
+	Type     string
+	From     string
+	ClientIP string
+	Group    string
+	Redirect string
+	UserID   string
+}
+
+// 开始 SSO 所需的请求信息
+type SSORequest struct {
+	Type     string
+	From     string
+	Redirect string
 }
 
 // 认证服务
 type Service struct {
 	sources *Sources
-	store   *ChallengeStore
 }
 
 func NewService(sources *Sources) *Service {
-	return &Service{sources: sources, store: NewChallengeStore(challengeTTL)}
+	return &Service{sources: sources}
 }
 
-// 登记挑战上下文（尚未跑管道），供后续取回连接信息（如客户端证书）
-func (s *Service) NewChallenge(token string, conn *ConnInfo) {
-	ctx := s.context(token, conn)
-	s.store.Save(token, ctx)
+// 绑定认证服务数据源
+// 上下文生命周期由调用方持有
+func (s *Service) bind(ctx *Context) *Context {
+	if ctx == nil {
+		return nil
+	}
+	ctx.Sources = s.sources
+	return ctx
 }
 
-// 首次认证：装上下文 → 跑管道 → 遇挑战存中间态
-func (s *Service) Authenticate(token string, conn *ConnInfo) *PipelineResult {
-	return s.authenticate(token, conn, nil)
+// 新建认证上下文，并保存连接信息
+func (s *Service) NewContext(conn *ConnInfo) *Context {
+	ctx := &Context{Sources: s.sources}
+	if conn != nil {
+		ctx.Conn = *conn
+	}
+	return ctx
 }
 
-// 首次认证（SSO 已验证身份）：装上下文 → 注入 SSO 身份 → 跑管道 → 遇挑战存中间态
-func (s *Service) AuthenticateSSO(token string, conn *ConnInfo, id *SSOIdentity) *PipelineResult {
-	return s.authenticate(token, conn, id)
+// 执行首次认证管道
+func (s *Service) Authenticate(ctx *Context) *PipelineResult {
+	return s.authenticate(s.bind(ctx), nil)
 }
 
-func (s *Service) authenticate(token string, conn *ConnInfo, id *SSOIdentity) *PipelineResult {
-	defer s.store.Lock(token)()
-	ctx := s.context(token, conn)
+// 执行首次管道并注入已验证的 SSO 身份
+func (s *Service) AuthenticateSSO(ctx *Context, id *SSOIdentity) *PipelineResult {
+	return s.authenticate(s.bind(ctx), id)
+}
+
+func (s *Service) authenticate(ctx *Context, id *SSOIdentity) *PipelineResult {
+	if ctx == nil {
+		return &PipelineResult{Result: StepFail, Err: fmt.Errorf("认证会话已过期或无效")}
+	}
 	if id != nil {
 		sso := ctx.GetSSO()
 		sso.Type = id.Type
-		sso.Authenticated = true
 		sso.UserID = id.UserID
 	}
 
@@ -95,15 +116,13 @@ func (s *Service) authenticate(token string, conn *ConnInfo, id *SSOIdentity) *P
 	result, err := pipeline.Run(ctx)
 	pr := s.pipelineResult(ctx, result, err, pipeline)
 	pr.PrevStepIdx = -1
-	s.settleChallenge(token, ctx, result, pr)
 	return pr
 }
 
-// 从挂起状态恢复管道：取回中间态 → 应用输入 → 复核用户 → 从断点续跑
-func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *PipelineResult {
-	defer s.store.Lock(token)()
-	ctx, ok := s.store.Get(token)
-	if !ok {
+// 应用挑战输入并从断点恢复管道
+func (s *Service) Resume(ctx *Context, input ChallengeInput, id *SSOIdentity) *PipelineResult {
+	ctx = s.bind(ctx)
+	if ctx == nil {
 		return &PipelineResult{Result: StepFail, Err: fmt.Errorf("认证会话已过期或无效")}
 	}
 
@@ -115,7 +134,6 @@ func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *P
 	if id != nil {
 		sso := ctx.GetSSO()
 		sso.Type = id.Type
-		sso.Authenticated = true
 		sso.UserID = id.UserID
 	}
 
@@ -125,8 +143,6 @@ func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *P
 			Result:      StepFail,
 			Err:         err,
 			CheckFailed: true,
-			Username:    ctx.Conn.Username,
-			GroupName:   ctx.Conn.GroupName,
 		}
 	}
 
@@ -145,19 +161,16 @@ func (s *Service) Resume(token string, input ChallengeInput, id *SSOIdentity) *P
 	result, err := pipeline.Resume(ctx, prev)
 	pr := s.pipelineResult(ctx, result, err, pipeline)
 	pr.PrevStepIdx = prev
-	s.settleChallenge(token, ctx, result, pr)
 	return pr
 }
 
-// 是否存在挂起的挑战（用于区分首次认证与断点恢复）
-func (s *Service) HasChallenge(token string) bool {
-	_, ok := s.store.Get(token)
-	return ok
+// 是否已有挂起挑战断点；仅用于区分 OTP/SMS 的恢复提交
+func (s *Service) HasPendingChallenge(ctx *Context) bool {
+	return ctx != nil && (ctx.ChallengeStep() != "" || ctx.StepIdx() > 0 || len(ctx.PassedSteps()) > 0)
 }
 
-func (s *Service) PeerCert(token string) (*x509.Certificate, *tls.ConnectionState, bool) {
-	ctx, ok := s.store.Get(token)
-	if !ok || ctx.Conn.TLS == nil || len(ctx.Conn.TLS.PeerCertificates) == 0 {
+func (s *Service) PeerCert(ctx *Context) (*x509.Certificate, *tls.ConnectionState, bool) {
+	if ctx == nil || ctx.Conn.TLS == nil || len(ctx.Conn.TLS.PeerCertificates) == 0 {
 		return nil, nil, false
 	}
 	return ctx.Conn.TLS.PeerCertificates[0], ctx.Conn.TLS, true
@@ -180,9 +193,9 @@ func (s *Service) CertIdentity(cert *x509.Certificate) (user, group string, ok b
 }
 
 // 重新加载用户信息（强制改密后调用，使 ForcePwd 标记以数据库为准）
-func (s *Service) ReloadUser(token string) error {
-	ctx, ok := s.store.Get(token)
-	if !ok {
+func (s *Service) ReloadUser(ctx *Context) error {
+	ctx = s.bind(ctx)
+	if ctx == nil {
 		return fmt.Errorf("认证会话已过期或无效")
 	}
 	s.reloadUserInfo(ctx)
@@ -190,118 +203,140 @@ func (s *Service) ReloadUser(token string) error {
 }
 
 // 登记 SSO 待回调会话
-func (s *Service) BeginSSO(token, group, ssoType, from, clientIP, redirect string) {
-	ctx := &Context{
-		Sources: s.sources,
-		Conn:    ConnInfo{GroupName: group},
-		SSO: &SSOState{
-			Type:     ssoType,
-			From:     from,
-			ClientIP: clientIP,
-			Redirect: redirect,
-		},
-	}
-	s.store.Save(token, ctx)
-}
-
-// 读取 SSO 待回调会话状态
-func (s *Service) SSOPending(token string) (*SSOInfo, bool) {
-	ctx, ok := s.store.Get(token)
-	if !ok || ctx.SSO == nil {
-		return nil, false
-	}
-	return &SSOInfo{
-		Type:          ctx.SSO.Type,
-		From:          ctx.SSO.From,
-		ClientIP:      ctx.SSO.ClientIP,
-		Group:         ctx.Conn.GroupName,
-		Redirect:      ctx.SSO.Redirect,
-		Authenticated: ctx.SSO.Authenticated,
-	}, true
-}
-
-// 标记 SSO 回调完成，写入认证身份
-func (s *Service) CompleteSSO(token, ssoType, group, userID, nickname string) bool {
-	if token == "" {
+func (s *Service) BeginSSO(ctx *Context, request *SSORequest) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil || request == nil || !ctx.Transition(StateSSOPending) {
 		return false
 	}
-	ctx, ok := s.store.Get(token)
-	if !ok {
-		ctx = &Context{Sources: s.sources}
+	ctx.SSO = &SSOState{
+		Type:     request.Type,
+		From:     request.From,
+		ClientIP: ctx.Conn.RemoteAddr,
+		Redirect: request.Redirect,
 	}
-	if group != "" {
-		ctx.Conn.GroupName = group
-	}
-	sso := ctx.GetSSO()
-	sso.Type = ssoType
-	sso.Authenticated = true
-	sso.UserID = userID
-	if nickname != "" {
-		ctx.Conn.Nickname = nickname
-	}
-	s.store.Save(token, ctx)
 	return true
 }
 
+// 读取 SSO 待回调会话状态
+func (s *Service) SSOPending(ctx *Context) (*SSOInfo, bool) {
+	ctx = s.bind(ctx)
+	if ctx == nil || ctx.SSO == nil {
+		return nil, false
+	}
+	return &SSOInfo{
+		Type:     ctx.SSO.Type,
+		From:     ctx.SSO.From,
+		ClientIP: ctx.SSO.ClientIP,
+		Group:    ctx.Conn.GroupName,
+		Redirect: ctx.SSO.Redirect,
+	}, true
+}
+
+// 将已验证的 SSO 身份写入管道会话，不改变会话状态
+func (s *Service) SetSSOIdentity(ctx *Context, identity *SSOIdentity) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil || identity == nil {
+		return false
+	}
+	sso := ctx.GetSSO()
+	if identity.Type != "" {
+		sso.Type = identity.Type
+	}
+	sso.UserID = identity.UserID
+	return true
+}
+
+// 标记 SSO 回调完成，写入认证身份
+func (s *Service) CompleteSSO(ctx *Context, identity *SSOIdentity) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil || identity == nil {
+		return false
+	}
+	if !ctx.Transition(StateSSODone) {
+		return false
+	}
+	sso := ctx.GetSSO()
+	if identity.Type != "" {
+		sso.Type = identity.Type
+	}
+	sso.UserID = identity.UserID
+	return true
+}
+
+// 将 SSO 会话标记为强制改密中
+func (s *Service) BeginSSOForcePwd(ctx *Context) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil {
+		return false
+	}
+	return ctx.Transition(StateSSOForcePwd)
+}
+
+// 将管道会话标记为强制改密中
+func (s *Service) BeginForcePwd(ctx *Context) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil {
+		return false
+	}
+	return ctx.Transition(StateForcePwd)
+}
+
 // 记录挑战上下文中的手机号（短信挑战用）
-func (s *Service) SetSMSPhone(token, phone string) {
-	ctx, ok := s.store.Get(token)
-	if !ok {
+func (s *Service) SetSMSPhone(ctx *Context, phone string) {
+	ctx = s.bind(ctx)
+	if ctx == nil {
 		return
 	}
 	ctx.GetSMS().Phone = phone
-	s.store.Save(token, ctx)
 }
 
 // 取回挑战上下文中的手机号（短信挑战用）
-func (s *Service) SMSPhone(token string) string {
-	ctx, ok := s.store.Get(token)
-	if !ok || ctx.SMS == nil {
+func (s *Service) SMSPhone(ctx *Context) string {
+	ctx = s.bind(ctx)
+	if ctx == nil || ctx.SMS == nil {
 		return ""
 	}
 	return ctx.SMS.Phone
 }
 
 // 取回挑战上下文中的用户信息
-func (s *Service) UserInfo(token string) (*UserInfo, bool) {
-	ctx, ok := s.store.Get(token)
-	if !ok || ctx.UserInfo == nil {
+func (s *Service) UserInfo(ctx *Context) (*UserInfo, bool) {
+	ctx = s.bind(ctx)
+	if ctx == nil || ctx.UserInfo == nil {
 		return nil, false
 	}
 	return ctx.UserInfo, true
 }
 
 // 标记 WebAuth 流程已完成（供原生端凭 SSO token 直接建会话）
-func (s *Service) MarkWebAuthDone(token, username, nickname, group string) bool {
-	ctx, ok := s.store.Get(token)
-	if !ok {
+func (s *Service) MarkWebAuthDone(ctx *Context, identity *WebAuthIdentity) bool {
+	ctx = s.bind(ctx)
+	if ctx == nil || identity == nil || !ctx.Transition(StateWebAuthDone) {
 		return false
 	}
 	sso := ctx.GetSSO()
-	sso.WebAuthCompleted = true
-	sso.WebAuthUsername = username
-	sso.WebAuthNickname = nickname
-	sso.WebAuthGroup = group
-	if nickname != "" {
-		ctx.Conn.Nickname = nickname
+	sso.WebAuthUser = identity.Username
+	sso.WebAuthName = identity.Nickname
+	sso.WebAuthGroup = ctx.Conn.GroupName
+	if identity.Nickname != "" {
+		ctx.Conn.Nickname = identity.Nickname
 	}
-	s.store.Save(token, ctx)
 	return true
 }
 
 // 读取 WebAuth 完成标记
-func (s *Service) WebAuthDone(token string) (username, nickname, group string, ok bool) {
-	ctx, found := s.store.Get(token)
-	if !found || ctx.SSO == nil || !ctx.SSO.WebAuthCompleted {
+func (s *Service) WebAuthDone(ctx *Context) (username, nickname, group string, ok bool) {
+	ctx = s.bind(ctx)
+	if ctx == nil || ctx.State() != StateWebAuthDone || ctx.SSO == nil {
 		return "", "", "", false
 	}
-	return ctx.SSO.WebAuthUsername, ctx.SSO.WebAuthNickname, ctx.SSO.WebAuthGroup, true
+	return ctx.SSO.WebAuthUser, ctx.SSO.WebAuthName, ctx.SSO.WebAuthGroup, true
 }
 
 // 取出已通过 SSO 回调验证的身份
-func (s *Service) SSOIdentity(token string) (user, group, ssoType string, ok bool) {
-	ctx, found := s.store.Get(token)
-	if !found || ctx.SSO == nil || !ctx.SSO.Authenticated {
+func (s *Service) SSOIdentity(ctx *Context) (user, group, ssoType string, ok bool) {
+	ctx = s.bind(ctx)
+	if ctx == nil || ctx.SSO == nil || (ctx.State() != StateSSODone && ctx.State() != StateSSOForcePwd) {
 		return "", "", "", false
 	}
 	return ctx.SSO.UserID, ctx.Conn.GroupName, ctx.SSO.Type, true
@@ -351,103 +386,6 @@ func (s *Service) SSOBrowserMode(ssoType, groupName string) string {
 	return ""
 }
 
-// 定时清理过期挑战，随 ctx 退出
-func (s *Service) StartCleanup(ctx context.Context) {
-	ticker := time.NewTicker(challengeTTL)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.store.Cleanup()
-		}
-	}
-}
-
-// 清理过期挑战，返回清理数量
-func (s *Service) Cleanup() int {
-	return s.store.Cleanup()
-}
-
-// 认证结束后处置挑战中间态：挂起则保留（供断点恢复），通过则保留供 MarkWebAuthDone，失败则清除
-func (s *Service) settleChallenge(token string, ctx *Context, result StepResult, pr *PipelineResult) {
-	if result == StepPending {
-		pr.Token = s.challengeToken(token, ctx)
-		return
-	}
-	if result == StepPass && token != "" {
-		s.store.Save(token, ctx)
-		return
-	}
-	if result == StepFail && token != "" {
-		s.store.Delete(token)
-	}
-}
-
-// 挑战 token：已有挑战态则沿用，否则生成新的并保存中间态
-func (s *Service) challengeToken(token string, ctx *Context) string {
-	if token != "" {
-		if _, ok := s.store.Get(token); ok {
-			s.store.Save(token, ctx)
-			return token
-		}
-	}
-	nt := utils.RandomHex(32)
-	s.store.Save(nt, ctx)
-	return nt
-}
-
-// 取回或新建上下文，并把本次连接信息合入
-func (s *Service) context(token string, conn *ConnInfo) *Context {
-	ctx, ok := s.store.Get(token)
-	if !ok {
-		ctx = &Context{}
-	}
-	ctx.Sources = s.sources
-	if conn != nil {
-		mergeConn(&ctx.Conn, conn)
-	}
-	return ctx
-}
-
-// 连接信息合入：非零字段覆盖，空值保留原值
-func mergeConn(dst *ConnInfo, src *ConnInfo) {
-	if src.Username != "" {
-		dst.Username = src.Username
-	}
-	if src.Nickname != "" {
-		dst.Nickname = src.Nickname
-	}
-	if src.Password != "" {
-		dst.Password = src.Password
-	}
-	if src.GroupName != "" {
-		dst.GroupName = src.GroupName
-	}
-	if src.RemoteAddr != "" {
-		dst.RemoteAddr = src.RemoteAddr
-	}
-	if src.UserAgent != "" {
-		dst.UserAgent = src.UserAgent
-	}
-	if src.MacAddr != "" {
-		dst.MacAddr = src.MacAddr
-	}
-	if src.DeviceID != "" {
-		dst.DeviceID = src.DeviceID
-	}
-	if src.DeviceType != "" {
-		dst.DeviceType = src.DeviceType
-	}
-	if src.PlatformVer != "" {
-		dst.PlatformVer = src.PlatformVer
-	}
-	if src.TLS != nil {
-		dst.TLS = src.TLS
-	}
-}
-
 // 应用挑战输入到上下文
 func (s *Service) applyInput(ctx *Context, input ChallengeInput) {
 	if input.Username != "" {
@@ -489,15 +427,9 @@ func (s *Service) applyCode(ctx *Context, input ChallengeInput) {
 // 将管道执行结果封装为 PipelineResult
 func (s *Service) pipelineResult(ctx *Context, result StepResult, err error, pipeline *Pipeline) *PipelineResult {
 	pr := &PipelineResult{
-		Result:    result,
-		Err:       err,
-		Username:  ctx.Conn.Username,
-		GroupName: ctx.Conn.GroupName,
-		Info:      ctx.LogInfo(),
-	}
-
-	if ctx.UserInfo != nil && ctx.UserInfo.LimitTime != nil {
-		pr.LimitTime = ctx.UserInfo.LimitTime
+		Result: result,
+		Err:    err,
+		Info:   ctx.LogInfo(),
 	}
 
 	if result == StepPending {
@@ -507,11 +439,9 @@ func (s *Service) pipelineResult(ctx *Context, result StepResult, err error, pip
 		}
 		idx := pipeline.ChallengeStep()
 		ctx.SetStepIdx(idx)
-		ctx.SetPassedSteps(ctx.PassedSteps())
 		if idx >= 0 && idx < len(pipeline.Steps) {
 			ctx.SetChallengeStep(pipeline.Steps[idx].Name())
 		}
-		pr.State = PipelineState{StepIdx: idx, PassedSteps: ctx.PassedSteps()}
 	}
 
 	return pr
@@ -536,7 +466,7 @@ func (s *Service) loadUserInfo(ctx *Context) {
 		return
 	}
 	if u, err := s.sources.Users.Get(ctx.Conn.Username); err == nil {
-		ctx.SetUserInfo(loginUserToAuthInfo(ctx.Conn.Username, &u))
+		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 	}
 }
 
@@ -546,7 +476,7 @@ func (s *Service) reloadUserInfo(ctx *Context) {
 		return
 	}
 	if u, err := s.sources.Users.Get(ctx.Conn.Username); err == nil {
-		ctx.SetUserInfo(loginUserToAuthInfo(ctx.Conn.Username, &u))
+		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 	}
 }
 
@@ -569,7 +499,7 @@ func (s *Service) reloadAndCheckUser(ctx *Context) error {
 	if utils.IsExpired(u.LimitTime) {
 		return fmt.Errorf("用户已过期")
 	}
-	ctx.SetUserInfo(loginUserToAuthInfo(ctx.Conn.Username, &u))
+	ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 	return nil
 }
 

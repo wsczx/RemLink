@@ -1,6 +1,9 @@
 package dbdata
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/wsczx/remlink/session"
 )
 
@@ -58,6 +61,13 @@ func (s SessionPolicies) groups() *GroupStore {
 	return Groups
 }
 
+func (s SessionPolicies) users() *UserStore {
+	if s.db != nil {
+		return NewUserStore(s.db)
+	}
+	return Users
+}
+
 func (s SessionPolicies) policies() *PolicyStore {
 	if s.db != nil {
 		return NewPolicyStore(s.db)
@@ -74,10 +84,15 @@ func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) 
 	if p == nil {
 		return nil, nil
 	}
+	u := &User{}
+	_ = s.users().GetByUsername(user, u)
 	raw := &session.ConnSettings{
-		GroupId: g.Id, GroupName: group, OutDev: g.OutDev,
-		AllowLan: p.AllowLan, Bandwidth: p.Bandwidth, BandwidthUp: p.BandwidthUp,
+		Username: user, GroupId: g.Id, GroupName: group,
+		PolicyVersion: policyVersion(g, p, u),
+		OutDev:        g.OutDev,
+		AllowLan:      p.AllowLan, Bandwidth: p.Bandwidth, BandwidthUp: p.BandwidthUp,
 		TrafficQuota: p.TrafficQuota, TrafficReset: p.TrafficReset,
+		TrafficPeriod: trafficPeriod(u),
 		EnableFakeDNS: p.EnableFakeDNS, PreferIPv6: p.PreferIPv6,
 		DsExcludeDomains: p.DsExcludeDomains, DsIncludeDomains: p.DsIncludeDomains,
 		RouteInclude: toRouteEntries(p.RouteInclude), RouteExclude: toRouteEntries(p.RouteExclude),
@@ -86,17 +101,43 @@ func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) 
 		FakeDNSUpstream:   p.FakeDNSUpstream,
 		FakeDNSIncludeSet: p.FakeDNSIncludeSet, FakeDNSExcludeSet: p.FakeDNSExcludeSet,
 	}
-	return session.NewConnSettings(raw), nil
+	return session.CopyConnSettings(raw), nil
 }
 
-func (s SessionPolicies) QuotaExceeded(username string, c *session.ConnSettings) (bool, int64) {
-	return s.policies().QuotaExceeded(username, &Policy{
+func trafficPeriod(u *User) string {
+	if u == nil {
+		return ""
+	}
+	if u.TrafficResetAt != nil {
+		return u.TrafficResetAt.UTC().Format("20060102150405")
+	}
+	return "none"
+}
+
+func policyVersion(g *Group, p *Policy, u *User) string {
+	if g == nil || p == nil {
+		return ""
+	}
+	userVersion := ""
+	if u != nil {
+		userVersion = fmt.Sprintf(":%d:%d:%d:%d:%s:%s",
+			u.Id, u.UpdatedAt.UnixNano(), u.Status, u.PolicyId,
+			strings.Join(u.Groups, ","), trafficPeriod(u))
+	}
+	return fmt.Sprintf("%d:%d:%d:%d%s", g.Id, g.UpdatedAt.UnixNano(), p.Id, p.UpdatedAt.UnixNano(), userVersion)
+}
+
+func (s SessionPolicies) QuotaExceeded(c *session.ConnSettings) (bool, int64) {
+	if c == nil {
+		return false, 0
+	}
+	return s.policies().QuotaExceeded(c.Username, &Policy{
 		TrafficQuota: c.TrafficQuota, TrafficReset: c.TrafficReset,
 	})
 }
 
-func (s SessionPolicies) AddTrafficUsed(username string, delta int64) {
-	s.policies().AddTrafficUsed(username, delta)
+func (s SessionPolicies) AddSettlement(sessionToken, period, username string, cursor, delta int64) error {
+	return s.policies().AddSettlement(sessionToken, period, username, cursor, delta)
 }
 
 func toRouteEntries(src []ValData) []session.RouteEntry {

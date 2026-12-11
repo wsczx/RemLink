@@ -135,3 +135,19 @@ type fakeCertificates struct {
 func (f *fakeCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
 	return f.trusted[cert.Subject.CommonName+":"+deviceID]
 }
+
+func buildSources(users *fakeUsers, groups *fakeGroups, providers *fakeProviders, certs *fakeCertificates) *Sources {
+	if users == nil {
+		users = &fakeUsers{users: map[string]LoginUser{}}
+	}
+	if groups == nil {
+		groups = &fakeGroups{profiles: map[string]json.RawMessage{}, enabled: map[string]bool{}}
+	}
+	if providers == nil {
+		providers = &fakeProviders{cfg: map[string]map[string]any{}}
+	}
+	if certs == nil {
+		certs = &fakeCertificates{trusted: map[string]bool{}}
+	}
+	return &Sources{Users: users, Groups: groups, Providers: providers, Certificates: certs}
+}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
 	"net/http"
 )
@@ -24,8 +23,7 @@ func (p *PortalService) SendSMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := &dbdata.User{}
-	if err := dbdata.Users.GetByPhone(req.Phone, user); err != nil || user.Status != 1 {
+	if _, err := p.svc.ActiveUserByPhone(req.Phone); err != nil {
 		portalError(w, "手机号未注册或账号异常")
 		return
 	}
@@ -61,7 +59,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 
 	if !p.locks.Check(req.Phone, r.RemoteAddr) {
 		portalError(w, "验证过于频繁，请稍后重试")
-		portalRecordFail(r, "", "验证过于频繁，请稍后重试", true)
+		p.recordFail(r, "", "验证过于频繁，请稍后重试", true)
 		return
 	}
 
@@ -69,14 +67,14 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		p.locks.Fail(req.Phone, r.RemoteAddr)
 		portalError(w, err.Error())
-		portalRecordFail(r, "", "门户登录失败")
+		p.recordFail(r, "", "门户登录失败")
 		return
 	}
 
-	user := &dbdata.User{}
-	if err := dbdata.Users.GetByPhone(req.Phone, user); err != nil || user.Status != 1 {
+	user, err := p.svc.ActiveUserByPhone(req.Phone)
+	if err != nil {
 		portalError(w, "用户不存在或已禁用")
-		portalRecordFail(r, "", "门户登录失败")
+		p.recordFail(r, "", "门户登录失败")
 		return
 	}
 
@@ -84,7 +82,7 @@ func (p *PortalService) VerifySMS(w http.ResponseWriter, r *http.Request) {
 	resp := p.issueLoginResponse(w, r, user, "短信验证码登录成功")
 	if resp.Code != 0 {
 		portalError(w, resp.Msg)
-		portalRecordFail(r, user.Username, "门户登录失败")
+		p.recordFail(r, user.Username, "门户登录失败")
 		return
 	}
 	portalOK(w, resp.Data)

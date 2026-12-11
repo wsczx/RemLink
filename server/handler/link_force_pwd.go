@@ -121,16 +121,16 @@ func (s *LinkAuthService) ForcePasswordSubmit(w http.ResponseWriter, r *http.Req
 		forcePasswordMessage(w, "认证会话已过期，请重新连接 VPN", "", false)
 		return
 	}
-	if !sess.ForcePwd {
+	if sess.Ctx == nil || sess.Ctx.UserInfo == nil || !sess.Ctx.UserInfo.ForcePwd {
 		forcePasswordMessage(w, "会话状态异常", "", false)
 		return
 	}
-	username := sess.Conn.Username
+	username := sess.Ctx.Conn.Username
 	if !s.locks.Check(username, r.RemoteAddr) {
 		forcePasswordMessage(w, "账户已被锁定，请联系管理员", "", false)
 		return
 	}
-	if err := RunForcePasswordChange(sess.SessionID, username, newPwd, s.authSvc); err != nil {
+	if err := s.svc.ForcePasswordChange(sess.Ctx, newPwd); err != nil {
 		base.Error("强制改密失败:", err)
 		forcePasswordMessage(w, "修改密码失败", state, false)
 		return

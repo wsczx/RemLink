@@ -15,25 +15,20 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func createWebAuthSession(_ *testing.T, groupName string) string {
 	state := GenerateSessionID()
 
-	pending := &AuthSession{
-		SessionID: state,
-		GroupName: groupName,
-		Conn:      auth.ConnInfo{GroupName: groupName},
-		UserActLog: &dbdata.UserActLog{
-			GroupName: groupName,
-		},
-	}
+	conn := auth.ConnInfo{GroupName: groupName}
+	pending := newPipelineSession(state, testAuthSvc.NewContext(&conn), &dbdata.UserActLog{GroupName: groupName})
 	testAuthSession.Save(state, pending)
-	testAuthSvc.NewChallenge(state, &pending.Conn)
 	return state
 }
 
@@ -288,6 +283,42 @@ func TestWebAuthStep_InvalidState(t *testing.T) {
 	ast.Equal("error", resp["status"])
 }
 
+func TestWebAuthStepPhoneIgnoresRequestUsername(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+
+	policy := &dbdata.Policy{
+		Name:      "sms-identity-policy",
+		Status:    1,
+		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
+	}
+	require.NoError(t, dbdata.Policies.SetPolicy(policy))
+	require.NoError(t, dbdata.Groups.SetGroup(&dbdata.Group{
+		Name:        "sms-identity",
+		Status:      1,
+		PolicyId:    policy.Id,
+		AuthProfile: json.RawMessage(`{"step":[{"type":"sms"}]}`),
+	}))
+	require.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+		Username: "phone-owner",
+		Status:   1,
+		Phone:    "13800000001",
+		Groups:   []string{"sms-identity"},
+	}))
+
+	state := createWebAuthSession(t, "sms-identity")
+	body := `{"phone":"13800000001","username":"victim"}`
+	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/step?state="+state, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	testWebAuth.Step(w, req)
+
+	sess, err := testAuthSession.Get(state)
+	require.NoError(t, err)
+	assert.Equal(t, "phone-owner", sess.Ctx.Conn.Username)
+}
+
 func TestWebAuthStep_EmptyState(t *testing.T) {
 	base.Test()
 
@@ -336,7 +367,7 @@ func TestWebAuthComplete_Success(t *testing.T) {
 
 	sess, err := testAuthSession.Get(state)
 	assert.New(t).Nil(err)
-	testAuthSvc.MarkWebAuthDone(state, "webuser", "昵称", "default")
+	testAuthSvc.MarkWebAuthDone(authContextForState(testAuthSession, state), &auth.WebAuthIdentity{Username: "webuser", Nickname: "昵称"})
 	testAuthSession.Save(state, sess)
 
 	req := httptest.NewRequest("GET", "/+CSCOE+/web-auth/complete?state="+state, nil)
@@ -386,19 +417,12 @@ func createWebAuthSessionWithCert(t *testing.T, groupName, certCN, certOU string
 		t.Fatalf("parse cert: %v", err)
 	}
 
-	pending := &AuthSession{
-		SessionID: state,
+	conn := auth.ConnInfo{
 		GroupName: groupName,
-		Conn: auth.ConnInfo{
-			GroupName: groupName,
-			TLS: &tls.ConnectionState{
-				PeerCertificates: []*x509.Certificate{leaf},
-			},
-		},
-		UserActLog: &dbdata.UserActLog{GroupName: groupName},
+		TLS:       &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
 	}
+	pending := newPipelineSession(state, testAuthSvc.NewContext(&conn), &dbdata.UserActLog{GroupName: groupName})
 	testAuthSession.Save(state, pending)
-	testAuthSvc.NewChallenge(state, &pending.Conn)
 	return state
 }
 
@@ -492,14 +516,12 @@ func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
 	}))
 
 	state := GenerateSessionID()
+	conn := auth.ConnInfo{GroupName: "prefill-group", Username: "alice"}
 	testAuthSession.Save(state, &AuthSession{
 		SessionID:  state,
-		Username:   "alice",
-		GroupName:  "prefill-group",
-		Conn:       auth.ConnInfo{GroupName: "prefill-group", Username: "alice"},
+		Ctx:        testAuthSvc.NewContext(&conn),
 		UserActLog: &dbdata.UserActLog{GroupName: "prefill-group", Username: "alice"},
 	})
-	testAuthSvc.NewChallenge(state, &auth.ConnInfo{GroupName: "prefill-group", Username: "alice"})
 
 	body := `{"group":"prefill-group","username":"alice"}`
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/select-group?state="+state, strings.NewReader(body))
@@ -533,14 +555,12 @@ func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
 
 	// 会话残留用户名（模拟证书 CN 污染：test）
 	state := GenerateSessionID()
+	conn := auth.ConnInfo{GroupName: "noprefill-group", Username: "test"}
 	testAuthSession.Save(state, &AuthSession{
 		SessionID:  state,
-		Username:   "test",
-		GroupName:  "noprefill-group",
-		Conn:       auth.ConnInfo{GroupName: "noprefill-group", Username: "test"},
+		Ctx:        testAuthSvc.NewContext(&conn),
 		UserActLog: &dbdata.UserActLog{GroupName: "noprefill-group", Username: "test"},
 	})
-	testAuthSvc.NewChallenge(state, &auth.ConnInfo{GroupName: "noprefill-group", Username: "test"})
 
 	body := `{"group":"noprefill-group","username":"test"}`
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/select-group?state="+state, strings.NewReader(body))
@@ -563,7 +583,7 @@ func TestWebAuthOnPass_NilCtxRejected(t *testing.T) {
 	ast := assert.New(t)
 
 	pending := &AuthSession{} // 无挑战上下文
-	result := &auth.PipelineResult{Username: "u1", GroupName: "g1"}
+	result := &auth.PipelineResult{}
 	req := httptest.NewRequest("POST", "/+CSCOE+/web-auth/step", nil)
 	w := httptest.NewRecorder()
 
@@ -618,23 +638,20 @@ func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 
 	// A 组的 sso_state：授权结果将按 A 组配置做部门/拒绝名单校验
 	ssoState := "sso-state-group-a"
+	ssoConn := auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote}
 	testAuthSession.Save(ssoState, &AuthSession{
 		SessionID: ssoState,
-		Kind:      AuthKindSSOPending,
-		GroupName: "group-a",
-		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
+		Ctx:       testAuthSvc.NewContext(&ssoConn),
 	})
-	testAuthSvc.BeginSSO(ssoState, "group-a", "testxgroup", "web_auth", remote, "")
+	beginTestSSO(testAuthSession, ssoState, "testxgroup", "web_auth", "")
 
 	// B 组的 WebAuth 管道会话（攻击目标）
 	webState := "web-state-group-b"
+	webConn := auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote}
 	testAuthSession.Save(webState, &AuthSession{
 		SessionID: webState,
-		Kind:      AuthKindPipeline,
-		GroupName: "group-b",
-		Conn:      auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote},
+		Ctx:       testAuthSvc.NewContext(&webConn),
 	})
-	testAuthSvc.NewChallenge(webState, &auth.ConnInfo{GroupName: "group-b", RemoteAddr: remote})
 
 	req := httptest.NewRequest("GET",
 		"/web-auth/sso-callback?web_state="+webState+"&sso_state="+ssoState+"&code=fake", nil)
@@ -647,7 +664,7 @@ func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 
 	_, err := testAuthSession.Get(webState)
 	ast.NoError(err)
-	_, _, _, done := testAuthSvc.WebAuthDone(webState)
+	_, _, _, done := testAuthSvc.WebAuthDone(authContextForState(testAuthSession, webState))
 	ast.False(done, "跨组回调不得把目标会话标记为已认证")
 
 	// sso_state 应被消费，防重放
@@ -666,20 +683,17 @@ func TestWebAuthSSOCallbackRejectsNonSSOState(t *testing.T) {
 
 	// 把「等待 OTP」的管道会话 id 当作 sso_state 重放
 	pipelineState := "pipeline-otp-pending"
+	pipelineConn := auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote}
 	testAuthSession.Save(pipelineState, &AuthSession{
 		SessionID: pipelineState,
-		Kind:      AuthKindPipeline,
-		GroupName: "group-a",
-		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
+		Ctx:       testAuthSvc.NewContext(&pipelineConn),
 	})
 	webState := "web-state-for-nonsso"
+	webConn2 := auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote}
 	testAuthSession.Save(webState, &AuthSession{
 		SessionID: webState,
-		Kind:      AuthKindPipeline,
-		GroupName: "group-a",
-		Conn:      auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote},
+		Ctx:       testAuthSvc.NewContext(&webConn2),
 	})
-	testAuthSvc.NewChallenge(webState, &auth.ConnInfo{GroupName: "group-a", RemoteAddr: remote})
 
 	req := httptest.NewRequest("GET",
 		"/web-auth/sso-callback?web_state="+webState+"&sso_state="+pipelineState+"&code=fake", nil)
@@ -704,3 +718,49 @@ func (s *stubSSOCallbackX) checkDept(userID string) error { return nil }
 
 func (s *stubSSOCallbackX) isBlocked(userID string) bool { return false }
 func (s *stubSSOCallbackX) isAllowed(userID string) bool { return false }
+
+func beginTestSSO(sessions authSessions, state string, ssoType, from, redirect string) {
+	if sess, err := sessions.Get(state); err == nil && sess != nil {
+		if sess.Ctx == nil {
+			sess.authContext()
+		}
+		testAuthSvc.BeginSSO(sess.Ctx, &auth.SSORequest{Type: ssoType, From: from, Redirect: redirect})
+		sessions.Save(state, sess)
+	}
+}
+
+func TestWebAuthStepSyncsRequestCredentialsIntoContext(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
+
+	pt := &dbdata.Policy{Name: "sync-cred-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	require.NoError(t, dbdata.Policies.SetPolicy(pt))
+	require.NoError(t, dbdata.Groups.SetGroup(&dbdata.Group{
+		Name: "sync-cred-group", Status: 1, PolicyId: pt.Id,
+		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
+	}))
+	hash, err := utils.PasswordHash("TestPass@123")
+	require.NoError(t, err)
+	require.NoError(t, dbtest.DB().Insert(&dbdata.User{
+		Username: "sync-cred-user", Type: "local", Status: 1,
+		Groups: []string{"sync-cred-group"}, PinCode: hash,
+	}))
+
+	state := createWebAuthSession(t, "sync-cred-group")
+	body := `{"group":"sync-cred-group","username":"sync-cred-user"}`
+	req := httptest.NewRequest(http.MethodPost, "/web-auth/groups?state="+state, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	testWebAuth.SelectGroup(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	body = `{"username":"sync-cred-user","password":"TestPass@123"}`
+	req = httptest.NewRequest(http.MethodPost, "/web-auth/step?state="+state, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	testWebAuth.Step(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotContains(t, w.Body.String(), "格式错误", w.Body.String())
+	require.Contains(t, w.Body.String(), `"status":"done"`, w.Body.String())
+}

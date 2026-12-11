@@ -7,11 +7,7 @@ import (
 	"log"
 	"math/rand"
 	"strings"
-	"time"
 )
-
-// 返回当前时间
-func NowSec() time.Time { return time.Now() }
 
 const (
 	KB = 1024

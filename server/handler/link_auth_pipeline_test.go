@@ -6,9 +6,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -219,9 +221,7 @@ func TestResume_ExpiredSession(t *testing.T) {
 	sessionID := "will-expire-session"
 	testAuthSession.Save(sessionID, &AuthSession{
 		SessionID: sessionID,
-		Username:  username,
-		GroupName: group,
-		Conn:      auth.ConnInfo{Username: username, GroupName: group},
+		Ctx:       &auth.Context{Conn: auth.ConnInfo{Username: username, GroupName: group}},
 	})
 
 	testAuthSession.Delete(sessionID)
@@ -286,14 +286,8 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	})
 
 	ssoToken := "sso-token-for-otp-test"
-	testAuthSession.Save(ssoToken, &AuthSession{
-		SessionID: ssoToken,
-		Kind:      AuthKindSSODone,
-		Username:  username,
-		GroupName: group,
-		Conn:      auth.ConnInfo{Username: username, GroupName: group},
-	})
-	testAuthSvc.CompleteSSO(ssoToken, "wxwork", group, username, "")
+	testAuthSession.Save(ssoToken, testSSOAuthSession(ssoToken, username, group, auth.StateSSODone))
+	completeTestSSO(testAuthSession, ssoToken, "wxwork", group, username, "")
 
 	body := `<?xml version="1.0" encoding="UTF-8"?>
 		<config-auth client="vpn" type="auth-reply">
@@ -316,6 +310,58 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 
 	_, err = testAuthSession.Get(ssoToken)
 	ast.NotNil(err, "SSO 临时会话应在处理后清理")
+}
+
+func TestNativeForcePwd_LocalUserCompletesAuth(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+
+	group := "native-forcepwd-group"
+	username := "native-forcepwd-user"
+	password := "oldpass123"
+
+	profile := auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}}}
+	profileBytes, _ := json.Marshal(profile)
+	createTestPolicyGroup(t, group, profileBytes)
+	_ = dbdata.Users.SetUser(&dbdata.User{
+		Username: username, Groups: []string{group}, Status: 1,
+		PinCode: password, ForcePwd: true,
+	})
+
+	ast := assert.New(t)
+
+	body := buildAuthReplyBody(username, password, group, "")
+	w := httptest.NewRecorder()
+	testLinkAuth.Handle(w, newAuthRequest(body))
+	ast.Equal(http.StatusOK, w.Code)
+	ast.Contains(w.Body.String(), "/+CSCOE+/force-pwd?state=")
+
+	var state string
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "auth-session-id" {
+			state = c.Value
+		}
+	}
+	ast.NotEmpty(state)
+
+	form := url.Values{"state": {state}, "new_password": {"NewPass@456"}, "new_password_confirm": {"NewPass@456"}}
+	submitReq := httptest.NewRequest(http.MethodPost, "/+CSCOE+/force-pwd/submit", strings.NewReader(form.Encode()))
+	submitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	submitW := httptest.NewRecorder()
+	testLinkAuth.ForcePasswordSubmit(submitW, submitReq)
+	ast.Equal(http.StatusFound, submitW.Code)
+
+	token := base64.StdEncoding.EncodeToString([]byte(state))
+	tokenBody := `<?xml version="1.0" encoding="UTF-8"?>
+		<config-auth client="vpn" type="auth-reply">
+			<group-select>` + group + `</group-select>
+			<auth><sso-token>` + token + `</sso-token></auth>
+		</config-auth>`
+	tokenBody = strings.TrimSpace(strings.Replace(tokenBody, "\t", "", -1))
+	tokenW := httptest.NewRecorder()
+	testLinkAuth.Handle(tokenW, newAuthRequest(tokenBody))
+	ast.Equal(http.StatusOK, tokenW.Code, "改密后凭 sso-token 应完成认证")
+	ast.Contains(tokenW.Body.String(), "session-token", "改密后应建立 VPN 会话")
 }
 
 func buildAuthReplyBody(username, password, group, secondaryPassword string) string {

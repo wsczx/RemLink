@@ -11,51 +11,16 @@ import (
 	"github.com/skip2/go-qrcode"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
 
-func portalCurrentUser(r *http.Request) (*dbdata.User, bool) {
+func (p *PortalService) sessionUser(r *http.Request) (*dbdata.User, bool) {
 	cookie, err := r.Cookie(portalCookieName)
 	if err != nil || cookie.Value == "" {
 		return nil, false
 	}
-	data, err := jwt.GetJwtData(cookie.Value)
-	if err != nil {
-		return nil, false
-	}
-	username, ok := data["portal_user"].(string)
-	if !ok || username == "" {
-		return nil, false
-	}
-	user := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, user); err == nil {
-		return user, user.Status == 1 && !user.IsExpired()
-	}
-
-	userType, _ := data["portal_type"].(string)
-	if userType == "local" || userType == "ldap" {
-		base.Warn("本地用户已删除但仍持有有效 JWT:", username)
-		return nil, false
-	}
-
-	groupNames, _ := data["portal_groups"].([]any)
-	groups := make([]string, 0, len(groupNames))
-	for _, group := range groupNames {
-		if name, ok := group.(string); ok && name != "" {
-			groups = append(groups, name)
-		}
-	}
-	if username == "" || len(groups) == 0 {
-		return nil, false
-	}
-	return &dbdata.User{
-		Type:     userType,
-		Username: username,
-		Groups:   groups,
-		Status:   1,
-	}, true
+	return p.svc.CurrentPortalUser(cookie.Value)
 }
 
 func (p *PortalService) MyGroups(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +28,7 @@ func (p *PortalService) MyGroups(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -76,7 +41,7 @@ func (p *PortalService) OTPStatus(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -98,7 +63,7 @@ func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -143,7 +108,7 @@ func (p *PortalService) RevealOTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -197,7 +162,7 @@ func (p *PortalService) CertList(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -256,7 +221,7 @@ func (p *PortalService) DownloadCert(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -319,7 +284,7 @@ func (p *PortalService) Devices(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return
@@ -368,7 +333,7 @@ func (p *PortalService) DeviceOffline(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user, ok := portalCurrentUser(r)
+	user, ok := p.sessionUser(r)
 	if !ok {
 		portalUnauthorized(w)
 		return

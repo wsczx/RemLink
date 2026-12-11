@@ -267,7 +267,7 @@ func (a *AccessAudit) log(userName, groupName string, pl *session.Payload) {
 	key[36] = byte(accessProto)
 	clear(key[37:53])
 
-	now := utils.NowSec()
+	now := time.Now()
 	nu := now.Unix()
 	interval := int64(base.GetCfg().AuditInterval)
 
@@ -314,7 +314,7 @@ func (a *AccessAudit) log(userName, groupName string, pl *session.Payload) {
 		Dst:         pkt.dst.String(),
 		SrcPort:     pkt.srcPort,
 		DstPort:     pkt.dstPort,
-		CreatedAt:   utils.NowSec(),
+		CreatedAt:   time.Now(),
 		AccessProto: accessProto,
 		Info:        info,
 	}
@@ -352,7 +352,7 @@ func (a *AccessAudit) cleanupAuditMap(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			now := utils.NowSec().Unix()
+			now := time.Now().Unix()
 			interval := int64(base.GetCfg().AuditInterval)
 			if interval <= 0 {
 				continue

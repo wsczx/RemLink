@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,19 +15,9 @@ import (
 )
 
 type AuthSessions struct {
-	userMu  sync.Mutex
+	tokens  *jwt.TokenManager
+	users   *UserResolver
 	grantMu sync.Mutex
-
-	userCache map[string]*userCacheEntry
-	userTTL   time.Duration
-
-	userCacheMaxSize  int
-	userCacheMinClean time.Duration
-	userLastClean     time.Time
-}
-type userCacheEntry struct {
-	user   *dbdata.User
-	expire time.Time
 }
 
 const (
@@ -42,25 +31,13 @@ type crossSiteCookieContextKey struct{}
 func WithCrossSiteCookie(r *http.Request, enabled bool) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), crossSiteCookieContextKey{}, enabled))
 }
-func NewAuthSessions() *AuthSessions {
-	return &AuthSessions{
-		userCache:         make(map[string]*userCacheEntry),
-		userTTL:           60 * time.Second,
-		userCacheMaxSize:  1000,
-		userCacheMinClean: time.Minute,
-	}
+func NewAuthSessions(tokens *jwt.TokenManager, users *UserResolver) *AuthSessions {
+	return &AuthSessions{tokens: tokens, users: users}
 }
 func (m *AuthSessions) ttl() time.Duration {
 	min := base.GetCfg().WebVpnSessionTTL
 	if min <= 0 {
 		min = sessionTTLDefaultMin
-	}
-	return time.Duration(min) * time.Minute
-}
-func (m *AuthSessions) maxLifetime() time.Duration {
-	min := base.GetCfg().WebVpnSessionMaxLifetime
-	if min <= 0 {
-		min = sessionMaxLifetimeDefaultMin
 	}
 	return time.Duration(min) * time.Minute
 }
@@ -73,10 +50,10 @@ func (m *AuthSessions) Issue(w http.ResponseWriter, r *http.Request, user *dbdat
 	}
 	expiresAt := now.Add(m.ttl()).Unix()
 	iat := now.Unix()
-	if before := dbdata.WebVpn.RevokeBeforeOf(user.Username); before >= iat {
+	if before := m.tokens.RevokeBefore(user.Username); before >= iat {
 		iat = before + 1
 	}
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := m.tokens.Issue(map[string]any{
 		"iat":           iat,
 		"webvpn_user":   user.Username,
 		"webvpn_type":   user.Type,
@@ -92,24 +69,34 @@ func (m *AuthSessions) Issue(w http.ResponseWriter, r *http.Request, user *dbdat
 
 // 签发绑定门户会话的一次性授权
 func (m *AuthSessions) IssueGrant(w http.ResponseWriter, r *http.Request, user *dbdata.User, portalJTI string) (string, error) {
+	token, err := m.IssueGrantToken(user, portalJTI, ClientIP(r))
+	if err != nil {
+		return "", err
+	}
+	m.SetGrantCookie(w, r, token)
+	return token, nil
+}
+
+// 签发一次性授权令牌
+func (m *AuthSessions) IssueGrantToken(user *dbdata.User, portalJTI, clientIP string) (string, error) {
 	expiresAt := time.Now().Add(grantTTLSec * time.Second).Unix()
 	iat := time.Now().Unix()
-	if before := dbdata.WebVpn.RevokeBeforeOf(user.Username); before >= iat {
+	if before := m.tokens.RevokeBefore(user.Username); before >= iat {
 		iat = before + 1
 	}
-	token, err := jwt.SetJwtData(map[string]any{
+	return m.tokens.Issue(map[string]any{
 		"iat":               iat,
 		"webvpn_grant_user": user.Username,
 		"webvpn_grant_type": user.Type,
 		"webvpn_grant_jti":  portalJTI, // 绑定门户会话，门户登出后该 grant 也应随之失效
-		"webvpn_grant_ip":   ClientIP(r),
+		"webvpn_grant_ip":   clientIP,
 		"webvpn_groups":     user.Groups,
 	}, expiresAt)
-	if err != nil {
-		return "", err
-	}
+}
+
+// 写入一次性授权 cookie
+func (m *AuthSessions) SetGrantCookie(w http.ResponseWriter, r *http.Request, token string) {
 	m.setGrantCookie(w, r, token)
-	return token, nil
 }
 
 // 先兑换一次性授权，失败回退门户会话
@@ -125,7 +112,7 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 		m.grantMu.Lock()
 		defer m.grantMu.Unlock()
 
-		data, err := jwt.GetJwtData(grantValue)
+		data, err := m.tokens.Get(grantValue)
 		if err != nil {
 			// 确定失效，清 cookie 避免重复兑换
 			m.ClearGrantCookie(w, r)
@@ -144,18 +131,14 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 				}
 			}
 			if grantValid {
-				if before := dbdata.WebVpn.RevokeBeforeOf(username); before > 0 && jwtInt64(data, "iat") <= before {
+				if before := m.tokens.RevokeBefore(username); before > 0 && jwtInt64(data, "iat") <= before {
 					grantValid = false
 				}
 			}
 			if !grantValid {
 				m.ClearGrantCookie(w, r)
 			} else {
-				user := m.userFromDB(username)
-				if user == nil {
-					// 本地库查不到时回退到 grant 携带的三方身份
-					user = m.externalUserFromClaims(username, data)
-				}
+				user := m.users.LoadUser(username)
 				if user == nil {
 					m.ClearGrantCookie(w, r)
 				} else if user.IsExpired() {
@@ -164,7 +147,7 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 					token, err := m.Issue(w, r, user, 0)
 					if err == nil {
 						// JWT 本身不可变；兑换成功后吊销其 jti，防止复制的 grant 重放
-						jwt.RevokeJwtToken(grantValue)
+						m.tokens.RevokeToken(grantValue)
 						m.ClearGrantCookie(w, r)
 						return token, user, true
 					}
@@ -176,7 +159,7 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 		if user.IsExpired() {
 			return "", nil, false
 		}
-		if before := dbdata.WebVpn.RevokeBeforeOf(user.Username); before > 0 && m.portalIssuedAt(r) <= before {
+		if before := m.tokens.RevokeBefore(user.Username); before > 0 && m.portalIssuedAt(r) <= before {
 			return "", nil, false
 		}
 		token, err := m.Issue(w, r, user, 0)
@@ -194,7 +177,7 @@ func (m *AuthSessions) portalSessionData(r *http.Request) (map[string]any, bool)
 	if err != nil || c.Value == "" {
 		return nil, false
 	}
-	data, err := jwt.GetJwtData(c.Value)
+	data, err := m.tokens.Get(c.Value)
 	if err != nil {
 		return nil, false
 	}
@@ -220,18 +203,14 @@ func (m *AuthSessions) userFromPortalSession(r *http.Request) (*dbdata.User, boo
 	if username == "" {
 		return nil, false
 	}
-	// 本地库能查到则用，查不到回退 JWT 携带的三方身份
-	if u := m.userFromDB(username); u != nil {
+	if u := m.users.LoadUser(username); u != nil {
 		return u, true
-	}
-	if eu := m.externalUserFromClaims(username, data); eu != nil {
-		return eu, true
 	}
 	return nil, false
 }
 
 // 从请求解析当前会话用户
-func (m *AuthSessions) UserFromRequest(r *http.Request) (*dbdata.User, bool) {
+func (m *AuthSessions) CurrentUser(r *http.Request) (*dbdata.User, bool) {
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil || c.Value == "" {
 		return nil, false
@@ -241,7 +220,7 @@ func (m *AuthSessions) UserFromRequest(r *http.Request) (*dbdata.User, bool) {
 
 // 校验 token 并返回当前用户
 func (m *AuthSessions) UserFromToken(token string) (*dbdata.User, bool) {
-	data, err := jwt.GetJwtData(token)
+	data, err := m.tokens.Get(token)
 	if err != nil {
 		return nil, false
 	}
@@ -252,53 +231,14 @@ func (m *AuthSessions) UserFromToken(token string) (*dbdata.User, bool) {
 
 	// 整用户踢出：该时间戳及之前签发的会话一律失效
 	if iat := jwtInt64(data, "iat"); iat > 0 {
-		if before := dbdata.WebVpn.RevokeBeforeOf(username); before > 0 && iat <= before {
+		if before := m.tokens.RevokeBefore(username); before > 0 && iat <= before {
 			return nil, false
 		}
 	}
 
-	// 绝对寿命上限：自首次登录起算，持续活跃也会到期
-	if issued := jwtInt64(data, "webvpn_issued"); issued > 0 {
-		if max := m.maxLifetime(); max > 0 {
-			if time.Since(time.Unix(issued, 0)) > max {
-				return nil, false
-			}
-		}
-	}
-
-	user := m.cachedUser(username)
-	fromClaims := false
-	if user == nil || user.Status != 1 {
-		if eu := m.externalUserFromClaims(username, data); eu != nil {
-			user = eu
-			fromClaims = true
-		} else {
-			return nil, false
-		}
-	}
-	if user.IsExpired() {
+	user := m.users.Resolve(username, data)
+	if user == nil {
 		return nil, false
-	}
-
-	// 本地用户组以数据库为准，避免改组后旧 token 仍沿用签发时的组
-	// 外部用户不在本地库时仍用 token 里的组 claim
-	if fromClaims {
-		issued := jwtInt64(data, "webvpn_issued")
-		if issued <= 0 {
-			issued = jwtInt64(data, "iat")
-		}
-		if issued > 0 {
-			if max := m.maxLifetime(); max > 0 && time.Since(time.Unix(issued, 0)) > max {
-				return nil, false
-			}
-		}
-		if g, ok := data["webvpn_groups"]; ok {
-			if gs := toStringSlice(g); len(gs) > 0 {
-				u2 := *user
-				u2.Groups = gs
-				return &u2, true
-			}
-		}
 	}
 	return user, true
 }
@@ -309,7 +249,7 @@ func (m *AuthSessions) Renew(w http.ResponseWriter, r *http.Request) (bool, erro
 	if err != nil || c.Value == "" {
 		return false, nil
 	}
-	data, err := jwt.GetJwtData(c.Value)
+	data, err := m.tokens.Get(c.Value)
 	if err != nil {
 		return false, nil
 	}
@@ -322,15 +262,12 @@ func (m *AuthSessions) Renew(w http.ResponseWriter, r *http.Request) (bool, erro
 		return false, nil
 	}
 	username, _ := data["webvpn_user"].(string)
-	if before := dbdata.WebVpn.RevokeBeforeOf(username); before > 0 && iat <= before {
+	if before := m.tokens.RevokeBefore(username); before > 0 && iat <= before {
 		m.ClearCookie(w, r)
 		return false, nil
 	}
 	issued := jwtInt64(data, "webvpn_issued")
-	fresh := m.userFromDB(username)
-	if fresh == nil {
-		fresh = m.externalUserFromClaims(username, data)
-	}
+	fresh := m.users.LoadUser(username)
 	if fresh != nil && (fresh.Status != 1 || fresh.IsExpired()) {
 		fresh = nil
 	}
@@ -343,15 +280,27 @@ func (m *AuthSessions) Renew(w http.ResponseWriter, r *http.Request) (bool, erro
 	return true, nil
 }
 
+// 吊销用户的全部会话
+func (m *AuthSessions) RevokeUser(username string) error {
+	if m == nil || username == "" {
+		return nil
+	}
+	if _, err := m.tokens.RevokeSubject(username); err != nil {
+		return err
+	}
+	m.users.Invalidate(username)
+	return nil
+}
+
 // 吊销当前 token
 func (m *AuthSessions) RevokeFromRequest(r *http.Request) {
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil || c.Value == "" {
 		return
 	}
-	if jti, jerr := jwt.JtiOf(c.Value); jerr == nil {
-		if data, err := jwt.GetJwtData(c.Value); err == nil {
-			jwt.RevokeJwt(jti, jwtInt64(data, "exp"))
+	if jti, jerr := m.tokens.JTI(c.Value); jerr == nil {
+		if data, err := m.tokens.Get(c.Value); err == nil {
+			m.tokens.Revoke(jti, jwtInt64(data, "exp"))
 		}
 	}
 }
@@ -365,7 +314,7 @@ func (m *AuthSessions) RevokeGrantFromRequest(r *http.Request) {
 		values = append(values, c.Value)
 	}
 	for _, value := range values {
-		jwt.RevokeJwtToken(value)
+		m.tokens.RevokeToken(value)
 	}
 }
 
@@ -385,9 +334,7 @@ func (m *AuthSessions) ClearGrantCookie(w http.ResponseWriter, r *http.Request) 
 
 // 清空用户缓存
 func (m *AuthSessions) ResetCache() {
-	m.userMu.Lock()
-	m.userCache = make(map[string]*userCacheEntry)
-	m.userMu.Unlock()
+	m.users.Reset()
 }
 
 // 清除会话 cookie
@@ -402,16 +349,6 @@ func (m *AuthSessions) ClearCookie(w http.ResponseWriter, r *http.Request) {
 		Secure:   utils.IsTLS(r),
 		SameSite: sessionSameSite(r),
 	})
-}
-
-// 抬高吊销阈值使旧会话失效，并清缓存
-func (m *AuthSessions) RevokeUser(username string) {
-	if err := dbdata.WebVpn.RevokeUser(username); err != nil {
-		base.Error("WebVPN 会话吊销持久化失败:", username, err)
-	}
-	m.userMu.Lock()
-	delete(m.userCache, username)
-	m.userMu.Unlock()
 }
 
 func (m *AuthSessions) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
@@ -447,87 +384,6 @@ func sessionSameSite(r *http.Request) http.SameSite {
 	return http.SameSiteLaxMode
 }
 
-func (m *AuthSessions) cachedUser(username string) *dbdata.User {
-	m.userMu.Lock()
-	if e, ok := m.userCache[username]; ok && e.expire.After(time.Now()) {
-		user := e.user
-		m.userMu.Unlock()
-		return user
-	}
-	m.userMu.Unlock()
-
-	u := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, u); err != nil || u.Status != 1 {
-		m.userMu.Lock()
-		m.userCache[username] = &userCacheEntry{user: nil, expire: time.Now().Add(m.userTTL)}
-		m.cleanIfNeeded(time.Now())
-		m.userMu.Unlock()
-		return nil
-	}
-	m.userMu.Lock()
-	m.userCache[username] = &userCacheEntry{user: u, expire: time.Now().Add(m.userTTL)}
-	m.cleanIfNeeded(time.Now())
-	m.userMu.Unlock()
-	return u
-}
-
-// local/ldap 必须落库；三方身份要求 groups 非空
-func (m *AuthSessions) externalUserFromClaims(username string, data map[string]any) *dbdata.User {
-	if username == "" {
-		return nil
-	}
-	userType, _ := data["webvpn_grant_type"].(string)
-	if userType == "" {
-		userType, _ = data["webvpn_type"].(string)
-	}
-	if userType == "" {
-		userType, _ = data["portal_type"].(string)
-	}
-	if userType == "local" || userType == "ldap" {
-		return nil
-	}
-	groups := toStringSlice(data["webvpn_groups"])
-	if len(groups) == 0 {
-		groups = toStringSlice(data["portal_groups"])
-	}
-	if len(groups) == 0 {
-		return nil
-	}
-	return &dbdata.User{
-		Type:     userType,
-		Username: username,
-		Groups:   groups,
-		Status:   1,
-	}
-}
-
-// 查库失败返回 nil
-func (m *AuthSessions) userFromDB(username string) *dbdata.User {
-	if username == "" {
-		return nil
-	}
-	u := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, u); err != nil || u.Status != 1 {
-		return nil
-	}
-	return u
-}
-
-func (m *AuthSessions) cleanIfNeeded(now time.Time) {
-	if len(m.userCache) <= m.userCacheMaxSize {
-		return
-	}
-	if now.Sub(m.userLastClean) < m.userCacheMinClean {
-		return
-	}
-	m.userLastClean = now
-	for k, e := range m.userCache {
-		if !e.expire.After(now) {
-			delete(m.userCache, k)
-		}
-	}
-}
-
 // 兼容 JWT 数字字段的多种解码类型
 func jwtInt64(data map[string]any, key string) int64 {
 	switch v := data[key].(type) {
@@ -547,25 +403,4 @@ func jwtInt64(data map[string]any, key string) int64 {
 		return n
 	}
 	return 0
-}
-
-func toStringSlice(v any) []string {
-	switch s := v.(type) {
-	case []string:
-		return s
-	case []any:
-		out := make([]string, 0, len(s))
-		for _, it := range s {
-			if str, ok := it.(string); ok {
-				out = append(out, str)
-			}
-		}
-		return out
-	case string:
-		if s == "" {
-			return nil
-		}
-		return strings.Split(s, ",")
-	}
-	return nil
 }

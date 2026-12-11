@@ -73,6 +73,7 @@ func TableModels() []any {
 		&WebVpnApp{},
 		&WebVpnAudit{},
 		&WebVpnRevoke{},
+		&TrafficSettlement{},
 	}
 }
 

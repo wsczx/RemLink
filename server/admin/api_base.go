@@ -55,7 +55,7 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 	if base.GetCfg().AdminOtp != "" {
 		// 密码验证成功，仅清除密码阶段的失败计数；OTP 阶段使用独立计数
 		lm.StageSuccess(adminUser, r.RemoteAddr)
-		otpToken, err := jwt.SetJwtData(map[string]any{"otp_user": adminUser}, time.Now().Unix()+300)
+		otpToken, err := a.Tokens.Issue(map[string]any{"otp_user": adminUser}, time.Now().Unix()+300)
 		if err != nil {
 			RespError(w, RespInternalErr, err)
 			return
@@ -71,7 +71,7 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 	// 未启用 OTP：直接签发 JWT
 	lm.Success(adminUser, r.RemoteAddr)
 	dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
-	issueLoginJWT(w, r, adminUser)
+	a.issueLoginJWT(w, r, adminUser)
 }
 
 // 第二步验证
@@ -90,7 +90,7 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 验证 otp_token
-	data, err := jwt.GetJwtData(req.OtpToken)
+	data, err := a.Tokens.Get(req.OtpToken)
 	if err != nil {
 		RespError(w, RespTokenErr)
 		base.Error("otp_token 验证失败:", err)
@@ -122,9 +122,9 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 
 	// 验证成功，清除锁定计数
 	lm.Success(adminUser, r.RemoteAddr)
-	jwt.RevokeJwtToken(req.OtpToken)
+	a.Tokens.RevokeToken(req.OtpToken)
 	dbdata.UserActLogIns.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
-	issueLoginJWT(w, r, adminUser)
+	a.issueLoginJWT(w, r, adminUser)
 }
 
 // 管理员修改自身密码
@@ -177,7 +177,12 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 	base.Info("管理员密码已修改")
 
 	// 吊销该管理员全部未过期 JWT（含当前会话），攻击者持旧令牌的会话立即失效
-	if n := jwt.RevokeSubjectJwt(base.GetCfg().AdminUser); n > 0 {
+	n, err := a.Tokens.RevokeSubject(base.GetCfg().AdminUser)
+	if err != nil {
+		RespError(w, RespInternalErr, err)
+		return
+	}
+	if n > 0 {
 		base.Info("管理员改密，已吊销", n, "个有效会话")
 	}
 
@@ -414,10 +419,10 @@ func generateAdminOTPQrBase64(issuer, adminUser, secret string) (string, error) 
 }
 
 // 签发管理员登录 JWT token
-func issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
-	expiresAt := time.Now().Unix() + jwt.JwtAdminLoginTTLSec
+func (a *Api) issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
+	expiresAt := time.Now().Unix() + jwt.AdminLoginTTL
 	jwtData := map[string]any{"admin_user": adminUser}
-	tokenString, err := jwt.SetJwtData(jwtData, expiresAt)
+	tokenString, err := a.Tokens.Issue(jwtData, expiresAt)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -429,7 +434,7 @@ func issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
 	data["expires_at"] = expiresAt
 	data["admin_temp"] = base.GetCfg().AdminTemp
 
-	jwt.RegisterJwt(adminUser, tokenString)
+	a.Tokens.Register(adminUser, tokenString)
 
 	ck := &http.Cookie{
 		Name:     "jwt",
@@ -447,7 +452,7 @@ func issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
 // 验证当前登录态，返回管理员用户名
 func (a *Api) AuthCheck(w http.ResponseWriter, r *http.Request) {
 	jwtToken := getJwt(r)
-	data, err := jwt.GetJwtData(jwtToken)
+	data, err := a.Tokens.Get(jwtToken)
 	if err != nil || base.GetCfg().AdminUser != fmt.Sprint(data["admin_user"]) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -461,7 +466,7 @@ func (a *Api) AuthCheck(w http.ResponseWriter, r *http.Request) {
 func (a *Api) Logout(w http.ResponseWriter, r *http.Request) {
 	// 吊销当前 JWT，避免登出后令牌仍可用于管理后台
 	if cc, err := r.Cookie("jwt"); err == nil && cc.Value != "" {
-		jwt.RevokeJwtToken(cc.Value)
+		a.Tokens.RevokeToken(cc.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "jwt",
@@ -486,7 +491,7 @@ func getJwt(r *http.Request) string {
 	return ""
 }
 
-func authMiddleware(next http.Handler) http.Handler {
+func (a *Api) authMiddleware(next http.Handler) http.Handler {
 	fn := func(w http.ResponseWriter, r *http.Request) {
 		route := mux.CurrentRoute(r)
 		name := route.GetName()
@@ -504,7 +509,7 @@ func authMiddleware(next http.Handler) http.Handler {
 
 		// 进行登陆鉴权
 		jwtToken := getJwt(r)
-		data, err := jwt.GetJwtData(jwtToken)
+		data, err := a.Tokens.Get(jwtToken)
 		if err != nil || base.GetCfg().AdminUser != fmt.Sprint(data["admin_user"]) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

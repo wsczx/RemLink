@@ -21,29 +21,18 @@ type NodeRange struct {
 
 type IPPool struct {
 	mu         sync.Mutex
-	active     map[string]bool // ip 字符串 -> 是否被活跃连接占用
 	groupMux   sync.Mutex
 	groupCache map[string]*ipPoolConfig // 组池配置缓存
 	Global     *ipPoolConfig            // 全局地址池
-	ipMaps     IPMaps                   // IP 映射存储
-	nodeRange  *NodeRange               // 集群节点地址段，单机为 nil（测试可注入，生产由 SessionManager 装配）
+	leases     *IPLeaseManager          // IP 租约与进程内占用索引
+	nodeRange  *NodeRange               // 集群节点地址段，当前单机模式为 nil
 }
 
-func NewIPPool() *IPPool {
-	return NewIPPoolWithDeps(nil)
-}
-
-func NewIPPoolWithDeps(ipMaps IPMaps, nodeRange ...NodeRange) *IPPool {
-	var nr *NodeRange
-	if len(nodeRange) > 0 {
-		nr = &nodeRange[0]
-	}
+func NewIPPool(ipMaps IPMaps) *IPPool {
 	return &IPPool{
-		active:     map[string]bool{},
 		groupCache: map[string]*ipPoolConfig{},
 		Global:     &ipPoolConfig{},
-		ipMaps:     ipMaps,
-		nodeRange:  nr,
+		leases:     NewIPLeaseManager(ipMaps),
 	}
 }
 
@@ -170,7 +159,7 @@ func (p *IPPool) Init() error {
 		// IPv6 要求链路 MTU ≥ 1280，低于则自动上调并告警
 		if m := base.GetCfg().Mtu; m > 0 && m < 1280 {
 			base.Warn("IPv6 要求链路 MTU ≥ 1280，当前 Mtu=", m, " 已自动上调到 1280")
-			base.GetCfg().Mtu = 1280
+			base.UpdateCfg(func(cfg *base.ServerConfig) { cfg.Mtu = 1280 })
 		}
 		if err6 := p.Global.initV6(cidr); err6 != nil {
 			return fmt.Errorf("IPv6 CIDR 配置错误(%s): %w", cidr, err6)
@@ -196,7 +185,7 @@ func bigToIP(b *big.Int) net.IP {
 }
 
 // 获取 IPv6 动态地址。pool 为连接所属组池（未配组 v6 段则回退全局池）
-// 向后兼容：全局未配置 Ipv6CIDR 且组无 v6 段时返回 nil
+// 全局未配置 Ipv6CIDR 且组无 v6 段时返回 nil
 func (p *IPPool) acquireV6(username, macAddr string, uniqueMac bool, groupPool *ipPoolConfig) net.IP {
 	// allocPool 为实际分配地址的段：组池未配置 v6 时回退到全局 Ipv6CIDR 池
 	allocPool := groupPool
@@ -219,7 +208,6 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 		return nil
 	}
 	tNow := time.Now()
-	leaseTime := time.Now().Add(-1 * time.Duration(base.GetCfg().IpLease) * time.Second)
 
 	cursor := allocPool.ipv6Cursor
 	if cursor.Cmp(start) < 0 || cursor.Cmp(end) > 0 {
@@ -241,19 +229,19 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 			ip := bigToIP(cur)
 			ipStr := ip.String()
 			// 内存去重（活跃连接，全局）
-			if _, ok := p.active[ipStr]; ok {
+			if p.leases.IsActive(ipStr) {
 				cur.Add(cur, big.NewInt(1))
 				continue
 			}
 			// 该 v6 是否已被其它客户端占用（跨重启用 ip_addr6 列查）
 			m6 := &IPMap{}
-			if err := p.ipMaps.ByIP(ipStr, m6); err == nil {
+			if err := p.leases.ByIP(ipStr, m6); err == nil {
 				// 已占用：非本客户端或已过期则跳过；本客户端未过期则直接复用
-				if m6.MacAddr != macAddr || m6.LastLogin.Before(leaseTime) {
+				if m6.MacAddr != macAddr || leaseExpired(m6, tNow) {
 					cur.Add(cur, big.NewInt(1))
 					continue
 				}
-				p.active[ipStr] = true
+				p.leases.Hold(ipStr)
 				allocPool.ipv6Cursor = new(big.Int).Add(cur, big.NewInt(1))
 				return ip
 			} else if !utils.CheckErrNotFound(err) {
@@ -261,7 +249,7 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 				return nil
 			}
 			// 空闲：写入本客户端的 ip_map 行（与 v4 同一行，按 mac_addr+ip_group 定位）
-			e2row, e2 := p.ipMaps.ByMAC(macAddr, groupPool.GroupName)
+			e2row, e2 := p.leases.ByMAC(macAddr, groupPool.GroupName)
 			if e2 != nil && !utils.CheckErrNotFound(e2) {
 				base.Error("查询 v6 所属 ip_map 行失败:", e2)
 				return nil
@@ -269,18 +257,18 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 			if utils.CheckErrNotFound(e2) {
 				// 理论上 v4 先分配，此行已存在；此处防御性新建（IpAddr 留空，仅存 v6）
 				e2row = &IPMap{IpAddr: "", MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, IpAddr6: ipStr, Group: groupPool.GroupName}
-				if err := p.ipMaps.Save(e2row); err != nil {
+				if err := p.leases.Save(e2row); err != nil {
 					base.Error("IP池 v6 Add 失败:", err)
 				}
 			} else {
 				e2row.IpAddr6 = ipStr
 				e2row.Username = username
 				e2row.LastLogin = tNow
-				if err := p.ipMaps.Save(e2row); err != nil {
+				if err := p.leases.Save(e2row); err != nil {
 					base.Error("IP池 v6 Set 失败:", err)
 				}
 			}
-			p.active[ipStr] = true
+			p.leases.Hold(ipStr)
 			allocPool.ipv6Cursor = new(big.Int).Add(cur, big.NewInt(1))
 			return ip
 		}
@@ -303,13 +291,8 @@ func (p *IPPool) inPool(ip net.IP, ipRange *ipPoolConfig) bool {
 	return false
 }
 
-// 获取动态ip（使用全局 IP 池，向后兼容）
-func (p *IPPool) Acquire(username, macAddr string, uniqueMac bool) (newIp net.IP) {
-	return p.AcquireWithRange(username, macAddr, uniqueMac, nil)
-}
-
 // 在指定 IP 范围内获取动态 ip
-func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRange *ipPoolConfig) (newIp net.IP) {
+func (p *IPPool) Acquire(username, macAddr string, uniqueMac bool, ipRange *ipPoolConfig) (newIp net.IP) {
 	base.Trace("AcquireIp start:", username, macAddr, uniqueMac)
 	// 由 NewConn 的 LimitClient 回退路径处理，避免连接数泄漏
 	defer func() {
@@ -337,9 +320,9 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 	// 获取到客户端 macAddr 的情况
 	if uniqueMac {
 		// 判断是否已经分配过：按 MAC + 组 精确匹配优先
-		mi, err := p.ipMaps.ByMAC(macAddr, ipRange.GroupName)
+		mi, err := p.leases.ByMAC(macAddr, ipRange.GroupName)
 		if utils.CheckErrNotFound(err) && ipRange.GroupName != "" {
-			mi, err = p.ipMaps.ByMAC(macAddr, "")
+			mi, err = p.leases.ByMAC(macAddr, "")
 		}
 		if err != nil {
 			// 没有查询到数据
@@ -356,7 +339,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 		ipStr := mi.IpAddr
 		ip := net.ParseIP(ipStr)
 		// 跳过活跃连接
-		_, ok := p.active[ipStr]
+		ok := p.leases.IsActive(ipStr)
 		// 检测原有ip是否在新的ip池内
 		if !ok && p.inPool(ip, ipRange) {
 			mi.Username = username
@@ -364,10 +347,10 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
 			// 回写db数据
-			if err = p.ipMaps.Save(mi); err != nil {
+			if err = p.leases.Save(mi); err != nil {
 				base.Error("IP池 Set 失败:", err)
 			}
-			p.active[ipStr] = true
+			p.leases.Hold(ipStr)
 			return ip
 		}
 
@@ -378,7 +361,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 		}
 
 		// 删除当前macAddr
-		if err = p.ipMaps.Delete(mi.Id); err != nil {
+		if err = p.leases.Delete(mi.Id); err != nil {
 			base.Error("IP池 Del(过期绑定) 失败:", err)
 			return nil
 		}
@@ -387,9 +370,9 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 
 	// 没有获取到mac的情况（按 用户名 + 组 精确匹配优先）
 	var ipMaps []IPMap
-	ipMaps, err = p.ipMaps.ByUser(username, ipRange.GroupName, ipPoolUserQueryLimit)
+	ipMaps, err = p.leases.ByUser(username, ipRange.GroupName, ipPoolUserQueryLimit)
 	if err == nil && len(ipMaps) == 0 && ipRange.GroupName != "" {
-		ipMaps, err = p.ipMaps.ByUser(username, "", ipPoolUserQueryLimit)
+		ipMaps, err = p.leases.ByUser(username, "", ipPoolUserQueryLimit)
 	}
 	if err != nil {
 		// 没有查询到数据
@@ -407,7 +390,7 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 		ip := net.ParseIP(ipStr)
 
 		// 跳过活跃连接；若是同一设备（同 MAC）重连，则直接复用其地址，
-		if ok := p.active[ipStr]; ok && mi.MacAddr != macAddr {
+		if ok := p.leases.IsActive(ipStr); ok && mi.MacAddr != macAddr {
 			continue
 		}
 		// 跳过保留ip
@@ -425,10 +408,10 @@ func (p *IPPool) AcquireWithRange(username, macAddr string, uniqueMac bool, ipRa
 			mi.MacAddr = macAddr
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
-			if err = p.ipMaps.Save(&mi); err != nil {
+			if err = p.leases.Save(&mi); err != nil {
 				base.Error("IP池 Set 失败:", err)
 			}
-			p.active[ipStr] = true
+			p.leases.Hold(ipStr)
 			return ip
 		}
 	}
@@ -474,10 +457,10 @@ func (p *IPPool) loopIp(username, macAddr string, uniqueMac bool, ipRange *ipPoo
 		ipRange.loopFarIp.LastLogin = time.Now()
 		ipRange.loopFarIp.Group = ipRange.GroupName
 		// 回写db数据
-		if setErr := p.ipMaps.Save(ipRange.loopFarIp); setErr != nil {
+		if setErr := p.leases.Save(ipRange.loopFarIp); setErr != nil {
 			base.Error("IP池 Set(最早) 失败:", setErr)
 		}
-		p.active[ipStr] = true
+		p.leases.Hold(ipStr)
 
 		return ip
 	}
@@ -489,9 +472,8 @@ func (p *IPPool) loopIp(username, macAddr string, uniqueMac bool, ipRange *ipPoo
 
 func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac bool, ipRange *ipPoolConfig) (uint32, net.IP) {
 	var (
-		err       error
-		tNow      = time.Now()
-		leaseTime = time.Now().Add(-1 * time.Duration(base.GetCfg().IpLease) * time.Second)
+		err  error
+		tNow = time.Now()
 	)
 
 	if ipRange == nil {
@@ -509,21 +491,21 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 		}
 
 		// 跳过活跃连接
-		if _, ok := p.active[ipStr]; ok {
+		if p.leases.IsActive(ipStr) {
 			continue
 		}
 
 		mi := &IPMap{}
-		err = p.ipMaps.ByIP(ipStr, mi)
+		err = p.leases.ByIP(ipStr, mi)
 		if err != nil {
 			// 没有查询到数据
 			if utils.CheckErrNotFound(err) {
 				// 该ip没有被使用
 				mi = &IPMap{IpAddr: ipStr, MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, Group: ipRange.GroupName}
-				if err = p.ipMaps.Save(mi); err != nil {
+				if err = p.leases.Save(mi); err != nil {
 					base.Error("IP池 Add 失败:", err)
 				}
-				p.active[ipStr] = true
+				p.leases.Hold(ipStr)
 				return i, ip
 			}
 			// 查询报错
@@ -537,7 +519,7 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 			continue
 		}
 		// 判断租期
-		if mi.LastLogin.Before(leaseTime) {
+		if leaseExpired(mi, tNow) {
 			// 存在记录，说明已经超过租期，可以直接使用
 			mi.Username = username
 			mi.LastLogin = tNow
@@ -545,10 +527,10 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
 			// 回写db数据
-			if err = p.ipMaps.Save(mi); err != nil {
+			if err = p.leases.Save(mi); err != nil {
 				base.Error("IP池 Set(租期) 失败:", err)
 			}
-			p.active[ipStr] = true
+			p.leases.Hold(ipStr)
 			return i, ip
 		}
 		// 其他情况判断最早登陆
@@ -566,24 +548,22 @@ func (p *IPPool) Release(ip net.IP, ip6 net.IP, macAddr string) {
 	defer p.mu.Unlock()
 
 	if ip != nil {
-		delete(p.active, ip.String())
+		p.leases.Free(ip.String())
 		mi := &IPMap{}
-		err := p.ipMaps.ByIP(ip.String(), mi)
+		err := p.leases.ByIP(ip.String(), mi)
 		if err == nil {
-			mi.LastLogin = time.Now()
-			if err = p.ipMaps.Save(mi); err != nil {
+			if err = p.leases.Release(mi); err != nil {
 				base.Error("IP池 ReleaseIp Set 失败:", err)
 			}
 		}
 	}
 	if ip6 != nil {
-		delete(p.active, ip6.String())
+		p.leases.Free(ip6.String())
 		mi6 := &IPMap{}
-		err6 := p.ipMaps.ByIP(ip6.String(), mi6)
+		err6 := p.leases.ByIP(ip6.String(), mi6)
 		if err6 == nil {
 			mi6.IpAddr6 = ""
-			mi6.LastLogin = time.Now()
-			if err6 = p.ipMaps.Save(mi6); err6 != nil {
+			if err6 = p.leases.Release(mi6); err6 != nil {
 				base.Error("IP池 ReleaseIp v6 Set 失败:", err6)
 			}
 		}

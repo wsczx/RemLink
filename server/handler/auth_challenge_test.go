@@ -12,10 +12,8 @@ import (
 )
 
 // 登记一个挑战上下文，供改密后重载用户信息
-func newChallengeToken(username string) string {
-	token := "challenge-" + username
-	testAuthSvc.NewChallenge(token, &auth.ConnInfo{Username: username})
-	return token
+func newChallengeContext(username string) *auth.Context {
+	return testAuthSvc.NewContext(&auth.ConnInfo{Username: username})
 }
 
 // 启动测试数据库（复用 preIpData，避免 ToXML 调 GetGroupNamesNormal 时空引擎）
@@ -84,8 +82,8 @@ func TestRunForcePasswordChange(t *testing.T) {
 	_ = dbdata.Users.SetUser(u)
 
 	newPwd := "NewPass@456"
-	token := newChallengeToken(username)
-	err := RunForcePasswordChange(token, username, newPwd, testAuthSvc)
+	ctx := newChallengeContext(username)
+	err := testSvc.ForcePasswordChange(ctx, newPwd)
 	assert.Nil(t, err)
 
 	after := &dbdata.User{}
@@ -97,8 +95,8 @@ func TestRunForcePasswordChange(t *testing.T) {
 	assert.True(t, utils.IsBcryptHash(hashed))
 	assert.True(t, utils.PasswordVerify(newPwd, hashed))
 
-	assert.NoError(t, testAuthSvc.ReloadUser(token))
-	info, ok := testAuthSvc.UserInfo(token)
+	assert.NoError(t, testAuthSvc.ReloadUser(ctx))
+	info, ok := testAuthSvc.UserInfo(ctx)
 	assert.True(t, ok)
 	assert.NotNil(t, info)
 	assert.False(t, info.ForcePwd)
@@ -109,6 +107,6 @@ func TestRunForcePasswordChange(t *testing.T) {
 // 拒绝不合策略的密码
 func TestRunForcePasswordChange_RejectWeak(t *testing.T) {
 	base.Test()
-	err := RunForcePasswordChange("no-token", "nope", "123", testAuthSvc)
+	err := testSvc.ForcePasswordChange(nil, "123")
 	assert.NotNil(t, err)
 }

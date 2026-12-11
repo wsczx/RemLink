@@ -68,13 +68,14 @@ func (s *LinkAuthService) resumeAuthSession(w http.ResponseWriter, r *http.Reque
 	sess *AuthSession) {
 
 	input := auth.ChallengeInput{
-		Username:   sess.Conn.Username,
-		Password:   sess.Conn.Password,
+		Username:   sess.Ctx.Conn.Username,
+		Password:   sess.Ctx.Conn.Password,
 		RemoteAddr: r.RemoteAddr,
 		TLS:        r.TLS,
 	}
 
-	result := s.authSvc.Resume(sess.SessionID, input, nil)
+	defer s.authSessions.Lock(sess.SessionID)()
+	result := s.authSvc.Resume(sess.Ctx, input, nil)
 	s.handlePipelineResult(w, r, result, sess)
 }
 
@@ -82,15 +83,8 @@ func (s *LinkAuthService) resumeAuthSession(w http.ResponseWriter, r *http.Reque
 func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Request,
 	result *auth.PipelineResult, sessionData *AuthSession) {
 
-	username := sessionData.Username
-	if result.Username != "" {
-		username = result.Username
-	}
-
 	flow := &Flow{
-		Token:        sessionData.SessionID,
-		Conn:         sessionData.Conn,
-		Username:     username,
+		Ctx:          sessionData.Ctx,
 		locks:        s.locks,
 		authSessions: s.authSessions,
 		authSvc:      s.authSvc,
@@ -101,20 +95,15 @@ func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Re
 					s.authSessions.Delete(sessionData.SessionID)
 					DeleteCookie(w, "auth-session-id")
 				}
-				sessionData.UserActLog.Username = fl.Result.Username
-				sessionData.UserActLog.GroupName = fl.Result.GroupName
+				sessionData.UserActLog.Username = fl.Ctx.Conn.Username
+				sessionData.UserActLog.GroupName = fl.Ctx.Conn.GroupName
 				sessionData.UserActLog.Info = fl.Result.Info
 				if sessionData.UserActLog.Info == "" {
 					sessionData.UserActLog.Info = "认证成功"
 				}
 				sessionData.UserActLog.Status = dbdata.UserAuthSuccess
-				dbdata.UserActLogIns.Add(*sessionData.UserActLog, sessionData.Conn.UserAgent)
+				s.audit.Record(*sessionData.UserActLog, sessionData.Ctx.Conn.UserAgent)
 
-				sessionData.Conn.Username = fl.Result.Username
-				sessionData.Conn.GroupName = fl.Result.GroupName
-				sessionData.Username = fl.Result.Username
-				sessionData.GroupName = fl.Result.GroupName
-				sessionData.LimitTime = fl.Result.LimitTime
 				s.CreateSession(w, sessionData)
 			},
 			OnFail: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
@@ -132,8 +121,8 @@ func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Re
 
 				w.WriteHeader(http.StatusOK)
 				data := RequestData{
-					Group:  sessionData.GroupName,
-					Groups: dbdata.Groups.GetGroupNamesNormal(),
+					Group:  sessionData.Ctx.Conn.GroupName,
+					Groups: s.svc.GroupNames(),
 					Error:  authFailMessage(fl.Result.Err),
 				}
 				if base.GetCfg().DisplayError && fl.Result.Err != nil {
@@ -158,6 +147,18 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 
 	result := flow.Result
 
+	if result.Challenge != nil && result.Challenge.Type == auth.ChallengeForcePwd && sessionData.Ctx != nil {
+		ok := s.authSvc.BeginForcePwd(sessionData.Ctx)
+		if hasSSOIdentity(sessionData.Ctx) {
+			ok = s.authSvc.BeginSSOForcePwd(sessionData.Ctx)
+		}
+		if !ok {
+			base.Error("强制改密状态跃迁失败")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+
 	if result.Challenge == nil && result.Result == auth.StepPending {
 		base.Error("StepPending 但无 Challenge 信息")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -169,25 +170,22 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 	// 保存断点到认证会话（管道断点由 auth 域保管）
 	flow.savePendingState()
 
-	sessionData.Kind = AuthKindPipeline // 标记为认证管道会话（含 OTP/RADIUS/SMS 等待断点）
-
 	if isResume {
 		// 恢复场景：更新已有会话
 		s.authSessions.Save(sessionData.SessionID, sessionData)
 	} else {
-		// 首次认证：以 auth 域返回的挑战 token 作为会话 ID，后续断点恢复凭它取回中间态
-		sid := result.Token
+		// 首次认证：会话 ID 已在认证入口生成
+		sid := sessionData.SessionID
 		if sid == "" {
 			sid = GenerateSessionID()
+			sessionData.SessionID = sid
 		}
-		sessionData.SessionID = sid
 		s.authSessions.Save(sid, sessionData)
 		SetCookie(w, "auth-session-id", sid, 0)
 	}
-	// 清除强制改密标记
-	sessionData.ForcePwd = false
 
-	view := BuildChallengeView(result, result.IsChallengeRetry())
+	view := BuildChallengeView(sessionData.Ctx, result, result.IsRetry(sessionData.Ctx))
+	view.Groups = s.svc.GroupNames()
 
 	w.WriteHeader(http.StatusOK)
 	switch view.Type {
@@ -199,14 +197,13 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 		}
 		data := view.ToXML()
 		data.ServerAddr = getServerAddr(r) // ServerAddr 由接入请求按 r 注入，ToXML 不预设
-		data.BrowserMode = samlBrowserMode(r, view.SsoType, result.GroupName, s.authSvc)
+		data.BrowserMode = samlBrowserMode(r, view.SsoType, sessionData.Ctx.Conn.GroupName, s.authSvc)
 		tplRequest(tpl_request_saml, w, data)
 
 	case auth.ChallengeForcePwd:
 		data := view.ToXML()
 		data.ServerAddr = getServerAddr(r) // ServerAddr 由接入请求按 r 注入，ToXML 不预设
 		data.State = sessionData.SessionID
-		sessionData.ForcePwd = true
 		tplRequest(tpl_request_force_pwd, w, data)
 
 	case auth.ChallengeOTP:
@@ -222,7 +219,7 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 	default:
 		// credentials 等：返回凭据输入界面
 		if view.Type != "" {
-			base.Warn("原生管道收到未预期挑战类型: ", view.Type, " user=", sessionData.Username, " group=", result.GroupName)
+			base.Warn("原生管道收到未预期挑战类型: ", view.Type, " user=", sessionData.Ctx.Conn.Username, " group=", sessionData.Ctx.Conn.GroupName)
 		}
 		tplRequest(tpl_request, w, view.ToXML())
 	}

@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/dbdata"
 	"net/http"
 )
 
@@ -14,7 +13,7 @@ func (s *WebAuthService) ResendSMS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	phone := s.authSvc.SMSPhone(state)
+	phone := s.authSvc.SMSPhone(pending.Ctx)
 	if phone == "" {
 		s.WriteError(w, "未找到手机号信息")
 		return
@@ -53,10 +52,10 @@ func (s *WebAuthService) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	username := pending.Username
+	username := pending.Ctx.Conn.Username
 
-	user := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, user); err != nil || user.Status != 1 {
+	user, err := s.svc.ActiveUserByUsername(username)
+	if err != nil {
 		s.WriteError(w, "用户不存在或已停用")
 		return
 	}
@@ -69,13 +68,13 @@ func (s *WebAuthService) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := RunForcePasswordChange(state, username, req.NewPassword, s.authSvc); err != nil {
+	if err := s.svc.ForcePasswordChange(pending.Ctx, req.NewPassword); err != nil {
 		s.WriteError(w, err.Error())
 		return
 	}
 	s.locks.Success(username, r.RemoteAddr)
 
-	s.ResumeDispatch(w, r, state, pending, username, auth.ChallengeInput{
+	s.ResumeDispatch(w, r, state, pending, auth.ChallengeInput{
 		Username:   username,
 		RemoteAddr: r.RemoteAddr,
 	})

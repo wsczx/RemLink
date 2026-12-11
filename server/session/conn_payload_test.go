@@ -162,7 +162,7 @@ func TestCheckLinkAcl_v6_NoRule(t *testing.T) {
 	pkt := buildV6Packet(6, net.ParseIP("2001:db8::2"), net.ParseIP("2001:db8::1"), 20)
 	binary.BigEndian.PutUint16(pkt[42:44], 443)
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt}
-	if !(&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl) {
+	if !(&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl) {
 		t.Error("expected allow when no ACL rule configured")
 	}
 }
@@ -183,14 +183,14 @@ func TestCheckLinkAcl_v6_Allow(t *testing.T) {
 	pkt := buildV6Packet(6, net.ParseIP("2001:db8::2"), net.ParseIP("2001:db8::1"), 20)
 	binary.BigEndian.PutUint16(pkt[42:44], 443)
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt}
-	if !(&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl) {
+	if !(&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl) {
 		t.Error("expected allow for v6 dst in CIDR with matching port")
 	}
 
 	pkt2 := buildV6Packet(6, net.ParseIP("2001:db9::2"), net.ParseIP("2001:db9::1"), 20)
 	binary.BigEndian.PutUint16(pkt2[42:44], 443)
 	pl2 := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt2}
-	if (&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl2) {
+	if (&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl2) {
 		t.Error("expected deny for v6 dst outside CIDR")
 	}
 }
@@ -209,7 +209,7 @@ func TestCheckLinkAcl_v6_ICMP(t *testing.T) {
 	}
 	pkt := buildV6Packet(58, net.ParseIP("2001:db8::2"), net.ParseIP("2001:db8::1"), 8)
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt}
-	if !(&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl) {
+	if !(&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl) {
 		t.Error("expected allow for ICMPv6 matched by icmp allow rule")
 	}
 }
@@ -224,7 +224,7 @@ func TestCheckLinkAcl_v6_MalformedDeny(t *testing.T) {
 	bad := make([]byte, 20)
 	bad[0] = 0x60 // 版本=6
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: bad}
-	if (&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl) {
+	if (&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl) {
 		t.Error("expected deny for malformed v6 packet (safe default)")
 	}
 }
@@ -257,13 +257,13 @@ func TestCheckLinkAcl_LargePortRange(t *testing.T) {
 
 	pkt := buildV4Packet(t, waterutil.TCP, net.ParseIP("203.0.113.5"), net.ParseIP("203.0.113.1"), 443)
 	pl := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt}
-	if !(&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl) {
+	if !(&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl) {
 		t.Error("expected allow for port 443 within range 1-65535")
 	}
 
 	pkt2 := buildV4Packet(t, waterutil.TCP, net.ParseIP("203.0.113.5"), net.ParseIP("203.0.113.1"), 65535)
 	pl2 := &Payload{LType: LTypeIPData, PType: 0x00, Data: pkt2}
-	if !(&ConnSession{ConnSettings: NewConnSettings(rp)}).CheckLinkAcl(pl2) {
+	if !(&ConnSession{ConnSettings: CopyConnSettings(rp)}).CheckLinkAcl(pl2) {
 		t.Error("expected allow for port 65535 (range upper bound)")
 	}
 }
@@ -313,7 +313,7 @@ func TestFakeIPDestinationUsesRealIPACL(t *testing.T) {
 		PayloadIn: make(chan *Payload, 1),
 		CloseChan: make(chan struct{}),
 		FakeDNS:   fakeDNS,
-		ConnSettings: NewConnSettings(&ConnSettings{
+		ConnSettings: CopyConnSettings(&ConnSettings{
 			EnableFakeDNS: true,
 			LinkAcl: []AclRule{{
 				Action: aclAllow, Protocol: "tcp", IpProto: waterutil.TCP,

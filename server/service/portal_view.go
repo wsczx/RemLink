@@ -9,12 +9,11 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/pkg/jwt"
 )
 
 // 签发门户 JWT 并登记，便于改密/停用/删号时批量吊销
 func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := s.tokens.Issue(map[string]any{
 		"portal_user_id": user.Id,
 		"portal_user":    user.Username,
 		"portal_type":    user.Type,
@@ -23,7 +22,7 @@ func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	jwt.RegisterJwt(user.Username, token)
+	s.tokens.Register(user.Username, token)
 	return token, nil
 }
 
@@ -165,4 +164,41 @@ func (s *Service) PortalPolicyInfo(policyId int) map[string]any {
 		"ds_exclude_count": len(policy.DsExcludeDomains),
 		"acl_count":        len(policy.LinkAcl),
 	}
+}
+
+type WebAuthLogin struct {
+	PortalToken string
+	WebVPNGrant string
+}
+
+// 按 WebAuth 身份签发登录令牌
+func (s *Service) LoginByWebAuth(username, groupName, clientIP string) (*WebAuthLogin, error) {
+	user := &dbdata.User{}
+	if err := s.users.GetByUsername(username, user); err != nil || user.Status != 1 {
+		var pErr error
+		user, pErr = s.ProjectExternalUser(username, s.externalUserType(groupName), []string{groupName})
+		if pErr != nil {
+			return nil, pErr
+		}
+	}
+
+	portalToken, err := s.IssuePortalToken(user)
+	if err != nil {
+		return nil, err
+	}
+	result := &WebAuthLogin{PortalToken: portalToken}
+	if base.GetCfg().WebVpnDomain == "" || s.webvpnGrants == nil {
+		return result, nil
+	}
+	portalJTI, err := s.tokens.JTI(portalToken)
+	if err != nil {
+		return result, nil
+	}
+	grant, err := s.webvpnGrants.IssueGrantToken(user, portalJTI, clientIP)
+	if err != nil {
+		base.Warn("WebVPN 免登授权签发失败:", err)
+		return result, nil
+	}
+	result.WebVPNGrant = grant
+	return result, nil
 }

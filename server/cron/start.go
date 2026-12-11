@@ -31,6 +31,7 @@ func (c *Cron) Start() error {
 		{"ClearStatsInfo", "0 * * * *", ClearStatsInfo},
 		{"ClearUserActLog", "0 * * * *", ClearUserActLog},
 		{"ClearAdminOpLog", "0 * * * *", ClearAdminOpLog},
+		{"ClearTrafficSettlement", "0 * * * *", ClearTrafficSettlement},
 		{"CheckAndRenewCert", "0 0 * * *", dbdata.Certs.CheckAndRenewCert},
 		{"SyncLdapUsers", "0 0 * * *", dbdata.Groups.SyncLdapUsers},
 		{"SyncWXworkUsers", "0 0 * * *", dbdata.Groups.SyncWXworkUsers},

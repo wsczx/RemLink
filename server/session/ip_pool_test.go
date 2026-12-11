@@ -37,7 +37,7 @@ func TestIpPool(t *testing.T) {
 	var ip net.IP
 
 	for i := 100; i <= 150; i++ {
-		_ = p.Acquire(getTestUser(i), getTestMacAddr(i), true)
+		_ = p.Acquire(getTestUser(i), getTestMacAddr(i), true, p.Global)
 	}
 
 	// 回收
@@ -47,7 +47,7 @@ func TestIpPool(t *testing.T) {
 	// 从头循环获取可用ip
 	user_new := getTestUser(210)
 	mac_new := getTestMacAddr(210)
-	ip = p.Acquire(user_new, mac_new, true)
+	ip = p.Acquire(user_new, mac_new, true, p.Global)
 	t.Log("mac_new", ip)
 	assert.NotNil(ip)
 	assert.True(net.IPv4(192, 168, 3, 140).Equal(ip))
@@ -64,7 +64,7 @@ func TestIpv6Pool(t *testing.T) {
 	assert := assert.New(t)
 
 	// 重置 v6 池游标与活跃表，保证干净起步
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	_ = p.Init()
 
 	// 分配若干 v6 地址
@@ -116,7 +116,7 @@ func TestGroupIpPoolIsolation(t *testing.T) {
 	}
 
 	// 清理跨用例可能残留的状态，保证干净起步
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	// 组B范围数值上高于组A，才能暴露旧的“共享游标”bug
@@ -151,12 +151,12 @@ func TestGroupIpPoolIsolation(t *testing.T) {
 	// 确定性顺序：先把组A灌若干个，再灌组B
 	var ipsA, ipsB []net.IP
 	for i := range 10 {
-		ip := p.AcquireWithRange(getTestUser(1000+i), getTestMacAddr(1000+i), true, poolA)
+		ip := p.Acquire(getTestUser(1000+i), getTestMacAddr(1000+i), true, poolA)
 		assert.NotNil(ip)
 		ipsA = append(ipsA, ip)
 	}
 	for i := range 10 {
-		ip := p.AcquireWithRange(getTestUser(2000+i), getTestMacAddr(2000+i), true, poolB)
+		ip := p.Acquire(getTestUser(2000+i), getTestMacAddr(2000+i), true, poolB)
 		assert.NotNil(ip)
 		ipsB = append(ipsB, ip)
 	}
@@ -212,7 +212,7 @@ func groupPool(cidr, start, end, gw string) *ipPoolConfig {
 		ClientEnd:     end,
 		ClientGateway: gw,
 	}
-	return NewIPPoolWithDeps(testIPMaps).GetGroupPool(groupValue(g))
+	return NewIPPool(testIPMaps).GetGroupPool(groupValue(g))
 }
 
 func rowsByMac(mac string) []IPMap {
@@ -254,7 +254,7 @@ func TestIpBindingCrossGroupMultiBind(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	poolA := groupPool("10.0.1.0/24", "10.0.1.100", "10.0.1.150", "10.0.1.1")
@@ -262,10 +262,10 @@ func TestIpBindingCrossGroupMultiBind(t *testing.T) {
 	mac := getTestMacAddr(7777)
 	u := getTestUser(7777)
 
-	ipA := p.AcquireWithRange(u, mac, true, poolA)
+	ipA := p.Acquire(u, mac, true, poolA)
 	assert.NotNil(ipA)
 	assert.True(p.inPool(ipA, poolA))
-	ipB := p.AcquireWithRange(u, mac, true, poolB)
+	ipB := p.Acquire(u, mac, true, poolB)
 	assert.NotNil(ipB)
 	assert.True(p.inPool(ipB, poolB))
 	assert.False(ipA.Equal(ipB), "同MAC跨组应分配不同IP")
@@ -281,7 +281,7 @@ func TestIpBindingCrossGroupMultiBind(t *testing.T) {
 
 	// 重连组A应保持稳定（先释放旧会话，模拟正常重连）
 	p.Release(ipA, nil, mac)
-	ipA2 := p.AcquireWithRange(u, mac, true, poolA)
+	ipA2 := p.Acquire(u, mac, true, poolA)
 	assert.True(ipA.Equal(ipA2))
 	assert.Len(rowsByMac(mac), 2)
 }
@@ -293,7 +293,7 @@ func TestIpBindingLegacyRowCleanedOnCustomGroup(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	mac := "02:00:00:00:00:99"
@@ -303,7 +303,7 @@ func TestIpBindingLegacyRowCleanedOnCustomGroup(t *testing.T) {
 	}
 
 	poolC := groupPool("10.0.3.0/24", "10.0.3.100", "10.0.3.150", "10.0.3.1")
-	ipC := p.AcquireWithRange(getTestUser(8800), mac, true, poolC)
+	ipC := p.Acquire(getTestUser(8800), mac, true, poolC)
 	assert.NotNil(ipC)
 	assert.True(p.inPool(ipC, poolC))
 	rows := rowsByMac(mac)
@@ -320,7 +320,7 @@ func TestIpBindingCrossGroupNoCollateralDelete(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	poolA := groupPool("10.0.11.0/24", "10.0.11.100", "10.0.11.150", "10.0.11.1")
@@ -329,11 +329,11 @@ func TestIpBindingCrossGroupNoCollateralDelete(t *testing.T) {
 	mac := getTestMacAddr(7788)
 	u := getTestUser(7788)
 
-	_ = p.AcquireWithRange(u, mac, true, poolA)
-	_ = p.AcquireWithRange(u, mac, true, poolB)
+	_ = p.Acquire(u, mac, true, poolA)
+	_ = p.Acquire(u, mac, true, poolB)
 	assert.Len(rowsByMac(mac), 2, "两组应各有一行")
 	// 再连第三组：应新增一行，前两组的行必须保留
-	_ = p.AcquireWithRange(u, mac, true, poolC)
+	_ = p.Acquire(u, mac, true, poolC)
 	assert.Len(rowsByMac(mac), 3, "连接新组不应误删已有组绑定")
 }
 
@@ -345,7 +345,7 @@ func TestLoopFarIpReusePersistsAndKeepsV6(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	// 仅 2 个 IP 的组池，便于耗尽触发最早登录复用
@@ -355,25 +355,28 @@ func TestLoopFarIpReusePersistsAndKeepsV6(t *testing.T) {
 	mac3 := getTestMacAddr(9103)
 	u1, u2, u3 := getTestUser(9101), getTestUser(9102), getTestUser(9103)
 
-	ip1 := p.AcquireWithRange(u1, mac1, true, pool)
-	ip2 := p.AcquireWithRange(u2, mac2, true, pool)
+	ip1 := p.Acquire(u1, mac1, true, pool)
+	ip2 := p.Acquire(u2, mac2, true, pool)
 	assert.True(ip1.Equal(net.ParseIP("10.0.7.100")))
 	assert.True(ip2.Equal(net.ParseIP("10.0.7.101")))
 
-	// 之后把两行的 LastLogin 设为「租期内(未过期)、但有序」的确定值：mac1 更早、mac2 稍晚，
-	// 这样才能稳定走到 loopFarIp 的「最早登录」复用分支（若落在租期外会走过期复用、先碰谁用谁）
+	// 租约未到期的两行按 LastLogin 决定最早复用：mac1 更早、mac2 稍晚
 	p.Release(ip1, nil, mac1)
 	p.Release(ip2, nil, mac2)
 	row1 := rowByIP(t, ip1)
 	row1.IpAddr6 = "2001:db8:3::abc"
 	row1.LastLogin = time.Now().Add(-3 * time.Second)
+	row1.Status = "active"
+	row1.LeaseUntil = time.Now().Add(time.Hour)
 	assert.NoError(testIPMaps.Save(row1))
 	row2 := rowByIP(t, ip2)
 	row2.LastLogin = time.Now().Add(-1 * time.Second)
+	row2.Status = "active"
+	row2.LeaseUntil = time.Now().Add(time.Hour)
 	assert.NoError(testIPMaps.Save(row2))
 
 	// 池已耗尽，第三次分配应复用最早登录(10.0.7.100)那一行
-	ip3 := p.AcquireWithRange(u3, mac3, true, pool)
+	ip3 := p.Acquire(u3, mac3, true, pool)
 	assert.NotNil(ip3)
 	assert.True(ip3.Equal(net.ParseIP("10.0.7.100")), "池耗尽应复用最早登录IP, 实际=%s", ip3)
 
@@ -393,7 +396,7 @@ func TestNonUniqueMacPerGroupBinding(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	poolA := groupPool("10.0.4.0/24", "10.0.4.100", "10.0.4.150", "10.0.4.1")
@@ -402,8 +405,8 @@ func TestNonUniqueMacPerGroupBinding(t *testing.T) {
 	macY := getTestMacAddr(9201)
 	u := getTestUser(9299) // 同一用户名，不同 mac
 
-	ipA := p.AcquireWithRange(u, macX, false, poolA)
-	ipB := p.AcquireWithRange(u, macY, false, poolB)
+	ipA := p.Acquire(u, macX, false, poolA)
+	ipB := p.Acquire(u, macY, false, poolB)
 	assert.NotNil(ipA)
 	assert.NotNil(ipB)
 	assert.True(p.inPool(ipA, poolA))
@@ -419,7 +422,7 @@ func TestNonUniqueMacPerGroupBinding(t *testing.T) {
 
 	// 重连组A（同一用户名+同一 mac）应稳定复用（先释放旧会话）
 	p.Release(ipA, nil, macX)
-	ipA2 := p.AcquireWithRange(u, macX, false, poolA)
+	ipA2 := p.Acquire(u, macX, false, poolA)
 	assert.True(ipA.Equal(ipA2))
 }
 
@@ -431,18 +434,18 @@ func TestNonUniqueMacCrashReconnect(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	poolA := groupPool("10.0.41.0/24", "10.0.41.100", "10.0.41.150", "10.0.41.1")
 	macX := getTestMacAddr(9250)
 	u := getTestUser(9250)
 
-	ipA := p.AcquireWithRange(u, macX, false, poolA)
+	ipA := p.Acquire(u, macX, false, poolA)
 	assert.NotNil(ipA)
-	assert.True(p.active[ipA.String()])
+	assert.True(p.leases.IsActive(ipA.String()))
 	// 同设备重连（同用户名+同 mac），应直接复用，不能返回 nil/撞唯一
-	ipA2 := p.AcquireWithRange(u, macX, false, poolA)
+	ipA2 := p.Acquire(u, macX, false, poolA)
 	assert.NotNil(ipA2, "崩溃重连不应返回 nil")
 	assert.True(ipA.Equal(ipA2), "同设备重连应复用同一地址")
 	rows := rowsByMac(macX)
@@ -457,7 +460,7 @@ func TestGroupV6CrossGroupDistinct(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	poolA := groupPool("10.0.6.0/24", "10.0.6.100", "10.0.6.150", "10.0.6.1")
@@ -465,13 +468,13 @@ func TestGroupV6CrossGroupDistinct(t *testing.T) {
 	mac := getTestMacAddr(9300)
 	u := getTestUser(9399)
 
-	_ = p.AcquireWithRange(u, mac, true, poolA)
+	_ = p.Acquire(u, mac, true, poolA)
 	ip6A := p.acquireV6(u, mac, true, poolA)
 	assert.NotNil(ip6A)
 	_, v6Net, _ := net.ParseCIDR("2001:db8:3::/120")
 	assert.True(v6Net.Contains(ip6A), "组v6应回退全局池: %s", ip6A)
 
-	_ = p.AcquireWithRange(u, mac, true, poolB)
+	_ = p.Acquire(u, mac, true, poolB)
 	ip6B := p.acquireV6(u, mac, true, poolB)
 	assert.NotNil(ip6B)
 	assert.True(v6Net.Contains(ip6B))
@@ -501,14 +504,14 @@ func TestGlobalPoolGroupNameEmpty(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	g := &testGroup{Name: "noCustom"}
 	pool := p.GetGroupPool(groupValue(g))
 	assert.Equal(p.Global, pool)
 	assert.Equal("", pool.GroupName)
-	ip := p.AcquireWithRange(getTestUser(9500), getTestMacAddr(9500), true, pool)
+	ip := p.Acquire(getTestUser(9500), getTestMacAddr(9500), true, pool)
 	assert.NotNil(ip)
 	_, gNet, _ := net.ParseCIDR("192.168.3.0/24")
 	assert.True(gNet.Contains(ip))
@@ -517,7 +520,7 @@ func TestGlobalPoolGroupNameEmpty(t *testing.T) {
 	assert.Equal("", rows[0].Group)
 }
 
-// 释放 v4 后 p.active 应清除
+// 释放 v4 后进程内占用索引应清除
 func TestReleaseIpV4(t *testing.T) {
 	setupIPPoolTest()
 	p := newTestIPPool()
@@ -525,15 +528,15 @@ func TestReleaseIpV4(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	mac := getTestMacAddr(9400)
-	ip := p.Acquire(getTestUser(9400), mac, true)
+	ip := p.Acquire(getTestUser(9400), mac, true, p.Global)
 	assert.NotNil(ip)
-	assert.True(p.active[ip.String()])
+	assert.True(p.leases.IsActive(ip.String()))
 	p.Release(ip, nil, mac)
-	assert.False(p.active[ip.String()], "释放后 p.active 应清除")
+	assert.False(p.leases.IsActive(ip.String()), "释放后 active 索引应清除")
 }
 
 func getTestMacAddr(i int) string {
@@ -567,7 +570,7 @@ func TestGroupV6Pool_Isolated(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	g := &testGroup{
@@ -598,7 +601,7 @@ func TestGroupV6Pool_FallbackGateway(t *testing.T) {
 	if err := p.Init(); err != nil {
 		t.Fatal(err)
 	}
-	p.active = map[string]bool{}
+	p.leases.Reset()
 	p.groupCache = map[string]*ipPoolConfig{}
 
 	g := &testGroup{

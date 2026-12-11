@@ -12,6 +12,7 @@ import (
 	"github.com/wsczx/remlink/admin"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 	"github.com/wsczx/remlink/tunnel"
@@ -32,6 +33,10 @@ type Servers struct {
 }
 
 type Services struct {
+	AuthSvc      *auth.Service
+	AuditLog     *service.AuditLog
+	OTPQR        http.HandlerFunc
+	Tokens       *jwt.TokenManager
 	SyslogHub    *SyslogHub
 	AccessAudit  *tunnel.AccessAudit
 	Sessions     *session.SessionManager

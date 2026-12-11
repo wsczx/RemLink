@@ -2,7 +2,6 @@ package auth
 
 import (
 	"fmt"
-	"time"
 )
 
 type StepResult int
@@ -54,25 +53,19 @@ type PipelineResult struct {
 	Result      StepResult
 	Err         error
 	CheckFailed bool // 断点期间用户复核失败，不计锁定、不写失败审计
-	Username    string
-	GroupName   string
 	Info        string
 
-	LimitTime *time.Time // 用户过期时间，由认证器加载到 ctx.UserInfo 后填入
-
 	Challenge   *ChallengeInfo
-	State       PipelineState
 	PrevStepIdx int    // 执行前的管道步号，首次认证为 -1。用于判断挑战是否原地踏步
 	Token       string // 挑战 token，StepPending 时有效，供后续断点恢复
 }
 
-// 判断管道是否在挑战步骤原地踏步（即挑战码错误，未推进到下一步）
-// < 0 表示首次认证
-func (r *PipelineResult) IsChallengeRetry() bool {
-	if r.PrevStepIdx < 0 {
+// 使用认证上下文判断是否原地踏步
+func (r *PipelineResult) IsRetry(ctx *Context) bool {
+	if r == nil || r.PrevStepIdx < 0 || ctx == nil {
 		return false
 	}
-	return r.Result == StepPending && r.State.StepIdx == r.PrevStepIdx
+	return r.Result == StepPending && ctx.StepIdx() == r.PrevStepIdx
 }
 
 type Pipeline struct {
@@ -118,14 +111,14 @@ func GetPipeline(profile GroupAuthProfile, sources *Sources) (*Pipeline, error) 
 }
 
 func (p *Pipeline) Run(ctx *Context) (StepResult, error) {
-	return p.runFrom(ctx, 0)
+	return p.runAt(ctx, 0)
 }
 
 func (p *Pipeline) Resume(ctx *Context, fromStep int) (StepResult, error) {
 	if fromStep < 0 || fromStep >= len(p.Steps) {
 		return StepFail, fmt.Errorf("无效的恢复步骤: %d", fromStep)
 	}
-	return p.runFrom(ctx, fromStep)
+	return p.runAt(ctx, fromStep)
 }
 
 func (p *Pipeline) ChallengeStep() int {
@@ -141,7 +134,7 @@ func (p *Pipeline) GetChallenger() Challenger {
 	return nil
 }
 
-func (p *Pipeline) runFrom(ctx *Context, start int) (StepResult, error) {
+func (p *Pipeline) runAt(ctx *Context, start int) (StepResult, error) {
 	p.challengeStep = -1
 
 	for i := start; i < len(p.Steps); i++ {

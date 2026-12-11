@@ -546,30 +546,68 @@ func (st *PolicyStore) ResetTrafficUsed(username string, p *Policy) error {
 }
 
 // 原子自增用户已用流量
-func (st *PolicyStore) AddTrafficUsed(username string, delta int64) {
-	if delta <= 0 {
-		return
+func (st *PolicyStore) AddSettlement(sessionToken, period, username string, cursor, delta int64) error {
+	if delta <= 0 || username == "" {
+		return nil
 	}
 	mu := userTrafficMu(username)
 	mu.Lock()
 	defer mu.Unlock()
+
 	var lastErr error
 	for attempt := range 5 {
-		_, err := st.database().Engine().Exec("UPDATE user SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
+		sess := st.database().Engine().NewSession()
+		if err := sess.Begin(); err != nil {
+			lastErr = err
+			sess.Close()
+			break
+		}
+		var exists TrafficSettlement
+		seen, err := sess.Where("session_token=? AND period=? AND cursor=?", sessionToken, period, cursor).Get(&exists)
+		if err == nil && seen {
+			_ = sess.Rollback()
+			sess.Close()
+			return nil
+		}
 		if err == nil {
-			return
+			_, err = sess.Insert(&TrafficSettlement{
+				SessionToken: sessionToken,
+				Period:       period,
+				Cursor:       cursor,
+				Delta:        delta,
+				Username:     username,
+				CreatedAt:    time.Now(),
+			})
+		}
+		if err == nil {
+			_, err = sess.Exec("UPDATE user SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
+		}
+		if err == nil {
+			err = sess.Commit()
+		} else {
+			_ = sess.Rollback()
+		}
+		sess.Close()
+		if err == nil {
+			return nil
 		}
 		lastErr = err
-
 		if strings.Contains(err.Error(), "database is locked") || strings.Contains(err.Error(), "database is busy") {
 			time.Sleep(20 * time.Millisecond * time.Duration(attempt+1))
 			continue
 		}
 		break
 	}
-	if lastErr != nil {
-		base.Error("更新用户流量失败:", username, lastErr)
+	if lastErr == nil {
+		return nil
 	}
+	base.Error("更新用户流量失败:", username, lastErr)
+	return lastErr
+}
+
+func (st *PolicyStore) ClearSettlements(before time.Time) (int64, error) {
+	affected, err := st.database().Engine().Where("created_at < ?", before).Delete(&TrafficSettlement{})
+	return affected, err
 }
 
 // 按 ID 加载策略（不附加 FakeDNS 规则，区别于 LoadPolicyById）

@@ -12,83 +12,87 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-// 已吊销的 JWT jti => 过期时间，GetJwtData 校验时查询，过期条目懒清理
-var (
-	jwtMu      sync.Mutex
-	jwtRevoked = make(map[string]int64)
+const (
+	AdminLoginTTL     = 3600 * 3
+	UserResetTTL      = 3600 * 24 * 3
+	RevokeFallbackTTL = 3600 * 24
 )
 
-// 已签发登录 JWT 的主体索引：jti => 主体+过期时间，用于按主体批量吊销
-var (
-	jwtIssuedMu sync.Mutex
-	jwtIssued   = make(map[string]jwtIssuedRecord)
-)
-
-type jwtIssuedRecord struct {
+type issuedRecord struct {
+	JTI       string
 	Subject   string
 	ExpiresAt int64
 }
 
-const jwtIssuedPurgeThreshold = 10000
+type Revocations interface {
+	RevokeBefore(username string) int64
+	RevokeUser(username string) error
+}
 
-var jwtNotBefore = time.Now().Unix()
-var jwtNotBeforeExemptClaims = []string{"webvpn_user"}
+type TokenManager struct {
+	mu          sync.Mutex
+	revoked     map[string]int64
+	issued      map[string]issuedRecord
+	notBefore   int64
+	revocations Revocations
+}
 
-const (
-	JwtAdminLoginTTLSec     = 3600 * 3      // 管理员登录 JWT：3 小时
-	JwtUserResetTTLSec      = 3600 * 24 * 3 // 用户重置/通知 JWT：3 天
-	JwtRevokeFallbackTTLSec = 3600 * 24     // 吊销时未知过期时间则保留 24 小时
-)
+// 管理 JWT 签发、校验与吊销状态
+func NewTokenManager(revocations ...Revocations) *TokenManager {
+	var rev Revocations
+	if len(revocations) > 0 {
+		rev = revocations[0]
+	}
+	return &TokenManager{
+		revoked:     make(map[string]int64),
+		issued:      make(map[string]issuedRecord),
+		notBefore:   time.Now().Unix(),
+		revocations: rev,
+	}
+}
 
-// 吊销指定 jti，expiresAt 为该 JWT 过期时间（0 表示未知则保留 24h）
-func RevokeJwt(jti string, expiresAt int64) {
-	if jti == "" {
+// 吊销指定 jti，expiresAt 为过期时间，0 表示未知
+func (m *TokenManager) Revoke(jti string, expiresAt int64) {
+	if m == nil || jti == "" {
 		return
 	}
 	now := time.Now().Unix()
 	if expiresAt <= 0 {
-		expiresAt = now + JwtRevokeFallbackTTLSec
+		expiresAt = now + RevokeFallbackTTL
 	}
-	jwtMu.Lock()
-	for k, exp := range jwtRevoked {
+	m.mu.Lock()
+	for k, exp := range m.revoked {
 		if exp < now {
-			delete(jwtRevoked, k)
+			delete(m.revoked, k)
 		}
 	}
-	jwtRevoked[jti] = expiresAt
-	jwtMu.Unlock()
+	m.revoked[jti] = expiresAt
+	m.mu.Unlock()
 }
 
-// 吊销整条 JWT（解析出 jti 后吊销），用于登出等场景
-func RevokeJwtToken(tokenString string) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
-		return []byte(base.GetCfg().JwtSecret), nil
-	})
+// 解析 token 并按 jti 吊销
+func (m *TokenManager) RevokeToken(tokenString string) {
+	if m == nil {
+		return
+	}
+	claims, err := m.parse(tokenString)
 	if err != nil {
 		return
 	}
-	if claims, ok := token.Claims.(jwt.MapClaims); ok {
-		if jti, _ := claims["jti"].(string); jti != "" {
-			exp, _ := claims["exp"].(float64)
-			RevokeJwt(jti, int64(exp))
-		}
+	jti, _ := claims["jti"].(string)
+	if jti != "" {
+		exp, _ := claims["exp"].(float64)
+		m.Revoke(jti, int64(exp))
 	}
 }
 
-// 登记已签发的登录 JWT（按主体索引），供改密/停用时批量吊销；
-// 仅登录令牌需要登记，短期挑战令牌不登记
-func RegisterJwt(subject, tokenString string) {
-	if subject == "" || tokenString == "" {
+// 登记已签发的登录令牌，仅登录令牌需要登记
+func (m *TokenManager) Register(subject, tokenString string) {
+	if m == nil || subject == "" || tokenString == "" {
 		return
 	}
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
-		return []byte(base.GetCfg().JwtSecret), nil
-	})
+	claims, err := m.parse(tokenString)
 	if err != nil {
-		return
-	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
 		return
 	}
 	jti, _ := claims["jti"].(string)
@@ -97,133 +101,172 @@ func RegisterJwt(subject, tokenString string) {
 	}
 	exp, _ := claims["exp"].(float64)
 
-	jwtIssuedMu.Lock()
-	jwtIssued[jti] = jwtIssuedRecord{Subject: subject, ExpiresAt: int64(exp)}
-	if len(jwtIssued) > jwtIssuedPurgeThreshold {
+	m.mu.Lock()
+	m.issued[jti] = issuedRecord{JTI: jti, Subject: subject, ExpiresAt: int64(exp)}
+	if len(m.issued) > 10000 {
 		now := time.Now().Unix()
-		for k, rec := range jwtIssued {
+		for key, rec := range m.issued {
 			if rec.ExpiresAt < now {
-				delete(jwtIssued, k)
+				delete(m.issued, key)
 			}
 		}
 	}
-	jwtIssuedMu.Unlock()
+	m.mu.Unlock()
 }
 
-// 批量吊销某主体全部未过期 JWT（含当前会话，无法区分"当前"与"被窃"令牌）
-func RevokeSubjectJwt(subject string) int {
-	if subject == "" {
+// 返回用户吊销阈值
+func (m *TokenManager) RevokeBefore(username string) int64 {
+	if m == nil || m.revocations == nil || username == "" {
 		return 0
 	}
-	type revokeItem struct {
-		jti string
-		exp int64
-	}
-	var items []revokeItem
+	return m.revocations.RevokeBefore(username)
+}
 
-	jwtIssuedMu.Lock()
+// 吊销主体全部令牌并抬高持久化阈值
+func (m *TokenManager) RevokeSubject(subject string) (int, error) {
+	if m == nil || subject == "" {
+		return 0, nil
+	}
+
+	var revErr error
+	if m.revocations != nil {
+		revErr = m.revocations.RevokeUser(subject)
+	}
+
+	m.mu.Lock()
+	items := m.takeIssued(subject)
+	m.mu.Unlock()
+	for _, item := range items {
+		m.Revoke(item.JTI, item.ExpiresAt)
+	}
+	return len(items), revErr
+}
+
+// 吊销多个主体全部令牌并抬高持久化阈值
+func (m *TokenManager) RevokeSubjects(subjects []string) error {
+	var firstErr error
+	for _, subject := range subjects {
+		if _, err := m.RevokeSubject(subject); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (m *TokenManager) takeIssued(subject string) []issuedRecord {
 	now := time.Now().Unix()
-	for jti, rec := range jwtIssued {
+	var items []issuedRecord
+	for jti, rec := range m.issued {
 		if rec.ExpiresAt < now {
-			delete(jwtIssued, jti)
+			delete(m.issued, jti)
 			continue
 		}
 		if rec.Subject == subject {
-			items = append(items, revokeItem{jti: jti, exp: rec.ExpiresAt})
-			delete(jwtIssued, jti)
+			items = append(items, rec)
+			delete(m.issued, jti)
 		}
 	}
-	jwtIssuedMu.Unlock()
-
-	for _, it := range items {
-		RevokeJwt(it.jti, it.exp)
-	}
-	return len(items)
+	return items
 }
 
-func SetJwtData(data map[string]any, expiresAt int64) (string, error) {
+// 签发令牌
+func (m *TokenManager) Issue(data map[string]any, expiresAt int64) (string, error) {
 	jti := utils.RandomRunes(16)
-	jwtData := jwt.MapClaims{"exp": expiresAt, "jti": jti, "iat": time.Now().Unix()}
-	maps.Copy(jwtData, data)
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwtData)
-
+	claims := jwt.MapClaims{"exp": expiresAt, "jti": jti, "iat": time.Now().Unix()}
+	maps.Copy(claims, data)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString([]byte(base.GetCfg().JwtSecret))
 }
 
-// 从 JWT 字符串解析 jti（用于吊销），解析失败返回空串
-func JtiOf(tokenString string) (string, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
-		return []byte(base.GetCfg().JwtSecret), nil
-	})
+// 取令牌中的 jti
+func (m *TokenManager) JTI(tokenString string) (string, error) {
+	claims, err := m.parse(tokenString)
 	if err != nil {
 		return "", err
 	}
-	if claims, ok := token.Claims.(jwt.MapClaims); ok {
-		if jti, _ := claims["jti"].(string); jti != "" {
-			return jti, nil
-		}
+	if jti, _ := claims["jti"].(string); jti != "" {
+		return jti, nil
 	}
 	return "", errors.New("JWT 无 jti")
 }
 
-// 从 WebVPN 会话 JWT 解析 webvpn_user（全量登出时定位索引）
-func UsernameOf(tokenString string) (string, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
-		return []byte(base.GetCfg().JwtSecret), nil
-	})
+// 取 WebVPN 令牌中的用户名
+func (m *TokenManager) Username(tokenString string) (string, error) {
+	claims, err := m.parse(tokenString)
 	if err != nil {
 		return "", err
 	}
-	if claims, ok := token.Claims.(jwt.MapClaims); ok {
-		if u, _ := claims["webvpn_user"].(string); u != "" {
-			return u, nil
-		}
+	if username, _ := claims["webvpn_user"].(string); username != "" {
+		return username, nil
 	}
 	return "", errors.New("JWT 无 webvpn_user")
 }
 
-func GetJwtData(jwtToken string) (map[string]any, error) {
-	token, err := jwt.Parse(jwtToken, func(token *jwt.Token) (any, error) {
-		// 签发侧固定 HS256，验证侧强制只接受 HS256
+// 读取并校验令牌数据
+func (m *TokenManager) Get(tokenString string) (map[string]any, error) {
+	if m == nil {
+		return nil, errors.New("令牌管理器未初始化")
+	}
+	claims, err := m.parse(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if jti, _ := claims["jti"].(string); jti != "" {
+		m.mu.Lock()
+		_, revoked := m.revoked[jti]
+		m.mu.Unlock()
+		if revoked {
+			return nil, errors.New("JWT 已吊销")
+		}
+	}
+	subject := jwtSubject(claims)
+	if subject != "" {
+		if before := m.RevokeBefore(subject); before > 0 {
+			if iat, _ := claims["iat"].(float64); int64(iat) <= before {
+				return nil, errors.New("JWT 已吊销")
+			}
+		}
+	}
+	exempt := subject != "" && subjectClaimsExist(claims, "webvpn_user")
+	if !exempt {
+		if iat, _ := claims["iat"].(float64); int64(iat) < m.notBefore {
+			return nil, errors.New("JWT 已吊销")
+		}
+	}
+	return claims, nil
+
+}
+
+func jwtSubject(claims jwt.MapClaims) string {
+	for _, key := range []string{"webvpn_user", "webvpn_grant_user", "portal_user", "admin_user", "otp_user"} {
+		if value, _ := claims[key].(string); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func subjectClaimsExist(claims jwt.MapClaims, key string) bool {
+	value, _ := claims[key].(string)
+	return value != ""
+}
+
+func (m *TokenManager) parse(tokenString string) (jwt.MapClaims, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
 		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, fmt.Errorf("不支持的签名算法: %v", token.Header["alg"])
 		}
 		return []byte(base.GetCfg().JwtSecret), nil
 	})
-
 	if err != nil || !token.Valid {
 		if err == nil {
 			err = errors.New("JWT token 无效")
 		}
 		return nil, err
 	}
-
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
 		return nil, errors.New("data is parse err")
 	}
-
-	if jti, _ := claims["jti"].(string); jti != "" {
-		jwtMu.Lock()
-		_, revoked := jwtRevoked[jti]
-		jwtMu.Unlock()
-		if revoked {
-			return nil, errors.New("JWT 已吊销")
-		}
-	}
-
-	exempt := false
-	for _, key := range jwtNotBeforeExemptClaims {
-		if v, _ := claims[key].(string); v != "" {
-			exempt = true
-			break
-		}
-	}
-	if !exempt {
-		if iat, _ := claims["iat"].(float64); int64(iat) < jwtNotBefore {
-			return nil, errors.New("JWT 已吊销")
-		}
-	}
-
 	return claims, nil
 }

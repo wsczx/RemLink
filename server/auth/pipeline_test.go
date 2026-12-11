@@ -56,7 +56,7 @@ func resumePipeline(ctx *Context, profile GroupAuthProfile, state PipelineState)
 	if err != nil {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
-	ctx.passedSteps = state.PassedSteps
+	ctx.SetPassedSteps(state.PassedSteps)
 	result, err := pipeline.Resume(ctx, state.StepIdx)
 	return buildResult(ctx, result, err, pipeline, state.StepIdx)
 }
@@ -65,8 +65,6 @@ func buildResult(ctx *Context, result StepResult, err error, pipeline *Pipeline,
 	pr := &PipelineResult{
 		Result:      result,
 		Err:         err,
-		Username:    ctx.Conn.Username,
-		GroupName:   ctx.Conn.GroupName,
 		Info:        ctx.LogInfo(),
 		PrevStepIdx: prevStepIdx,
 	}
@@ -74,10 +72,7 @@ func buildResult(ctx *Context, result StepResult, err error, pipeline *Pipeline,
 		if c := pipeline.GetChallenger(); c != nil {
 			pr.Challenge = c.Challenge()
 		}
-		pr.State = PipelineState{
-			StepIdx:     pipeline.ChallengeStep(),
-			PassedSteps: ctx.passedSteps,
-		}
+		ctx.SetStepIdx(pipeline.ChallengeStep())
 	}
 	return pr
 }
@@ -180,13 +175,13 @@ func TestResume_ContinueAfterPending(t *testing.T) {
 	ast.NotNil(result1)
 	ast.Equal(StepPending, result1.Result)
 	ast.NotNil(result1.Challenge)
-	ast.Equal(1, result1.State.StepIdx)
-	ast.Equal("testuser", result1.Username)
-	ast.Equal("testgroup", result1.GroupName)
+	ast.Equal(1, ctx1.StepIdx())
+	ast.Equal("testuser", ctx1.Conn.Username)
+	ast.Equal("testgroup", ctx1.Conn.GroupName)
 
 	// 恢复：从 StepIdx=1 继续（mock_pending 仍返回 StepPending）
 	ctx2 := &Context{Conn: ConnInfo{Username: "testuser", GroupName: "testgroup"}}
-	result2 := resumePipeline(ctx2, profile, result1.State)
+	result2 := resumePipeline(ctx2, profile, PipelineState{StepIdx: ctx1.StepIdx()})
 
 	ast.NotNil(result2)
 	ast.Equal(StepPending, result2.Result)
@@ -265,8 +260,8 @@ func TestPipelineResult_UsernamePropagation(t *testing.T) {
 
 	ast.NotNil(result)
 	ast.Equal(StepPass, result.Result)
-	ast.Equal("zhangsan", result.Username)
-	ast.Equal("技术部", result.GroupName)
+	ast.Equal("zhangsan", ctx.Conn.Username)
+	ast.Equal("技术部", ctx.Conn.GroupName)
 	ast.Equal("认证日志信息", result.Info)
 }
 

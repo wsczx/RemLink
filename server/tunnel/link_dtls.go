@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func LinkDTLS(conn net.Conn, cSess *session.ConnSession) {
@@ -30,7 +29,7 @@ func LinkDTLS(conn net.Conn, cSess *session.ConnSession) {
 
 	dead := time.Second * time.Duration(cSess.CstpDpd+5)
 	readFn := func(pl *session.Payload) (int, error) {
-		if err := conn.SetReadDeadline(utils.NowSec().Add(dead)); err != nil {
+		if err := conn.SetReadDeadline(time.Now().Add(dead)); err != nil {
 			dSess.Close()
 			return 0, err
 		}
@@ -124,6 +123,6 @@ func (d *dtlsDecoder) handleData(pl *session.Payload, n int) bool {
 	if d.sess.PayloadInbound(pl) {
 		return true
 	}
-	d.sess.LastDataTime.Store(utils.NowSec().Unix())
+	d.sess.LastDataTime.Store(time.Now().Unix())
 	return false
 }

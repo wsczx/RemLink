@@ -7,21 +7,23 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 	"github.com/wsczx/remlink/webvpn"
 )
 
 type PortalService struct {
+	tokens        *jwt.TokenManager
 	forgotLimiter *portalForgotLimiter
 	resetTokens   *portalResetTokenStore
 	sessions      *session.SessionManager
 	authSessions  *AuthSessionManager
 	locks         *auth.LockManager
 	webvpn        *webvpn.WebVPNManager
-	sso           *SSOHandler
 	authSvc       *auth.Service
 	svc           *service.Service
+	audit         *service.AuditLog
 }
 
 type portalForgotLimiter struct {
@@ -35,17 +37,18 @@ type portalResetTokenStore struct {
 	inited bool
 }
 
-func NewPortalService(sessions *session.SessionManager, authSessions *AuthSessionManager, locks *auth.LockManager, webvpnMgr *webvpn.WebVPNManager, sso *SSOHandler, authSvc *auth.Service, svc *service.Service) *PortalService {
+func NewPortalService(services Services) *PortalService {
 	return &PortalService{
+		tokens:        services.Tokens,
 		forgotLimiter: &portalForgotLimiter{next: make(map[string]time.Time)},
 		resetTokens:   &portalResetTokenStore{used: make(map[string]int64)},
-		sessions:      sessions,
-		authSessions:  authSessions,
-		locks:         locks,
-		webvpn:        webvpnMgr,
-		sso:           sso,
-		authSvc:       authSvc,
-		svc:           svc,
+		sessions:      services.Sessions,
+		authSessions:  services.AuthSessions,
+		locks:         services.Locks,
+		webvpn:        services.Webvpn,
+		authSvc:       services.AuthSvc,
+		svc:           services.Service,
+		audit:         services.AuditLog,
 	}
 }
 

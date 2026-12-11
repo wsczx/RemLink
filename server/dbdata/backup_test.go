@@ -67,7 +67,7 @@ func TestGetTableSizes(t *testing.T) {
 		ast.NotEmpty(s.Group)
 		groups[s.Group]++
 	}
-	ast.Equal(10, groups["business"])
+	ast.Equal(11, groups["business"])
 	ast.Equal(4, groups["log"])
 	ast.Equal(4, groups["stats"])
 }

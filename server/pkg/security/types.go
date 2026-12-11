@@ -61,7 +61,7 @@ func (e EncryptedString) IsPlaceholder() bool {
 
 // 返回脱敏值 "******"
 func (e EncryptedString) Masked() EncryptedString {
-	return EncryptedString(mask.SecretStr(string(e)))
+	return EncryptedString(mask.Secret(string(e)))
 }
 
 // 自动加解密的泛型 JSON 类型

@@ -13,7 +13,6 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
-	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -475,7 +474,7 @@ func TestPortalResetPassword_Success(t *testing.T) {
 	err = dbdata.Users.SetUser(u)
 	ast.Nil(err)
 
-	token, err := jwt.SetJwtData(map[string]any{
+	token, err := testTokens.Issue(map[string]any{
 		"purpose": "portal_reset_password",
 		"user_id": float64(u.Id),
 		"jti":     "test-jti-123",
@@ -509,13 +508,13 @@ func TestPortalLogout(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{EnableUserPortal: true})
 
-	portalTok, err := jwt.SetJwtData(map[string]any{
+	portalTok, err := testTokens.Issue(map[string]any{
 		"portal_user": "alice",
 		"portal_type": "local",
 	}, time.Now().Add(time.Hour).Unix())
 	ast := assert.New(t)
 	ast.NoError(err)
-	_, err = jwt.GetJwtData(portalTok)
+	_, err = testTokens.Get(portalTok)
 	ast.NoError(err, "登出前门户 JWT 应有效")
 
 	req := httptest.NewRequest("POST", "/portal/logout", nil)
@@ -525,7 +524,7 @@ func TestPortalLogout(t *testing.T) {
 	testPortal.Logout(w, req)
 
 	ast.Equal(http.StatusOK, w.Code)
-	_, err = jwt.GetJwtData(portalTok)
+	_, err = testTokens.Get(portalTok)
 	ast.Error(err, "登出后门户 JWT 应被吊销")
 
 	cookies := w.Result().Cookies()

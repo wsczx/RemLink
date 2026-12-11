@@ -32,14 +32,3 @@ func TestIsPlaceholder(t *testing.T) {
 		t.Fatal("IsPlaceholder(\"realvalue\") = true, want false")
 	}
 }
-
-func TestSecretStr(t *testing.T) {
-	t.Parallel()
-	// SecretStr 与 Secret 行为一致
-	if got := SecretStr(""); got != "" {
-		t.Fatalf("SecretStr(\"\") = %q, want empty", got)
-	}
-	if got := SecretStr("x"); got != Placeholder {
-		t.Fatalf("SecretStr(\"x\") = %q, want %q", got, Placeholder)
-	}
-}

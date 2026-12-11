@@ -1,3 +1,5 @@
+当前状态以 `doc/refactor-acceptance.md` 为准；本文保留历史设计说明，冲突处以验收文档为准。
+
 # 认证模块开发者指南
 
 ## 架构概览
@@ -14,10 +16,10 @@ handler/auth_flow.go            ← AuthFlow 状态机（三端共用收口）�
     ▼
 auth/service.go                ← 编排层 Service（零 dbdata 依赖，取数一律走 ctx.Sources）：
     │                             装 Context → 加载组 → 解析 Profile → GetPipeline → Run/Resume
-    │                             挑战中间态（Context）由 ChallengeStore 按 token 保管
+    │                             认证状态保存在 auth.Context，由 handler.AuthSessionManager 按会话 ID 保管
     ▼
 auth/pipeline.go               ← GetPipeline(profile, sources)：工厂实例化 + Provider 配置注入
-    │                             Pipeline.Run(ctx) / Pipeline.Resume(ctx, from)：按序执行每个 Step
+    │                             Pipeline.Run(ctx) / Pipeline.Resume(ctx, stepIdx)：按序执行每个 Step
     ▼
 auth/{local,ldap,radius,cert,otp,sms,wxwork,feishu,dingtalk,admin}.go
     │                             ← 各认证器实现 Authenticator 接口（经 ctx.Sources 取数）
@@ -30,8 +32,8 @@ StepPass / StepPending / StepFail
 ```
 
 > **AuthFlow 收口（2026-08-11 落地）**：此前门户 / WebAuth / 原生 XML 三端各自写一套「跑管道 → `switch result.Result` 分发 → 统一锁计数 → `savePendingState`」，三份同构代码。现统一收口到 `handler/auth_flow.go` 的 `Flow`：
-> - `Flow.Run(w, r)`：首次认证，内部调 `authSvc.Authenticate(token, conn)` 后分发。
-> - `Flow.Resume(w, r, input)`：从挂起断点恢复，内部调 `authSvc.Resume(token, input)` 后分发。
+> - `Flow.Run(w, r)`：首次认证，内部调 `authSvc.Authenticate(ctx)` 后分发。
+> - `Flow.Resume(w, r, input)`：从挂起断点恢复，内部调 `authSvc.Resume(ctx, input)` 后分发。
 > - `Flow.Dispatch(w, r, result)`：**仅分发**一个已计算好的 `result`，**不重跑管道**——原生 XML 端点（`link_auth_pipeline.go`）在早已手动拿到 `result` 处使用，避免重复执行（曾因误用 Run/Resume 重跑导致 OTP 续验测试失败）。
 >
 > 三端只需在各自构造的 `Flow` 上提供 `OnPass`/`OnChallenge`/`OnFail` 三个回调，各自定义"通过动作"（建 VPN 会话 / 签门户 JWT / WebVPN 免登）与"挑战渲染"（XML / JSON）。**新增认证方法无需改 AuthFlow**：只在 `auth` 注册表登记新 step，管道自动编排，Flow 的分发与锁定逻辑零改动。
@@ -50,7 +52,7 @@ StepPass / StepPending / StepFail
 - 管道编排在核心 `auth` 内（`auth.Service`），取数只经 `ctx.Sources`（`Users`/`Groups`/`Providers`/`Certificates` 四个窄接口），不直接依赖 dbdata。
 - `dbdata` 侧的适配器在 `dbdata/sources.go`：`AuthUsers`/`AuthGroups`/`AuthProviders`/`AuthCertificates`。每个持有 `*DB`，方法体用这个 db 构造 Store 再转成 auth 类型；`dbdata.NewAuthSources(db)` 统一组装。`app` 只调这个工厂，不碰适配器类型。
 - 这套接口既让 auth 单测能用 fake 替换数据源，也让不同 DB 实例各自拿到一套数据源。传 `nil` 时回退全局 Store（兼容零值构造），已构造的适配器不会被后续 `SetDB()` 串走。
-- **handler 只认识 `auth.Service`**：handler 生产代码不出现 `auth.Context` / `auth.Sources`（`grep -rn "auth\.Context\|auth\.Sources" handler/` 为零）。认证中间态（连接信息、用户信息、各认证器中间态、管道断点）由 `auth` 域按 **挑战 token** 保管，handler 只持有 token 与渲染所需的连接快照。
+- **handler 只做请求与编排**：认证状态保存在 `auth.Context`，由 `AuthSessionManager` 按会话 ID 持有；handler 不散落写状态字段。
 
 ### 核心 auth 包文件职责
 
@@ -60,8 +62,7 @@ StepPass / StepPending / StepFail
 | `types.go`                                                                                       | 契约返回类型：`LoginUser`（认证域消费的用户快照）、`GroupInfo`                                                                                                                                                                                    |
 | `context.go`                                                                                     | `ConnInfo`/`UserInfo`/`Context`（含 `Sources` 字段）与上下文访问器（域内专用，handler 不可见）                                                                                                                                                  |
 | `service.go`                                                                                     | 对外门面 `Service`：`Authenticate`/`Resume`/`NewChallenge`/`CompleteSSO`/`BeginSSO`/`SSOPending`/`SSOIdentity`/`PeerCert`/`CertIdentity`/`ReloadUser`/`UserInfo`/`HasChallenge`/`SSOType`/`CertAutoAuth`/`SSOBrowserMode`/`Cleanup` |
-| `challenge_store.go`                                                                              | 挑战中间态存储：token → `Context`，TTL 5 分钟，惰性过期 + 保存时清理                                                                                                              |
-| `pipeline.go`                                                                                    | 管道引擎：`StepResult`/`Authenticator`/`Challenger`/`NopChallenger`、`Pipeline` 类型、`GetPipeline`、`Run`/`Resume`/`runFrom`、`PipelineState`/`PipelineResult`                                                    |
+| `pipeline.go`                                                                                    | 管道引擎：`StepResult`/`Authenticator`/`Challenger`/`NopChallenger`、`Pipeline` 类型、`GetPipeline`、`Run`/`Resume`/`runAt`、`PipelineResult`                                                                |
 | `challenge.go`                                                                                   | 挑战状态机：`ChallengeType`/`ChallengeInfo` 与各步骤私有状态（`OTPState`/`SMSState`/`RADIUSState`/`SSOState`）                                                                                                                                    |
 | `registry.go`                                                                                    | 认证器工厂注册表：`Register`/`GetFactory`/`IsRegistered`/`RegisteredNames`/`IsSSOType`                                                                                                                                                    |
 | `config.go`                                                                                       | `GroupAuthProfile`/`AuthMethodConfig`、`ParseAuthProfile`、`GetProviderConfigFromMap`、Profile 合法性校验                                                                                                                                   |
@@ -399,7 +400,7 @@ func (a *DingtalkAuth) Challenge() *ChallengeInfo {
               │   含 otp 且首步非 local 时预载 UserInfo
               │
               ▼
-        pipeline.Run/Resume  ← GetPipeline + runFrom
+        pipeline.Run/Resume  ← GetPipeline + runAt
               │
    ┌──────────┼──────────┐
    ▼          ▼          ▼
@@ -468,7 +469,7 @@ StepFail   StepPending  StepPass（所有步骤通过 + 身份一致性校验）
 
 LockManager 按 username+ip 维度单一计数，不区分认证方法。多步管道（如 `[ldap, otp]`）中，密码阶段和 OTP 阶段共享同一个计数器。为避免密码阶段耗掉的额度挤占 OTP 阶段，在**首次挑战**（前序凭据通过、进入挑战阶段）时调用 `lockManager.Success` 重置计数，给后续挑战阶段一个独立的计数窗口。
 
-挑战码错误时，通过 `PipelineResult.IsChallengeRetry()` 判断是否原地踏步（`StepPending && State.StepIdx == PrevStepIdx`），只有原地踏步才计入 `Fail`。推进到下一挑战阶段不算失败。
+挑战码错误时，通过 `PipelineResult.IsRetry(ctx)` 判断是否原地踏步（`StepPending && ctx.StepIdx() == PrevStepIdx`），只有原地踏步才计入 `Fail`。推进到下一挑战阶段不算失败。
 
 ---
 
@@ -502,7 +503,7 @@ GetProviderConfigFromMap 反序列化到认证器实例
 - **工厂注册**：每个认证器在 `auth/providers.go` 的 `providers` 列表登记一项，由 `app.Init` 调 `auth.Registry.RegisterBuiltin()` 显式注册；新增认证器需改这一处，不会因包加载产生副作用。
 - **配置解耦**：认证器不关心配置从哪来（数据库/文件），由 `GetPipeline` 经 `ctx.Sources.Providers` 注入。
 - **取数收敛到 `ctx.Sources`**：核心 `auth`（含编排层 `auth.Service`）不直接依赖 `dbdata`；所有用户/组/Provider/证书取数都走 `ctx.Sources` 的四个窄接口（`Users`/`Groups`/`Providers`/`Certificates`），dbdata 侧以适配器实现（`dbdata/sources.go`），由 `dbdata.NewAuthSources(db)` 组装。
-- **并发安全**：认证器实例在 `GetPipeline` 时创建一次，管道单次执行中复用。认证器本身不持有可变状态；跨请求共享的东西用进程级实例（OTP 限流用 `defaultLimiter`，防重放用 `defaultChecker`，都在 `otp.go`），同一个挑战 token 的恢复由 `ChallengeStore.Lock(token)` 串行化。
+- **并发安全**：认证器实例在 `GetPipeline` 时创建一次，管道单次执行中复用。认证器本身不持有可变状态；跨请求共享的东西用进程级实例（OTP 限流用 `defaultLimiter`，防重放用 `defaultChecker`，都在 `otp.go`），同一个挑战会话的恢复由 `AuthSessionManager.Lock(id)` 串行化。
 - **handler 边界**：handler 只负责 XML/JSON 解析、会话管理（`AuthSession`/`SessionStore`）、构造 `Flow` 并注入三端回调（`OnPass`/`OnChallenge`/`OnFail`）、渲染响应。**「跑管道 → 按结果分发 → 统一锁定计数 → 存挑战断点」已由 `handler/auth_flow.go` 的 AuthFlow 统一收口**，三端不再各自写分发；认证编排逻辑仍全部在 `auth` 包内（`auth.Service`）。
 
 ### 会话层（handler 侧）
@@ -560,25 +561,22 @@ handler（三端）                 auth.Service（门面）              auth�
 ```
 
 - **Service 只做编排**：每个方法都是「装 Context → 调管道/状态机 → 返回结果」的薄壳，密码校验、证书解析等逻辑仍在认证器与管道内。
-- **Context 是域内状态机**：连接信息、用户信息、OTP/SMS/RADIUS/SSO 中间态、管道断点都在 `Context` 里；谁存 `Context` 谁就得碰它，所以它留在域内，由 `ChallengeStore` 按 token 保管。
+- **Context 是域内状态机**：连接信息、用户信息、OTP/SMS/RADIUS/SSO 中间态、管道断点都在 `Context` 里；谁存 `Context` 谁就得碰它，由 `AuthSessionManager` 按会话 ID 保管。
 - **token 即断点句柄**：`PipelineResult.Token` 是挑战 token，handler 用它作会话 ID（cookie 的 `auth-session-id`、门户的 `session_id`、WebAuth 的 `state`），下次凭它 `Resume`。
 
 ### 方法清单（按 handler 真实消费方定，不预支）
 
 | 方法 | 消费方 | 作用 |
 | --- | --- | --- |
-| `Authenticate(token, conn)` | 三端 | 首次认证；`StepPending` 时返回挑战 token |
-| `Resume(token, input, opts...)` | 三端 | 断点恢复：取回中间态 → 应用输入 → 复核用户 → 从断点续跑 |
-| `NewChallenge(token, conn)` | WebAuth 入口 | 登记挑战上下文（保留客户端证书供后续证书认证） |
-| `HasChallenge(token)` | WebAuth 步骤 | 区分首次认证与断点恢复 |
-| `PeerCert(token)` | WebAuth | 取回客户端证书与 TLS 状态 |
+| `Authenticate(ctx)` | 三端 | 首次认证；`StepPending` 时返回挑战 token |
+| `Resume(ctx, input, id)` | 三端 | 断点恢复：取回中间态 → 应用输入 → 复核用户 → 从断点续跑 |
+| `PeerCert(ctx)` | WebAuth | 取回客户端证书与 TLS 状态 |
 | `CertIdentity(cert)` | 原生端 / WebAuth | 从证书提取用户与组名 |
 | `BeginSSO` / `SSOPending` / `CompleteSSO` / `SSOIdentity` | SSO 链路 | SSO 待回调会话的登记、读取、完成与身份取出 |
 | `MarkWebAuthDone` / `WebAuthDone` | WebAuth 完成链路 | WebAuth 完成标记的读写 |
-| `ReloadUser(token)` / `UserInfo(token)` | 强制改密 | 改密后以数据库为准刷新用户信息 |
-| `SMSPhone(token)` / `SetSMSPhone(token, phone)` | WebAuth 短信挑战 | 手机号的读写 |
+| `ReloadUser(ctx)` / `UserInfo(ctx)` | 强制改密 | 改密后以数据库为准刷新用户信息 |
+| `SMSPhone(ctx)` / `SetSMSPhone(ctx, phone)` | WebAuth 短信挑战 | 手机号的读写 |
 | `SSOType` / `CertAutoAuth` / `SSOBrowserMode` | 三端 | 组能力查询 |
-| `Cleanup()` | 运维 | 清理过期挑战 |
 
 ### 挑战输入路由
 

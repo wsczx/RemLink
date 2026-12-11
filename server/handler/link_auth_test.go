@@ -15,6 +15,7 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
+	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 	"github.com/wsczx/remlink/tunnel"
@@ -32,6 +33,7 @@ var (
 	testSources     *auth.Sources
 	testAuthSvc     *auth.Service
 	testSSO         *SSOHandler
+	testTokens      *jwt.TokenManager
 	testWebAuth     *WebAuthService
 	testLinkAuth    *LinkAuthService
 	testPortal      *PortalService
@@ -53,24 +55,29 @@ func TestMain(m *testing.M) {
 	testSessions = session.NewSessionManager(nil)
 	testAuthSession = NewAuthSessionManager()
 	testLocks = auth.NewLockManager()
-	testWebvpn = webvpn.NewManager()
-	testSSO = NewSSOHandler(testAuthSession, testAuthSvc)
-	testSvc = service.New(nil, testSessions)
-	testWebAuth = NewWebAuthService(testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc, testSvc)
-	testLinkAuth = NewLinkAuthService(testSessions, testAuthSession, testLocks, testWebAuth, testAuthSvc, testSvc, nil)
-	testPortal = NewPortalService(testSessions, testAuthSession, testLocks, testWebvpn, testSSO, testAuthSvc, testSvc)
-	testSSO.UsePortal(testPortal)
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
+	testWebvpn = webvpn.NewManager(testTokens, dbdata.NewUserStore(nil))
+	testSvc = service.New(testAuthSvc, nil, testSessions, testTokens, testWebvpn.Users(), testWebvpn.Session())
 	testServices = Services{
+		AuthSvc:      testAuthSvc,
+		AuditLog:     service.NewAuditLog(),
+		Tokens:       testTokens,
 		AccessAudit:  tunnel.NewAccessAudit(testSessions, nil),
 		Sessions:     testSessions,
 		Locks:        testLocks,
 		Webvpn:       testWebvpn,
 		AuthSessions: testAuthSession,
-		Portal:       testPortal,
-		LinkAuth:     testLinkAuth,
-		WebAuth:      testWebAuth,
-		SSO:          testSSO,
+		Service:      testSvc,
 	}
+	testSSO = NewSSOHandler(testServices)
+	testServices.SSO = testSSO
+	testWebAuth = NewWebAuthService(testServices)
+	testServices.WebAuth = testWebAuth
+	testLinkAuth = NewLinkAuthService(testServices)
+	testServices.LinkAuth = testLinkAuth
+	testPortal = NewPortalService(testServices)
+	testServices.Portal = testPortal
+	testSSO.SetSSOLoginDone(testPortal.FinishSSOLogin)
 	os.Exit(m.Run())
 }
 

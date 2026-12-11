@@ -46,7 +46,7 @@ func (s *LinkAuthService) OTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	username := sessionData.Conn.Username
+	username := sessionData.Ctx.Conn.Username
 
 	// 锁定状态判断
 	if !s.locks.Check(username, r.RemoteAddr) {
@@ -63,6 +63,7 @@ func (s *LinkAuthService) OTP(w http.ResponseWriter, r *http.Request) {
 		RemoteAddr: r.RemoteAddr,
 		TLS:        r.TLS,
 	}
-	result := s.authSvc.Resume(sessionID, input, nil)
+	defer s.authSessions.Lock(sessionID)()
+	result := s.authSvc.Resume(sessionData.Ctx, input, nil)
 	s.handlePipelineResult(w, r, result, sessionData)
 }

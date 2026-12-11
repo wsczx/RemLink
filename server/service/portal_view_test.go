@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 )
@@ -112,14 +113,16 @@ func TestIssuePortalToken(t *testing.T) {
 	ast.NoError(err)
 	ast.NotEmpty(token)
 
-	data, err := jwt.GetJwtData(token)
+	data, err := testTokens.Get(token)
 	ast.NoError(err)
 	ast.Equal("token-user", data["portal_user"])
 	ast.Equal("local", data["portal_type"])
 	ast.Equal(float64(7), data["portal_user_id"])
 
 	// 令牌应已登记，改密/停用时可批量吊销
-	ast.GreaterOrEqual(jwt.RevokeSubjectJwt("token-user"), 1)
+	n, err := testTokens.RevokeSubject("token-user")
+	ast.NoError(err)
+	ast.GreaterOrEqual(n, 1)
 }
 
 func TestPreparePortalLogin(t *testing.T) {
@@ -155,4 +158,60 @@ func TestPreparePortalLoginPropagatesStateError(t *testing.T) {
 	pre, err := testSvc.PreparePortalLogin("precheck-expired")
 	ast.Nil(pre)
 	ast.EqualError(err, "用户已过期")
+}
+
+type testGrantIssuer struct {
+	user   *dbdata.User
+	portal string
+	client string
+}
+
+func (g *testGrantIssuer) IssueGrantToken(user *dbdata.User, portalJTI, clientIP string) (string, error) {
+	g.user, g.portal, g.client = user, portalJTI, clientIP
+	return "grant-token", nil
+}
+
+func TestLoginByWebAuthOrchestration(t *testing.T) {
+	setupServiceTest(t)
+	ast := assert.New(t)
+
+	group := seedUserGroup(t, "webauth-orchestration")
+	user := &dbdata.User{Username: "webauth-user", Status: 1, Type: "local", Groups: []string{group}}
+	ast.NoError(dbdata.Users.SetUser(user))
+
+	grants := &testGrantIssuer{}
+	svc := &Service{
+		tokens:       jwt.NewTokenManager(nil),
+		users:        dbdata.NewUserStore(nil),
+		webvpnGrants: grants,
+	}
+
+	base.UpdateCfg(func(cfg *base.ServerConfig) { cfg.WebVpnDomain = "vpn.example.com" })
+	result, err := svc.LoginByWebAuth("webauth-user", group, "1.2.3.4")
+	ast.NoError(err)
+	ast.NotEmpty(result.PortalToken)
+	ast.Equal("grant-token", result.WebVPNGrant)
+	ast.Equal("webauth-user", grants.user.Username)
+	ast.Equal("1.2.3.4", grants.client)
+	ast.NotEmpty(grants.portal)
+
+	portalData, err := svc.tokens.Get(result.PortalToken)
+	ast.NoError(err)
+	ast.Equal("webauth-user", portalData["portal_user"])
+}
+
+func TestResolveSSOUserProjectsAuthGroup(t *testing.T) {
+	setupServiceTest(t)
+	ast := assert.New(t)
+
+	group := seedUserGroup(t, "sso-user-projection")
+	svc := &Service{users: dbdata.NewUserStore(nil)}
+	user, err := svc.ResolveSSOUser("sso-new-user", "wxwork", group)
+	ast.NoError(err)
+	ast.Equal("wxwork", user.Type)
+	ast.Equal([]string{group}, user.Groups)
+
+	active, err := svc.ActiveUserByUsername("missing-webauth-user")
+	ast.Error(err)
+	ast.Nil(active)
 }

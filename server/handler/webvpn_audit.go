@@ -26,14 +26,14 @@ func newAuditRecord(user *dbdata.User, app *dbdata.WebVpnApp, host string) *webV
 }
 
 // 包装 ModifyResponse，在响应返回后投递审计记录
-func withAudit(next func(*http.Response) error, rec *webVpnAuditRecord, audit *webvpn.AuditBatcher, rw *webVpnRespWriter) func(*http.Response) error {
+func withAudit(next func(*http.Response) error, rec *webVpnAuditRecord, mgr *webvpn.WebVPNManager, rw *webVpnRespWriter) func(*http.Response) error {
 	return func(resp *http.Response) error {
 		if next != nil {
 			if err := next(resp); err != nil {
 				return err
 			}
 		}
-		audit.Log(dbdata.WebVpnAudit{
+		mgr.LogAudit(dbdata.WebVpnAudit{
 			Username:   rec.user.Username,
 			GroupName:  rec.group,
 			AppName:    rec.app.Name,
@@ -51,9 +51,9 @@ func withAudit(next func(*http.Response) error, rec *webVpnAuditRecord, audit *w
 }
 
 // 给反代响应补 CORS 头：仅当入站带 Origin（浏览器跨域实际请求）时补，与预检一致
-func withCORS(next func(*http.Response) error, r *http.Request, app *dbdata.WebVpnApp) func(*http.Response) error {
+func withCORS(mgr *webvpn.WebVPNManager, next func(*http.Response) error, r *http.Request, app *dbdata.WebVpnApp) func(*http.Response) error {
 	origin := r.Header.Get("Origin")
-	if origin == "" || (!webVpnSameOrigin(r) && !dbdata.WebVpn.CorsOriginAllowed(app, origin)) {
+	if origin == "" || (!webVpnSameOrigin(r) && !mgr.CorsOriginAllowed(app, origin)) {
 		return next
 	}
 	return func(resp *http.Response) error {
