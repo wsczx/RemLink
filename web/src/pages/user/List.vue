@@ -321,12 +321,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import userLabel from "@/mixins/userLabel";
 
 export default {
   name: "UserList",
-  mixins: [userLabel],
+  mixins: [userLabel, common],
   created() {
     this.$emit('update:route_path', this.$route.path)
     this.$emit('update:route_name', ['用户管理', '用户列表'])

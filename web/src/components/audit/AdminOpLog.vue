@@ -51,9 +51,11 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 
 export default {
+  mixins: [common],
   name: "AdminOpLog",
   data() {
     return {

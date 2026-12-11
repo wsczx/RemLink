@@ -209,10 +209,12 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from 'axios'
 import { applyBrandToDocument } from "../plugins/brand"
 
 export default {
+  mixins: [common],
   name: 'WebAuth',
   data() {
     return {

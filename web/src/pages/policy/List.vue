@@ -370,11 +370,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import { fetchAllPages } from "../../plugins/fetch-all";
 import PolicyForm from "@/components/PolicyForm";
 
 export default {
+  mixins: [common],
   name: "PolicyList",
   components: { PolicyForm },
   created() {
@@ -923,16 +925,6 @@ export default {
         case 'monthly': return '/月';
         default: return '';
       }
-    },
-    tableDateFormat(row, column, cellValue) {
-      if (!cellValue) return '';
-      const d = new Date(cellValue);
-      return d.getFullYear() + '-' +
-        String(d.getMonth() + 1).padStart(2, '0') + '-' +
-        String(d.getDate()).padStart(2, '0') + ' ' +
-        String(d.getHours()).padStart(2, '0') + ':' +
-        String(d.getMinutes()).padStart(2, '0') + ':' +
-        String(d.getSeconds()).padStart(2, '0');
     },
   },
 }

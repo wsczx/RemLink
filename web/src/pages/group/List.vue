@@ -435,6 +435,7 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import draggable from 'vuedraggable'
 
@@ -444,6 +445,7 @@ const AUTH_LABELS = {
 };
 
 export default {
+  mixins: [common],
   name: "GroupList",
   components: { draggable },
   created() {

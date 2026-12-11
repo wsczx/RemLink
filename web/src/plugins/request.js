@@ -19,11 +19,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 function request(vm) {
-    // HTTP 请求拦截器
-    axios.interceptors.request.use(config => {
-        return config;
-    });
-
     // HTTP 响应拦截器
     // 统一处理 401 状态，token 过期的处理，清除token跳转login
     axios.interceptors.response.use(null, err => {

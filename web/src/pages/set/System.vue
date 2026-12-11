@@ -236,11 +236,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 
 export default {
+  mixins: [common],
   name: 'Monitor',
   created() {
     this.$emit('update:route_path', this.$route.path)

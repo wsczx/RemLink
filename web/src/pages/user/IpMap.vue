@@ -166,12 +166,13 @@
 </template>
 
 <script>
+import common from "@/mixins/common";
 import axios from "axios";
 import userLabel from "@/mixins/userLabel";
 
 export default {
   name: "IpMap",
-  mixins: [userLabel],
+  mixins: [userLabel, common],
   created() {
     this.$emit('update:route_path', this.$route.path)
     this.$emit('update:route_name', ['用户管理', 'IP映射'])
@@ -209,13 +210,6 @@ export default {
           }).then(() => this.handleDel(row)).catch(() => { });
           break;
       }
-    },
-    tableDateFormat(row, col, val) {
-      if (!val) return '';
-      const d = new Date(val);
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
-        String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' +
-        String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
     },
     getData(p) {
       this.loading = true;
