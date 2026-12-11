@@ -4,6 +4,8 @@
 
 先说结论：dev 把原来塞在 `handler` 和全局单例里的东西拆成了几个有明确边界的包。读起来比以前多跳几层，改起来比以前安全。
 
+在改状态、身份、会话、策略、缓存之前，先读 [架构边界、事实源与逻辑链路](/data/docs/architecture-boundaries.md)、[重写检查清单](/data/docs/rewrite-checklist.md) 和 [重构验收文档](/data/docs/refactor-acceptance.md)。前者定义事实源和链路，中间一份定义每轮重构纪律，最后一份是最终验收契约；任何“待验证”项都按未验收处理。
+
 ## 从入口看起
 
 `server/main.go` 很短，只做三件事：
@@ -71,7 +73,7 @@ func (a AuthUsers) Get(name string) (auth.LoginUser, error) {
 
 **停机顺序别乱改。** `App.Stop()` 先取消 context，关监听，再 `handler.Stop()`。`handler.Stop()` 里的顺序是：停后台 → `CloseAll()` 关闭所有 VPN 会话（触发流量结算和登出审计）→ `auditWg.Wait()` 等审计刷盘 → 清理防火墙/FakeDNS。关库在 `App.Run()` 的 defer，最后才发生。把 `auditWg.Wait()` 挪到关库之后就会丢审计。
 
-**挑战恢复按 token 串行。** `ChallengeStore.Lock(token)` 保证同一个 token 的 `Authenticate`/`Resume` 不会并发改同一个 `*Context`。新加恢复入口时别绕过这层锁。
+**恢复操作按会话 ID 串行。** `AuthSessionManager.Lock(sessionID)` 保证同一个会话的 `Authenticate`/`Resume` 不会并发改同一个 `Ctx`。新加恢复入口时别绕过这层锁，也不要把认证状态复制到 `AuthSession` 的新字段里。
 
 ## 前端
 
