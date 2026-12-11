@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO_PUBLIC="wsczx/RemLink"
-GITEE_REMOTE="${GITEE_REMOTE:-gitee}"
+GITEE_REMOTE="${GITEE_REMOTE:-RemLink}"
 ARCH="${ARCH:-linux/amd64,linux/arm64}"
 CN="${CN:-yes}"
 LATEST_TAG=0
@@ -119,7 +119,7 @@ fi
 
 git tag "v${VER}" "${COMMIT}" 2>/dev/null || git tag -f "v${VER}" "${COMMIT}" 2>/dev/null || true
 gh release create "v${VER}" -R "$REPO_PUBLIC" \
-  --target "v${VER}" \
+  --target "$COMMIT" \
   -t "RemLink v${VER}" -n "$body" artifact-dist/* \
   || die "GitHub Release 创建失败"
 log "GitHub: https://github.com/${REPO_PUBLIC}/releases/tag/v${VER}"
