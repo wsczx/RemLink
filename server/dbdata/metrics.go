@@ -2,30 +2,51 @@ package dbdata
 
 import (
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/wsczx/remlink/session"
 )
 
 // 会话统计投递
-type SessionMetrics struct{ stats *StatsInfo }
-
-func newSessionMetrics(db *DB) *SessionMetrics {
-	if db == nil {
-		return &SessionMetrics{stats: StatsInfoIns}
-	}
-	return &SessionMetrics{stats: NewStatsInfo(db)}
+type SessionMetrics struct {
+	stats    *StatsInfo
+	nodeIDMu sync.RWMutex
+	nodeID   string
 }
 
-func (s SessionMetrics) Update(save bool, sample session.StatsSample) {
+func (s *SessionMetrics) SetNodeID(id string) {
+	s.nodeIDMu.Lock()
+	s.nodeID = id
+	s.nodeIDMu.Unlock()
+}
+
+func newSessionMetrics(db *DB, nodeID ...string) *SessionMetrics {
+	id := ""
+	if len(nodeID) > 0 {
+		id = nodeID[0]
+	}
+	if db == nil {
+		return &SessionMetrics{stats: StatsInfoIns, nodeID: id}
+	}
+	return &SessionMetrics{stats: NewStatsInfo(db), nodeID: id}
+}
+
+func (s *SessionMetrics) Update(save bool, sample session.StatsSample) {
 	at := time.Unix(sample.At, 0)
 	n, _ := strconv.Atoi(sample.Online)
-	so := StatsOnline{Num: n, NumGroups: sample.NumGroups, CreatedAt: at}
-	sn := StatsNetwork{
-		Up: sample.Up, Down: sample.Down, UpGroups: sample.UpGroups, DownGroups: sample.DownGroups, CreatedAt: at,
+	nodeID := sample.NodeID
+	if nodeID == "" {
+		s.nodeIDMu.RLock()
+		nodeID = s.nodeID
+		s.nodeIDMu.RUnlock()
 	}
-	sc := StatsCpu{Percent: sample.CpuPercent, CreatedAt: at}
-	sm := StatsMem{Percent: sample.MemPercent, CreatedAt: at}
+	so := StatsOnline{NodeID: nodeID, Num: n, NumGroups: sample.NumGroups, CreatedAt: at}
+	sn := StatsNetwork{
+		NodeID: nodeID, Up: sample.Up, Down: sample.Down, UpGroups: sample.UpGroups, DownGroups: sample.DownGroups, CreatedAt: at,
+	}
+	sc := StatsCpu{NodeID: nodeID, Percent: sample.CpuPercent, CreatedAt: at}
+	sm := StatsMem{NodeID: nodeID, Percent: sample.MemPercent, CreatedAt: at}
 	s.stats.SetRealTime("online", so)
 	s.stats.SetRealTime("network", sn)
 	s.stats.SetRealTime("cpu", sc)

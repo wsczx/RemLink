@@ -1,0 +1,211 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/session"
+)
+
+type SessionIndexer struct {
+	nodeIDMu        sync.RWMutex
+	nodeID          string
+	sessions        *session.SessionManager
+	configHash      atomic.Value
+	events          chan sessionEvent
+	configRevision  atomic.Int64
+	wg              sync.WaitGroup
+	writesSuspended atomic.Bool
+}
+
+type sessionEvent struct {
+	token  string
+	closed bool
+}
+
+func NewSessionIndexer(nodeID string, sessions *session.SessionManager) *SessionIndexer {
+	return &SessionIndexer{nodeID: nodeID, sessions: sessions, events: make(chan sessionEvent, 1024)}
+}
+
+func (o *SessionIndexer) Start(ctx context.Context) {
+	o.wg.Add(1)
+	base.SafeGo(func() {
+		defer o.wg.Done()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev := <-o.events:
+				o.apply(ev)
+			case <-ticker.C:
+				o.syncOnline()
+			}
+		}
+	})
+}
+
+func (o *SessionIndexer) Added(token string) {
+	if token == "" {
+		return
+	}
+	select {
+	case o.events <- sessionEvent{token: token}:
+	default:
+		base.Warn("集群会话索引队列已满:", token)
+	}
+}
+
+func (o *SessionIndexer) Closed(token string) {
+	if token == "" {
+		return
+	}
+	select {
+	case o.events <- sessionEvent{token: token, closed: true}:
+	default:
+	}
+}
+
+func (o *SessionIndexer) ConfigRevision() int64 { return o.configRevision.Load() }
+func (o *SessionIndexer) SetConfigRevision(v int64) {
+	o.configRevision.Store(v)
+}
+
+func (o *SessionIndexer) ConfigHash() string {
+	if v := o.configHash.Load(); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+
+func (o *SessionIndexer) SetConfigHash(v string) { o.configHash.Store(v) }
+
+func (o *SessionIndexer) NodeID() string {
+	o.nodeIDMu.RLock()
+	defer o.nodeIDMu.RUnlock()
+	return o.nodeID
+}
+
+func (o *SessionIndexer) SetNodeID(id string) {
+	o.nodeIDMu.Lock()
+	o.nodeID = id
+	o.nodeIDMu.Unlock()
+}
+
+func (o *SessionIndexer) Suspend() { o.writesSuspended.Store(true) }
+func (o *SessionIndexer) Resume()  { o.writesSuspended.Store(false) }
+
+func (o *SessionIndexer) apply(ev sessionEvent) {
+	if o.writesSuspended.Load() {
+		return
+	}
+	if ev.closed {
+		if err := dbdata.ClusterSessions.Close(ev.token); err != nil {
+			base.Warn("集群会话关闭索引失败:", err)
+		}
+		return
+	}
+	online := o.findOnline(ev.token)
+	if online == nil {
+		return
+	}
+	row, err := o.sessionRow(ev.token, online, time.Now().Unix())
+	if err != nil {
+		base.Warn("集群会话快照序列化失败:", err)
+		return
+	}
+	if err := dbdata.ClusterSessions.Upsert(row); err != nil {
+		base.Warn("集群会话索引写入失败:", err)
+		o.requeue(ev)
+	}
+}
+
+func (o *SessionIndexer) sessionRow(token string, online *session.Online, now int64) (*dbdata.ClusterSession, error) {
+	payload, err := json.Marshal(online)
+	if err != nil {
+		return nil, err
+	}
+	status := "active"
+	if !online.IsActive {
+		status = "sleeper"
+	}
+	return &dbdata.ClusterSession{
+		Token:       token,
+		NodeID:      o.NodeID(),
+		Username:    online.Username,
+		Group:       online.Group,
+		MacAddr:     online.MacAddr,
+		ClientIp:    online.Ip.String(),
+		RemoteAddr:  online.RemoteAddr,
+		ClientType:  online.Client,
+		Status:      status,
+		ConnectedAt: online.LastLogin.Unix(),
+		LastSeenAt:  now,
+		Payload:     string(payload),
+	}, nil
+}
+
+func (o *SessionIndexer) requeue(ev sessionEvent) {
+	select {
+	case o.events <- ev:
+	case <-time.After(10 * time.Millisecond):
+	}
+}
+
+func (o *SessionIndexer) findOnline(token string) *session.Online {
+	rows := o.sessions.ListOnline("", "", true)
+	for i := range rows {
+		if rows[i].Token == token && rows[i].Ip != nil {
+			return &rows[i]
+		}
+	}
+	return nil
+}
+
+func (o *SessionIndexer) syncOnline() {
+	if o.writesSuspended.Load() {
+		return
+	}
+	rows := o.sessions.ListOnline("", "", true)
+	now := time.Now().Unix()
+	tokens := make([]string, 0, len(rows))
+	for i := range rows {
+		if rows[i].Ip == nil {
+			continue
+		}
+		tokens = append(tokens, rows[i].Token)
+		row, err := o.sessionRow(rows[i].Token, &rows[i], now)
+		if err != nil {
+			base.Warn("集群会话快照序列化失败:", err)
+			continue
+		}
+		if err := dbdata.ClusterSessions.Upsert(row); err != nil {
+			base.Warn("集群会话索引同步失败:", err)
+		}
+	}
+	if err := dbdata.ClusterSessions.CloseMissing(o.NodeID(), tokens); err != nil {
+		base.Warn("集群会话索引清理失败:", err)
+	}
+}
+
+func (o *SessionIndexer) NodesWithStaleSessions(cutoff int64) []string {
+	rows, err := dbdata.ClusterSessions.AllStatus()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, row := range rows {
+		if row.LastSeenAt < cutoff && !seen[row.NodeID] {
+			seen[row.NodeID] = true
+			out = append(out, row.NodeID)
+		}
+	}
+	return out
+}

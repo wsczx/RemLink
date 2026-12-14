@@ -2,10 +2,12 @@ package dbdata
 
 import (
 	"container/list"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,12 +20,27 @@ const (
 	RealTimeMaxSize     = 120 // 实时数据最大保存条数
 )
 
+type realtimeStore struct {
+	mu   sync.Mutex
+	data map[string]*list.List
+}
+
+func newRealtimeStore() *realtimeStore {
+	return &realtimeStore{data: map[string]*list.List{
+		"online":  list.New(),
+		"network": list.New(),
+		"cpu":     list.New(),
+		"mem":     list.New(),
+	}}
+}
+
+var realtime = newRealtimeStore()
+
 type StatsInfo struct {
 	db           *DB
 	RealtimeData map[string]*list.List
 	Actions      []string
 	Scopes       []string
-	mux          sync.Mutex
 }
 
 type ScopeDetail struct {
@@ -37,16 +54,16 @@ type ScopeDetail struct {
 var StatsInfoIns = &StatsInfo{
 	Actions:      []string{"online", "network", "cpu", "mem"},
 	Scopes:       []string{"rt", "1h", "24h", "3d", "7d", "30d"},
-	RealtimeData: map[string]*list.List{"online": list.New(), "network": list.New(), "cpu": list.New(), "mem": list.New()},
+	RealtimeData: realtime.data,
 }
 
-// 校验统计类型值
+// 创建统计存储
 func NewStatsInfo(db *DB) *StatsInfo {
 	return &StatsInfo{
 		db:           db,
 		Actions:      []string{"online", "network", "cpu", "mem"},
 		Scopes:       []string{"rt", "1h", "24h", "3d", "7d", "30d"},
-		RealtimeData: map[string]*list.List{"online": list.New(), "network": list.New(), "cpu": list.New(), "mem": list.New()},
+		RealtimeData: realtime.data,
 	}
 }
 
@@ -68,22 +85,30 @@ func (s *StatsInfo) ValidScope(scope string) bool {
 
 // 设置实时统计数据
 func (s *StatsInfo) SetRealTime(action string, val any) {
-	s.mux.Lock()
-	defer s.mux.Unlock()
+	realtime.mu.Lock()
+	defer realtime.mu.Unlock()
 
-	if s.RealtimeData[action].Len() >= RealTimeMaxSize {
-		ele := s.RealtimeData[action].Front()
-		s.RealtimeData[action].Remove(ele)
+	items := realtime.data[action]
+	if items == nil {
+		items = list.New()
+		realtime.data[action] = items
 	}
-	s.RealtimeData[action].PushBack(val)
+	if items.Len() >= RealTimeMaxSize {
+		items.Remove(items.Front())
+	}
+	items.PushBack(val)
 }
 
 // 获取实时统计数据
 func (s *StatsInfo) GetRealTime(action string) (res []any) {
-	s.mux.Lock()
-	defer s.mux.Unlock()
+	realtime.mu.Lock()
+	defer realtime.mu.Unlock()
 
-	for e := s.RealtimeData[action].Front(); e != nil; e = e.Next() {
+	items := realtime.data[action]
+	if items == nil {
+		return nil
+	}
+	for e := items.Front(); e != nil; e = e.Next() {
 		res = append(res, e.Value)
 	}
 	return
@@ -105,71 +130,130 @@ func (s *StatsInfo) SaveStatsInfo(so StatsOnline, sn StatsNetwork, sc StatsCpu, 
 	}
 }
 
-// 获取统计数据
-func (s *StatsInfo) GetData(action string, scope string) (res []any, err error) {
-	if scope == "rt" {
-		return s.GetRealTime(action), nil
+// 获取统计数据，nodeID 为空走单机视图，具体节点或 all 走节点维度汇总
+func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []any, err error) {
+	nodeID := ""
+	if len(node) > 0 {
+		nodeID = strings.TrimSpace(node[0])
 	}
-	statsMaps := make(map[string]any)
-	currSec := fmt.Sprintf("%02d", time.Now().Second())
+	if scope == "rt" {
+		items := s.GetRealTime(action)
+		if nodeID == "" || nodeID == "all" {
+			return items, nil
+		}
+		out := make([]any, 0, len(items))
+		for _, item := range items {
+			if statsNodeID(item) == nodeID {
+				out = append(out, item)
+			}
+		}
+		return out, nil
+	}
 
-	// 获取时间段数据
 	sd := s.getScopeDetail(scope)
 	timeList := s.getTimeList(sd)
 	res = make([]any, len(timeList))
-
-	// 获取数据库查询条件
 	where := s.getStatsWhere(sd)
 	if where == "" {
 		return nil, errors.New("不支持的数据库类型: " + base.GetCfg().DbType)
 	}
-	// 查询数据表
+	args := []any{sd.fsTime, sd.feTime}
+	if nodeID != "" && nodeID != "all" {
+		where += " AND node_id = ?"
+		args = append(args, nodeID)
+	}
+
+	onlineAcc := map[string]StatsOnline{}
+	networkAcc := map[string]StatsNetwork{}
+	cpuAcc := map[string][]float64{}
+	memAcc := map[string][]float64{}
+	latest := map[string]any{}
+
 	switch action {
 	case "online":
-		statsRes := []StatsOnline{}
-		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
-		for _, v := range statsRes {
-			t := v.CreatedAt.Format(LayoutTimeFormatMin)
-			statsMaps[t] = v
+		rows := []StatsOnline{}
+		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		for _, row := range rows {
+			key := row.CreatedAt.Format(LayoutTimeFormatMin)
+			latest[key] = row
+			acc := onlineAcc[key]
+			acc.Num += row.Num
+			acc.NumGroups = mergeGroupValues(acc.NumGroups, row.NumGroups)
+			acc.CreatedAt = row.CreatedAt
+			onlineAcc[key] = acc
 		}
 	case "network":
-		statsRes := []StatsNetwork{}
-		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
-		for _, v := range statsRes {
-			t := v.CreatedAt.Format(LayoutTimeFormatMin)
-			statsMaps[t] = v
+		rows := []StatsNetwork{}
+		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		for _, row := range rows {
+			key := row.CreatedAt.Format(LayoutTimeFormatMin)
+			latest[key] = row
+			acc := networkAcc[key]
+			acc.Up += row.Up
+			acc.Down += row.Down
+			acc.UpGroups = mergeGroupValues(acc.UpGroups, row.UpGroups)
+			acc.DownGroups = mergeGroupValues(acc.DownGroups, row.DownGroups)
+			acc.CreatedAt = row.CreatedAt
+			networkAcc[key] = acc
 		}
 	case "cpu":
-		statsRes := []StatsCpu{}
-		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
-		for _, v := range statsRes {
-			t := v.CreatedAt.Format(LayoutTimeFormatMin)
-			statsMaps[t] = v
+		rows := []StatsCpu{}
+		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		for _, row := range rows {
+			key := row.CreatedAt.Format(LayoutTimeFormatMin)
+			latest[key] = row
+			cpuAcc[key] = append(cpuAcc[key], row.Percent)
 		}
 	case "mem":
-		statsRes := []StatsMem{}
-		s.database().FindWhere(&statsRes, 0, 0, where, sd.fsTime, sd.feTime)
-		for _, v := range statsRes {
-			t := v.CreatedAt.Format(LayoutTimeFormatMin)
-			statsMaps[t] = v
+		rows := []StatsMem{}
+		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		for _, row := range rows {
+			key := row.CreatedAt.Format(LayoutTimeFormatMin)
+			latest[key] = row
+			memAcc[key] = append(memAcc[key], row.Percent)
 		}
 	}
-	// 整合数据
-	for i, v := range timeList {
-		if mv, ok := statsMaps[v]; ok {
+
+	currSec := fmt.Sprintf("%02d", time.Now().Second())
+	emptyAt := func(bucket string) time.Time {
+		t, _ := time.ParseInLocation(LayoutTimeFormat, bucket+":"+currSec, time.Local)
+		return t
+	}
+	for i, bucket := range timeList {
+		if nodeID == "all" {
+			switch action {
+			case "online":
+				v, ok := onlineAcc[bucket]
+				if !ok {
+					v.CreatedAt = emptyAt(bucket)
+				}
+				res[i] = v
+			case "network":
+				v, ok := networkAcc[bucket]
+				if !ok {
+					v.CreatedAt = emptyAt(bucket)
+				}
+				res[i] = v
+			case "cpu":
+				res[i] = StatsCpu{NodeID: nodeID, Percent: avgFloat(cpuAcc[bucket]), CreatedAt: emptyAt(bucket)}
+			case "mem":
+				res[i] = StatsMem{NodeID: nodeID, Percent: avgFloat(memAcc[bucket]), CreatedAt: emptyAt(bucket)}
+			}
+			continue
+		}
+		if mv, ok := latest[bucket]; ok {
 			res[i] = mv
 			continue
 		}
-		t, _ := time.ParseInLocation(LayoutTimeFormat, v+":"+currSec, time.Local)
 		switch action {
 		case "online":
-			res[i] = StatsOnline{CreatedAt: t}
+			res[i] = StatsOnline{CreatedAt: emptyAt(bucket)}
 		case "network":
-			res[i] = StatsNetwork{CreatedAt: t}
+			res[i] = StatsNetwork{CreatedAt: emptyAt(bucket)}
 		case "cpu":
-			res[i] = StatsCpu{CreatedAt: t}
+			res[i] = StatsCpu{CreatedAt: emptyAt(bucket)}
 		case "mem":
-			res[i] = StatsMem{CreatedAt: t}
+			res[i] = StatsMem{CreatedAt: emptyAt(bucket)}
 		}
 	}
 	return
@@ -188,6 +272,9 @@ func (s *StatsInfo) getScopeDetail(scope string) (sd *ScopeDetail) {
 	case "24h":
 		sd.sTime = sd.eTime.AddDate(0, 0, -1)
 		sd.minutes = 5
+	case "3d":
+		sd.sTime = sd.eTime.AddDate(0, 0, -3)
+		sd.minutes = 15
 	case "7d":
 		sd.sTime = sd.eTime.AddDate(0, 0, -7)
 		sd.minutes = 30
@@ -226,7 +313,7 @@ func (s *StatsInfo) getStatsWhere(sd *ScopeDetail) (where string) {
 	case "sqlite3":
 		where += " AND CAST(ROUND((JULIANDAY('" + sd.feTime + "') - JULIANDAY(created_at)) * 86400) / 60 as integer) % " + min + " = 0"
 	case "postgres":
-		where += " AND floor((EXTRACT(EPOCH FROM " + sd.feTime + ") - EXTRACT(EPOCH FROM created_at)) / 60) % " + min + " = 0"
+		where += " AND floor((EXTRACT(EPOCH FROM '" + sd.feTime + "') - EXTRACT(EPOCH FROM created_at)) / 60) % " + min + " = 0"
 	default:
 		where = ""
 	}
@@ -245,4 +332,46 @@ func (s *StatsInfo) ClearStatsInfo(action string, ts string) (affected int64, er
 		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsMem{})
 	}
 	return affected, err
+}
+
+func statsNodeID(v any) string {
+	switch row := v.(type) {
+	case StatsOnline:
+		return row.NodeID
+	case StatsNetwork:
+		return row.NodeID
+	case StatsCpu:
+		return row.NodeID
+	case StatsMem:
+		return row.NodeID
+	}
+	return ""
+}
+
+func avgFloat(vals []float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	sum := float64(0)
+	for _, v := range vals {
+		sum += v
+	}
+	return sum / float64(len(vals))
+}
+
+func mergeGroupValues(dst, src string) string {
+	if src == "" {
+		return dst
+	}
+	var a, b map[string]int
+	_ = json.Unmarshal([]byte(dst), &a)
+	_ = json.Unmarshal([]byte(src), &b)
+	if a == nil {
+		a = map[string]int{}
+	}
+	for k, v := range b {
+		a[k] += v
+	}
+	out, _ := json.Marshal(a)
+	return string(out)
 }

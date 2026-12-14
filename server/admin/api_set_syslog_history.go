@@ -95,6 +95,7 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 	keyword := strings.TrimSpace(r.FormValue("keyword"))
 
 	page, _ := strconv.Atoi(r.FormValue("page"))
+	lastPage := page < 0
 	if page <= 0 {
 		page = 1
 	}
@@ -133,12 +134,28 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	// 流式扫描
+	// 流式扫描；page=-1 时只保留最后一页，避免逐页全文件扫描
 	start := (page - 1) * pageSize
 	end := start + pageSize
 	total := 0
 	datas := make([]SyslogHistoryEntry, 0, pageSize)
 	lastIdx := -1
+	appendEntry := func(item SyslogHistoryEntry) {
+		if lastPage {
+			if len(datas) >= pageSize {
+				datas = datas[1:]
+			}
+			datas = append(datas, item)
+			lastIdx = len(datas) - 1
+			return
+		}
+		if total >= start && total < end {
+			datas = append(datas, item)
+			lastIdx = len(datas) - 1
+		} else {
+			lastIdx = -1
+		}
+	}
 
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 4*1024*1024) // 支持长行
@@ -167,16 +184,7 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 		if len(timeStr) >= 19 {
 			timeStr = timeStr[:4] + "-" + timeStr[5:7] + "-" + timeStr[8:]
 		}
-		if total >= start && total < end {
-			datas = append(datas, SyslogHistoryEntry{
-				Level: lvl,
-				Time:  timeStr,
-				Msg:   msg,
-			})
-			lastIdx = len(datas) - 1
-		} else {
-			lastIdx = -1
-		}
+		appendEntry(SyslogHistoryEntry{Level: lvl, Time: timeStr, Msg: msg})
 		total++
 	}
 	if err := scanner.Err(); err != nil {
@@ -185,14 +193,21 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 仅在首次打开某日日志时记一条审计，避免瀑布流滚动逐页刷审计
-	if page == 1 {
+	if page == 1 || lastPage {
 		detail := "级别=" + level + ", 关键字=" + keyword + ", 命中=" + strconv.Itoa(total)
 		dbdata.AdminLogs.AdminLog("系统设置", "查看历史系统日志:"+date, detail, r.RemoteAddr)
 	}
 
+	responsePage := page
+	if lastPage {
+		responsePage = (total + pageSize - 1) / pageSize
+		if responsePage < 1 {
+			responsePage = 1
+		}
+	}
 	RespSuccess(w, map[string]any{
 		"count":     total,
-		"page":      page,
+		"page":      responsePage,
 		"page_size": pageSize,
 		"datas":     datas,
 	})

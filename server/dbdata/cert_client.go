@@ -295,10 +295,10 @@ func (st *CertStore) GetClientCertList(pageSize, pageIndex int, username, groupn
 	session.OrderBy("id desc")
 	// 添加搜索条件
 	if username != "" {
-		session.And("username LIKE ? ESCAPE '\\'", "%"+utils.EscapeLike(username)+"%")
+		session.And("username LIKE ? ESCAPE ?", "%"+utils.EscapeLike(username)+"%", "\\")
 	}
 	if groupname != "" {
-		session.And("groupname LIKE ? ESCAPE '\\'", "%"+utils.EscapeLike(groupname)+"%")
+		session.And("groupname LIKE ? ESCAPE ?", "%"+utils.EscapeLike(groupname)+"%", "\\")
 	}
 	if status != "" {
 		if statusInt, err := strconv.Atoi(status); err == nil {

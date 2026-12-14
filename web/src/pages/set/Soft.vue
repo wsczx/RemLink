@@ -409,6 +409,8 @@ export default {
       active_tab: 'config',
       active_groups: [],
       soft_data: [],
+      config_revision: 0,
+      config_hash: '',
       ipv4_edit: { ipv4_cidr: '', ipv4_gateway: '', ipv4_start: '', ipv4_end: '' },
       ipv4_saving: false,
       search_keyword: '',
@@ -547,6 +549,9 @@ export default {
     getSoftInfo() {
       axios.get('/set/soft', {}).then(resp => {
         var data = resp.data
+        var headers = resp.headers || {}
+        this.config_revision = Number(headers['x-config-revision'] || 0)
+        this.config_hash = headers['x-config-hash'] || ''
         this.soft_data = data.data.map(item => {
           item.edit_data = item.sensitive ? '' : item.data
           item.saving = false
@@ -628,12 +633,16 @@ export default {
       axios.post('/set/soft/edit', {
         name: row.name,
         data: row.edit_data,
+        base_revision: this.config_revision,
+        config_hash: this.config_hash,
       }).then(resp => {
         if (resp.data.code !== 0) {
           this.$message.error(resp.data.msg || '保存失败')
           return
         }
         var result = resp.data.data
+        if (result.revision) this.config_revision = result.revision
+        if (result.config_hash) this.config_hash = result.config_hash
         if (result.restart) {
           this.$message.warning('保存成功，重启服务后生效')
         } else {
@@ -649,12 +658,17 @@ export default {
     },
     saveIPv4Config() {
       this.ipv4_saving = true
-      axios.post('/set/soft/ipv4', this.ipv4_edit).then(resp => {
+      axios.post('/set/soft/ipv4', Object.assign({}, this.ipv4_edit, {
+        base_revision: this.config_revision,
+        config_hash: this.config_hash,
+      })).then(resp => {
         if (resp.data.code !== 0) {
           this.$message.error(resp.data.msg || '保存失败')
           return
         }
         var result = resp.data.data
+        if (result.revision) this.config_revision = result.revision
+        if (result.config_hash) this.config_hash = result.config_hash
         if (result.restart) {
           this.$message.warning('IPv4 网络配置保存成功，重启服务后生效')
         } else {
@@ -691,6 +705,7 @@ export default {
         })
       }).catch((err) => {
         this.showApiError(err, '获取表信息失败')
+        throw err
       })
     },
     getCheckedTables() {
@@ -801,20 +816,28 @@ export default {
         this.db_switch_executing = false
       })
     },
-    waitForRestart() {
-      // 轮询等待服务重启完成后自动刷新页面
-      var maxRetries = 60 // 最多等 2 分钟（60 × 2s）
+    async waitForRestart() {
+      // 记录旧启动时间；只有状态接口返回新启动时间才认为重启完成
+      var oldVersion = ''
+      try {
+        const resp = await axios.get('/set/soft/status', { timeout: 3000 })
+        oldVersion = String((resp.data && resp.data.data && resp.data.data.serverStartTime) || '')
+      } catch (e) { /* ignore */ }
+      var maxRetries = 60
       var interval = null
       var retries = 0
-      interval = setInterval(function () {
+      interval = setInterval(() => {
         retries++
-        axios.get('/set/soft/status', { timeout: 3000 }).then(function (/*resp*/) {
-          // 服务已恢复，刷新页面
-          clearInterval(interval)
-          window.location.reload()
-        }).catch(function () {
+        axios.get('/set/soft/status', { timeout: 3000 }).then(resp => {
+          var version = String((resp.data && resp.data.data && resp.data.data.serverStartTime) || '')
+          if ((oldVersion !== '' && version !== oldVersion) || retries >= maxRetries) {
+            clearInterval(interval)
+            window.location.reload()
+          }
+        }).catch(() => {
           if (retries >= maxRetries) {
             clearInterval(interval)
+            this.$message.error('服务重启超时，请手动刷新页面')
           }
         })
       }, 2000)

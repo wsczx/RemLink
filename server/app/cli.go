@@ -34,8 +34,10 @@ func (a *App) disableAdminOtp() (string, error) {
 	if base.GetCfg().AdminOtp == "" {
 		return "管理员两步验证当前未启用，无需禁用\n", nil
 	}
-	base.DisableAdminOtp()
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: *base.GetCfg()}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"admin_otp": ""}, NodeID: base.GetCfg().NodeID,
+		Name: "admin_otp", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		return "", fmt.Errorf("保存配置到数据库失败: %w", err)
 	}
 	return banner("管理员两步验证已强制禁用",
@@ -48,7 +50,10 @@ func (a *App) resetAdminPassword() (string, error) {
 	if newPass == "" {
 		return "", errors.New("重置管理员密码失败")
 	}
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: *base.GetCfg()}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"admin_pass": base.GetCfg().AdminPass, "admin_temp": false},
+		NodeID: base.GetCfg().NodeID, Name: "admin_pass", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		return "", fmt.Errorf("保存密码到数据库失败: %w", err)
 	}
 	cfg := base.GetCfg()
@@ -66,8 +71,10 @@ func (a *App) resetAdminPassword() (string, error) {
 }
 
 func (a *App) enableFakeDNS() (string, error) {
-	base.EnableFakeDNS()
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: *base.GetCfg()}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"show_fakedns": true}, NodeID: base.GetCfg().NodeID,
+		Name: "show_fakedns", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		return "", fmt.Errorf("保存配置到数据库失败: %w", err)
 	}
 	return banner("FakeDNS 可见性已开启",

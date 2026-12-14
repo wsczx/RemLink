@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -107,7 +108,11 @@ func (a *Api) SetSystem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) SetSoft(w http.ResponseWriter, r *http.Request) {
-	data := base.GetConfigMeta()
+	data := base.ConfigMetaFor(dbdata.ClusterConfigs.Merged())
+	if rev, hash, err := dbdata.ClusterConfigs.Version(); err == nil {
+		w.Header().Set("X-Config-Revision", fmt.Sprint(rev))
+		w.Header().Set("X-Config-Hash", hash)
+	}
 	// 为 master_dev 注入动态物理网卡选项
 	for i, item := range data {
 		if item["name"] == "master_dev" {
@@ -131,8 +136,10 @@ func (a *Api) SetSoft(w http.ResponseWriter, r *http.Request) {
 }
 
 type setSoftEditReq struct {
-	Name string `json:"name"`
-	Data any    `json:"data"`
+	Name         string `json:"name"`
+	Data         any    `json:"data"`
+	BaseRevision int64  `json:"base_revision"`
+	ConfigHash   string `json:"config_hash"`
 }
 
 type setProfileReq struct {
@@ -141,8 +148,26 @@ type setProfileReq struct {
 
 func (a *Api) SetSoftStatus(w http.ResponseWriter, r *http.Request) {
 	RespSuccess(w, map[string]any{
-		"warnings": base.GetSystemWarnings(),
+		"warnings":        base.GetSystemWarnings(),
+		"appVersion":      "v" + base.Version(),
+		"appBuildDate":    base.BuildDate(),
+		"appCommitId":     base.Commit(),
+		"serverStartTime": serverStartTime.Unix(),
 	})
+}
+
+func validClusterModeDB(name string, data any, dbType string) error {
+	if name != "cluster_mode" {
+		return nil
+	}
+	enabled, ok := data.(bool)
+	if !ok {
+		enabled = fmt.Sprint(data) == "true" || fmt.Sprint(data) == "1"
+	}
+	if enabled && !strings.EqualFold(dbType, "mysql") && !strings.EqualFold(dbType, "postgres") {
+		return errors.New("集群模式仅支持 MySQL/PostgreSQL，请先切换数据库")
+	}
+	return nil
 }
 
 func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +190,27 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "管理员密码请通过安全设置页面修改")
 		return
 	}
+	if req.Name == "cluster_mode" {
+		if row, err := dbdata.ClusterConfigs.Get(); err == nil && row != nil {
+			RespError(w, RespParamErr, "集群模式切换需要停机修改配置，不能在运行时关闭")
+			return
+		}
+	}
+	if req.Name == "cluster_heartbeat_sec" {
+		var seconds int
+		if _, err := fmt.Sscan(fmt.Sprint(req.Data), &seconds); err == nil && (seconds <= 0 || seconds > 15) {
+			RespError(w, RespParamErr, "心跳间隔必须在 1 到 15 秒之间")
+			return
+		}
+	}
+	if req.Name == "node_id" || req.Name == "node_name" || req.Name == "node_admin_addr" {
+		RespError(w, RespParamErr, "节点信息请在集群管理页面修改")
+		return
+	}
+	if err := validClusterModeDB(req.Name, req.Data, base.GetCfg().DbType); err != nil {
+		RespError(w, RespParamErr, err)
+		return
+	}
 	// 敏感字段：前端未修改时传占位符，拒绝并提示
 	if base.IsFieldSensitive(req.Name) && fmt.Sprint(req.Data) == mask.Placeholder {
 		RespError(w, RespParamErr, "敏感配置未修改")
@@ -185,9 +231,17 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	restart, err := base.SetConfigField(req.Name, req.Data)
+	if base.GetCfg().ClusterMode && dbdata.IsLocalConfigField(req.Name) {
+		RespError(w, RespParamErr, "集群模式下本机参数请在启动参数中配置")
+		return
+	}
+	result, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{req.Name: req.Data}, ExpectedRev: req.BaseRevision,
+		ExpectedHash: req.ConfigHash, NodeID: base.GetCfg().NodeID,
+		Name: req.Name, ApplyRuntime: true,
+	})
 	if err != nil {
-		RespError(w, RespParamErr, err)
+		respConfigSaveError(w, err)
 		return
 	}
 	// 热加载：IP 白名单/黑名单变更时重新解析
@@ -199,25 +253,23 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 	case "show_sql":
 		dbdata.SetShowSQL(base.GetCfg().ShowSQL)
 	}
-
-	err = dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: *base.GetCfg()})
-	if err != nil {
-		RespError(w, RespInternalErr, err)
-		return
-	}
 	dbdata.AdminLogs.AdminLog("系统设置", req.Name, "修改了系统配置: "+req.Name+"="+formatConfigValue(req.Name, req.Data), r.RemoteAddr)
 	RespSuccess(w, map[string]any{
-		"restart": restart,
+		"restart":     result.Restart,
+		"revision":    result.Revision,
+		"config_hash": result.ConfigHash,
 	})
 }
 
 // 批量保存 IPv4 网络配置（网段/网关/起始/结束一起提交）
 func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Ipv4CIDR    string `json:"ipv4_cidr"`
-		Ipv4Gateway string `json:"ipv4_gateway"`
-		Ipv4Start   string `json:"ipv4_start"`
-		Ipv4End     string `json:"ipv4_end"`
+		Ipv4CIDR     string `json:"ipv4_cidr"`
+		Ipv4Gateway  string `json:"ipv4_gateway"`
+		Ipv4Start    string `json:"ipv4_start"`
+		Ipv4End      string `json:"ipv4_end"`
+		BaseRevision int64  `json:"base_revision"`
+		ConfigHash   string `json:"config_hash"`
 	}
 	if err := readJSON(w, r, 1<<16, &req); err != nil {
 		return
@@ -234,26 +286,24 @@ func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 		"ipv4_start":   req.Ipv4Start,
 		"ipv4_end":     req.Ipv4End,
 	}
-	var restart bool
+	values := make(map[string]any, len(fields))
 	for name, value := range fields {
-		r, err := base.SetConfigField(name, value)
-		if err != nil {
-			RespError(w, RespInternalErr, fmt.Errorf("保存 %s 失败: %w", name, err))
-			return
-		}
-		if r {
-			restart = true
-		}
+		values[name] = value
 	}
-
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: *base.GetCfg()}); err != nil {
-		RespError(w, RespInternalErr, err)
+	result, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: values, ExpectedRev: req.BaseRevision, ExpectedHash: req.ConfigHash,
+		NodeID: base.GetCfg().NodeID, Name: "ipv4_config", ApplyRuntime: true,
+	})
+	if err != nil {
+		respConfigSaveError(w, err)
 		return
 	}
 
 	dbdata.AdminLogs.AdminLog("系统设置", "ipv4_config", "修改了 IPv4 网络配置", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
-		"restart": restart,
+		"restart":     result.Restart,
+		"revision":    result.Revision,
+		"config_hash": result.ConfigHash,
 	})
 }
 
@@ -760,4 +810,12 @@ func fieldDisplayName(name string) string {
 	default:
 		return name
 	}
+}
+
+func respConfigSaveError(w http.ResponseWriter, err error) {
+	if errors.Is(err, dbdata.ErrConfigConflict) {
+		RespError(w, RespParamErr, err)
+		return
+	}
+	RespError(w, RespInternalErr, err)
 }

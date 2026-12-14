@@ -1,6 +1,8 @@
 package dbdata
 
 import (
+	"time"
+
 	"github.com/wsczx/remlink/session"
 )
 
@@ -54,18 +56,35 @@ func (s SessionIPMaps) Save(m *session.IPMap) error {
 		Nickname: m.Nickname, Keep: m.Keep, KeepTime: m.KeepTime,
 		Note: m.Note, LastLogin: m.LastLogin,
 		LeaseUntil: m.LeaseUntil, Status: m.Status, UpdatedAt: m.UpdatedAt,
+		NodeID: m.NodeID,
 	}
 	if row.Id == 0 {
 		return s.maps().Insert(row)
 	}
 	_, err := s.maps().database().Engine().ID(row.Id).Cols(
 		"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
-		"keep", "keep_time", "note", "last_login", "lease_until", "status", "updated_at",
+		"keep", "keep_time", "note", "last_login", "node_id", "lease_until", "status", "updated_at",
 	).Update(row)
 	return err
 }
 
 func (s SessionIPMaps) Delete(id int) error { return s.maps().Delete(id) }
+
+func (s SessionIPMaps) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error) {
+	return s.maps().ClaimIP(ip, nodeID, mac, group, username, uniqueMac, expires)
+}
+
+func (s SessionIPMaps) RenewOwned(id int, nodeID string, expires time.Time) (bool, error) {
+	return s.maps().RenewOwned(id, nodeID, expires)
+}
+
+func (s SessionIPMaps) ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+	return s.maps().ClaimExpired(id, nodeID, mac, group, username, expires)
+}
+
+func (s SessionIPMaps) ReleaseLease(id int, nodeID string) (bool, error) {
+	return s.maps().ReleaseLease(id, nodeID)
+}
 
 func assignIPMap(dest *session.IPMap, src *IpMap) {
 	dest.Id = src.Id
@@ -83,4 +102,5 @@ func assignIPMap(dest *session.IPMap, src *IpMap) {
 	dest.LeaseUntil = src.LeaseUntil
 	dest.Status = src.Status
 	dest.UpdatedAt = src.UpdatedAt
+	dest.NodeID = src.NodeID
 }

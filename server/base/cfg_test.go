@@ -1,6 +1,7 @@
 package base
 
 import (
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -325,5 +326,37 @@ func TestLoggerLevelAndBroadcast(t *testing.T) {
 		}
 	default:
 		t.Fatal("错误日志应广播")
+	}
+}
+
+func TestNodeFieldsHiddenFromConfigMeta(t *testing.T) {
+	visible := map[string]bool{}
+	for _, item := range GetConfigMeta() {
+		visible[fmt.Sprint(item["name"])] = true
+	}
+	for _, name := range []string{"node_id", "node_name", "node_admin_addr"} {
+		if visible[name] {
+			t.Errorf("config field %q should not be visible", name)
+		}
+	}
+}
+
+func TestLoadPersistedClusterKeepsStoredGlobalFields(t *testing.T) {
+	m := NewConfig()
+	explicit := map[string]bool{"server_dtls": true, "admin_addr": true, "node_id": true}
+	m.Replace(&ServerConfig{ServerDTLS: false, AdminAddr: ":18800", NodeID: "node-a"}, explicit)
+
+	stored := ServerConfig{ServerDTLS: true, AdminAddr: ":8800", NodeID: "stored-node"}
+	m.LoadPersistedCluster(stored, map[string]bool{"admin_addr": true, "node_id": true})
+
+	got := m.Get()
+	if !got.ServerDTLS {
+		t.Fatal("stored global field should override startup flag")
+	}
+	if got.AdminAddr != ":18800" {
+		t.Fatalf("node-scoped field should use startup value, got %s", got.AdminAddr)
+	}
+	if got.NodeID != "node-a" {
+		t.Fatalf("node ID should use startup value, got %s", got.NodeID)
 	}
 }

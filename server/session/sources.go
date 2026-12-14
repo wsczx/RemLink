@@ -47,6 +47,7 @@ type Audit interface {
 // 统计采样
 type StatsSample struct {
 	At                     int64
+	NodeID                 string
 	Online, NumGroups      string
 	Up, Down               uint64
 	UpGroups, DownGroups   string
@@ -68,6 +69,7 @@ type IPMap struct {
 	LeaseUntil                      time.Time
 	Status                          string
 	Note                            string
+	NodeID                          string
 }
 
 // IP/MAC 绑定查询

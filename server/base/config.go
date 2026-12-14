@@ -123,6 +123,15 @@ type ServerConfig struct {
 	WebVpnSessionTTL         int `json:"webvpn_session_ttl"`
 	WebVpnSessionMaxLifetime int `json:"webvpn_session_max_lifetime"`
 
+	// 集群配置
+	ClusterMode bool `json:"cluster_mode"`
+	// 启动参数注入节点身份，运行期编辑走集群管理页，故不在设置页显示
+	NodeID              string `json:"node_id"`
+	NodeName            string `json:"node_name"`
+	NodeAdminAddr       string `json:"node_admin_addr"`
+	ClusterHeartbeatSec int    `json:"cluster_heartbeat_sec"`
+	ClusterTLSInsecure  bool   `json:"cluster_tls_insecure"`
+
 	// 高级功能可见性
 	ShowFakeDNS bool `json:"show_fakedns"`
 }
@@ -143,8 +152,8 @@ var configMetas = map[string]configMeta{
 	"profile_name":   {usage: "profile name(用于区分不同服务端的配置)", group: "基础信息", defaultVal: "profile"},
 	"issuer":         {usage: "系统名称", group: "基础信息", defaultVal: "XX公司VPN"},
 	"admin_user":     {usage: "管理用户名", group: "基础信息", defaultVal: "admin", restart: true},
-	"admin_pass":     {usage: "管理用户密码", group: "基础信息", defaultVal: "defaultPwd", sensitive: true, hidden: true},
-	"admin_otp":      {usage: "管理用户OTP两步验证密钥,可在安全设置页面扫码绑定", group: "基础信息", sensitive: true, hidden: true},
+	"admin_pass":     {usage: "管理用户密码", group: "基础信息", defaultVal: "defaultPwd", sensitive: true, hidden: true, restart: true},
+	"admin_otp":      {usage: "管理用户OTP两步验证密钥,可在安全设置页面扫码绑定", group: "基础信息", sensitive: true, hidden: true, restart: true},
 	"jwt_secret":     {usage: "JWT密钥", group: "基础信息", sensitive: true},
 	"admin_temp":     {usage: "管理员仍在使用首次生成或重置后的临时密码", group: "基础信息", hidden: true},
 	"upgrade_source": {usage: "在线升级更新源：github / gitee；部署在国内的服务端可选 gitee 镜像", group: "基础信息", defaultVal: "github", options: map[string]string{"GitHub": "github", "Gitee": "gitee"}},
@@ -160,6 +169,13 @@ var configMetas = map[string]configMeta{
 	"db_type":   {usage: "数据库类型 [sqlite3 mysql postgres mssql]", group: "数据库", defaultVal: "sqlite3", restart: true, readonly: true},
 	"db_source": {usage: "数据库source", group: "数据库", defaultVal: "./conf/remlink.db", restart: true, readonly: true},
 	"show_sql":  {usage: "显示sql语句，用于调试", group: "数据库"},
+
+	"cluster_mode":          {usage: "启用集群模式；需外部 MySQL/PostgreSQL，不支持共享 SQLite；修改后所有节点需重启", group: "集群配置", restart: true},
+	"node_id":               {usage: "节点ID，留空则读取或生成 conf/node.json", group: "集群配置", restart: true, hidden: true},
+	"node_name":             {usage: "节点名称", group: "集群配置", hidden: true},
+	"node_admin_addr":       {usage: "节点管理地址，如 https://node1.example.com:8800", group: "集群配置", restart: true, hidden: true},
+	"cluster_heartbeat_sec": {usage: "集群心跳间隔(秒)", group: "集群配置", defaultVal: "5", restart: true},
+	"cluster_tls_insecure":  {usage: "跳过节点间 HTTPS 证书校验，仅自签证书环境显式启用", group: "集群配置", restart: true, hidden: true},
 
 	"link_mode":       {usage: "虚拟网络类型", group: "虚拟网络", defaultVal: "tun", restart: true, options: map[string]string{"TUN": "tun", "TAP": "tap", "MACVTAP": "macvtap", "IPVTAP": "ipvtap"}},
 	"master_dev":      {usage: "NAT出网主网卡名称", group: "虚拟网络", defaultVal: "eth0", restart: true},
@@ -336,12 +352,51 @@ func (m *Config) FieldByName(name string) (configFieldMeta, bool) {
 	return field, ok
 }
 
+type ConfigFieldInfo struct {
+	Name      string
+	Group     string
+	Restart   bool
+	Sensitive bool
+	Hidden    bool
+	Readonly  bool
+}
+
+func ConfigField(name string) (ConfigFieldInfo, bool) {
+	field, ok := configFieldByName[name]
+	if !ok {
+		return ConfigFieldInfo{}, false
+	}
+	return ConfigFieldInfo{
+		Name: field.name, Group: field.group, Restart: field.restart,
+		Sensitive: field.sensitive, Hidden: field.hidden, Readonly: field.readonly,
+	}, true
+}
+
+func ApplyConfigField(cfg *ServerConfig, name string, data any) error {
+	field, ok := configFieldByName[name]
+	if !ok {
+		return fmt.Errorf("未知配置项: %s", name)
+	}
+	value := reflect.ValueOf(cfg).Elem().Field(field.index)
+	if err := setFieldValue(value, data); err != nil {
+		return fmt.Errorf("设置配置项 %s 失败: %w", name, err)
+	}
+	formatListenAddresses(cfg)
+	if cfg.AdvertiseDTLSAddr == "" {
+		cfg.AdvertiseDTLSAddr = cfg.ServerDTLSAddr
+	}
+	return nil
+}
+
 func (m *Config) SettingFields() []map[string]any {
-	cfg := m.Get()
+	return ConfigFields(m.Get())
+}
+
+func ConfigFields(cfg *ServerConfig) []map[string]any {
 	configValue := reflect.ValueOf(cfg).Elem()
 
 	var items []map[string]any
-	for _, field := range m.FieldList() {
+	for _, field := range configFields {
 		if field.hidden {
 			continue
 		}

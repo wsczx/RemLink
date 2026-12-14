@@ -2,7 +2,9 @@ package dbdata
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/wsczx/remlink/pkg/security"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,6 +59,13 @@ var backupTables = []backupTable{
 	{"webvpn_audit", "WebVPN审计", "log", WebVpnAudit{}},
 	{"webvpn_revoke", "WebVPN会话吊销", "business", WebVpnRevoke{}},
 	{"traffic_settlement", "流量结算账本", "business", TrafficSettlement{}},
+	{"cluster_node", "集群节点", "business", ClusterNode{}},
+	{"cluster_session", "集群会话索引", "business", ClusterSession{}},
+	{"cluster_command", "集群命令", "business", ClusterCommand{}},
+	{"config_revision", "配置版本", "business", ConfigRevision{}},
+	{"cluster_identity", "集群数据库身份", "business", ClusterIdentity{}},
+	{"cluster_lock", "集群锁定状态", "business", ClusterLock{}},
+	{"cluster_config", "集群全局配置", "business", ClusterConfig{}},
 }
 
 func backupTableByNameMap() map[string]backupTable {
@@ -242,12 +251,13 @@ func (e *Exporter) Create(backupType string, includeTables []string) (string, er
 	cfgCopy.AdminOtp = ""
 
 	data := &BackupData{
-		Version:   currentBackupVersion,
-		Type:      backupType,
-		CreatedAt: time.Now().Format(time.RFC3339),
-		DbType:    cfg.DbType,
-		DbSource:  cfg.DbSource,
-		Config:    &cfgCopy,
+		Version:       currentBackupVersion,
+		Type:          backupType,
+		CreatedAt:     time.Now().Format(time.RFC3339),
+		DbType:        cfg.DbType,
+		DbSource:      cfg.DbSource,
+		SecurityKeyID: security.KeyFingerprint(),
+		Config:        &cfgCopy,
 	}
 
 	var tlsCert SettingTLSCert
@@ -312,9 +322,54 @@ func (e *Exporter) exportTable(name string) (json.RawMessage, error) {
 		if err != nil {
 			return nil, err
 		}
+		if name == "cluster_config" {
+			b, err = sanitizeClusterConfigRow(b)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if name == "cluster_identity" {
+			b, err = sanitizeClusterIdentityRow(b)
+			if err != nil {
+				return nil, err
+			}
+		}
 		rows[i] = b
 	}
 	return json.Marshal(rows)
+}
+
+func sanitizeClusterConfigRow(raw []byte) ([]byte, error) {
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return nil, err
+	}
+	text, ok := row["config_json"].(string)
+	if !ok || text == "" {
+		return raw, nil
+	}
+	var sc SettingServerConfig
+	if err := json.Unmarshal([]byte(text), &sc); err != nil {
+		return raw, nil
+	}
+	sc.Config.JwtSecret = ""
+	sc.Config.AdminPass = ""
+	sc.Config.AdminOtp = ""
+	b, err := json.Marshal(&sc)
+	if err != nil {
+		return nil, err
+	}
+	row["config_json"] = string(b)
+	return json.Marshal(row)
+}
+
+func sanitizeClusterIdentityRow(raw []byte) ([]byte, error) {
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return nil, err
+	}
+	row["token"] = ""
+	return json.Marshal(row)
 }
 
 // 负责把备份文件还原到指定引擎
@@ -334,6 +389,9 @@ func (im *Importer) Restore(filename string) error {
 	if err != nil {
 		return err
 	}
+	if data.SecurityKeyID != "" && data.SecurityKeyID != security.KeyFingerprint() {
+		return errors.New("备份文件使用不同的加密密钥，无法在当前环境还原")
+	}
 
 	sess := im.engine.NewSession()
 	defer sess.Close()
@@ -352,6 +410,9 @@ func (im *Importer) Restore(filename string) error {
 	}
 
 	if cfgCopy != nil {
+		if cfgCopy.ClusterMode {
+			_ = ClusterConfigs.SyncEncoding(*cfgCopy)
+		}
 		base.LoadPersistedConfig(*cfgCopy)
 		resetClientCA()
 	}
@@ -365,6 +426,9 @@ func (im *Importer) RestoreToEngine(filename string) error {
 	data, err := im.ReadFile(filename)
 	if err != nil {
 		return err
+	}
+	if data.SecurityKeyID != "" && data.SecurityKeyID != security.KeyFingerprint() {
+		return errors.New("备份文件使用不同的加密密钥，无法在当前环境还原")
 	}
 
 	sess := im.engine.NewSession()
@@ -499,7 +563,7 @@ func (im *Importer) restoreConfig(sess *xorm.Session, data *BackupData) (*base.S
 	if _, err := sess.Where("name = ?", "SettingServerConfig").Delete(&Setting{}); err != nil {
 		return nil, err
 	}
-	if err := Settings.SessAdd(sess, sc); err != nil {
+	if err := Settings.sessAdd(sess, sc); err != nil {
 		return nil, fmt.Errorf("还原配置失败: %w", err)
 	}
 
@@ -545,15 +609,16 @@ func (im *Importer) ReadFile(filename string) (*BackupData, error) {
 }
 
 type BackupData struct {
-	Version   int                        `json:"version"`
-	Type      string                     `json:"type"` // "config" | "full"
-	CreatedAt string                     `json:"created_at"`
-	DbType    string                     `json:"db_type"`
-	DbSource  string                     `json:"db_source"`
-	Config    *base.ServerConfig         `json:"config,omitempty"`
-	Tables    map[string]json.RawMessage `json:"tables,omitempty"`
-	TLSCert   *SettingTLSCert            `json:"tls_cert,omitempty"`
-	ClientCA  *SettingClientCA           `json:"client_ca,omitempty"`
+	Version       int                        `json:"version"`
+	Type          string                     `json:"type"` // "config" | "full"
+	CreatedAt     string                     `json:"created_at"`
+	DbType        string                     `json:"db_type"`
+	DbSource      string                     `json:"db_source"`
+	SecurityKeyID string                     `json:"security_key_id,omitempty"`
+	Config        *base.ServerConfig         `json:"config,omitempty"`
+	Tables        map[string]json.RawMessage `json:"tables,omitempty"`
+	TLSCert       *SettingTLSCert            `json:"tls_cert,omitempty"`
+	ClientCA      *SettingClientCA           `json:"client_ca,omitempty"`
 }
 
 type TableSizeInfo struct {

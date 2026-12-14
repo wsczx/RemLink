@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/cluster"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -28,11 +29,13 @@ var UiData embed.FS
 func SetUIData(fs embed.FS) { UiData = fs }
 
 type Api struct {
-	Tokens   *jwt.TokenManager
-	Sessions *session.SessionManager
-	Locks    *auth.LockManager
-	Service  *service.Service
-	Upgrader *base.Upgrader
+	LocalSyslogWS http.Handler
+	Tokens        *jwt.TokenManager
+	Sessions      *session.SessionManager
+	Locks         *auth.LockManager
+	Service       *service.Service
+	Upgrader      *base.Upgrader
+	Cluster       *cluster.Manager
 }
 
 func initRoute(ws http.Handler, api *Api) *mux.Router {
@@ -48,6 +51,10 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 
 	// 监控检测
 	r.HandleFunc("/status.html", func(w http.ResponseWriter, r *http.Request) {
+		if api.Cluster != nil && !api.Cluster.Ready() {
+			http.Error(w, "draining", http.StatusServiceUnavailable)
+			return
+		}
 		w.Write([]byte("ok"))
 	}).Name("index")
 
@@ -60,6 +67,29 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	// 品牌配置免鉴权：供管理后台侧边栏与登录页在 8800 端口直接加载
 	r.HandleFunc("/portal/api/login-config", api.AdminPortalLoginConfig).Methods(http.MethodGet).Name("login_config")
 	r.HandleFunc("/set/change_password", api.ChangeAdminPassword).Methods(http.MethodPost)
+	r.HandleFunc("/cluster/status", api.ClusterStatus).Methods(http.MethodGet).Name("cluster_status")
+	r.HandleFunc("/cluster/nodes", api.ClusterNodes).Methods(http.MethodGet).Name("cluster_nodes")
+	r.HandleFunc("/cluster/overview", api.ClusterOverview).Methods(http.MethodGet).Name("cluster_overview")
+	r.HandleFunc("/cluster/session/kick", api.ClusterSessionKick).Methods(http.MethodPost).Name("cluster_session_kick")
+	r.HandleFunc("/cluster/syslog/history", api.ClusterSyslogHistory).Methods(http.MethodGet).Name("cluster_syslog_history")
+	r.HandleFunc("/cluster/syslog/ws", api.ClusterSyslogWS).Methods(http.MethodGet).Name("cluster_syslog_ws")
+	r.HandleFunc("/cluster/sessions", api.ClusterSessions).Methods(http.MethodGet).Name("cluster_sessions")
+	r.HandleFunc("/cluster/locks", api.ClusterLocks).Methods(http.MethodGet).Name("cluster_locks")
+	r.HandleFunc("/cluster/stats", api.ClusterStats).Methods(http.MethodGet).Name("cluster_stats")
+	r.HandleFunc("/cluster/nodes/options", api.ClusterNodeOptions).Methods(http.MethodGet).Name("cluster_nodes_options")
+	r.HandleFunc("/cluster/user/kick", api.ClusterUserKick).Methods(http.MethodPost).Name("cluster_user_kick")
+	r.HandleFunc("/cluster/node/drain", api.ClusterNodeDrain).Methods(http.MethodPost).Name("cluster_node_drain")
+	r.HandleFunc("/cluster/node/resume", api.ClusterNodeResume).Methods(http.MethodPost).Name("cluster_node_resume")
+	r.HandleFunc("/cluster/config/revision", api.ClusterConfigRevision).Methods(http.MethodGet).Name("cluster_config_revision")
+	r.HandleFunc("/cluster/session/reline", api.ClusterSessionReline).Methods(http.MethodPost).Name("cluster_session_reline")
+	r.HandleFunc("/cluster/unlock", api.ClusterUnlock).Methods(http.MethodPost).Name("cluster_unlock")
+	r.HandleFunc("/cluster/commands", api.ClusterCommands).Methods(http.MethodGet).Name("cluster_commands")
+	r.HandleFunc("/cluster/rpc/execute", api.ClusterRPCExecute).Methods(http.MethodPost).Name("cluster_rpc_execute")
+	r.HandleFunc("/cluster/node/update", api.ClusterNodeUpdate).Methods(http.MethodPost).Name("cluster_node_update")
+	r.HandleFunc("/cluster/restart", api.ClusterRestart).Methods(http.MethodPost).Name("cluster_restart")
+	r.HandleFunc("/cluster/restart/all", api.ClusterRestartAll).Methods(http.MethodPost).Name("cluster_restart_all")
+	r.HandleFunc("/cluster/upgrade", api.ClusterUpgrade).Methods(http.MethodPost).Name("cluster_upgrade")
+	r.HandleFunc("/cluster/upgrade/all", api.ClusterUpgradeAll).Methods(http.MethodPost).Name("cluster_upgrade_all")
 	r.HandleFunc("/set/otp_qr", api.AdminOtpQr).Methods(http.MethodGet, http.MethodPost)
 	r.HandleFunc("/set/otp_generate", api.AdminOtpGenerate).Methods(http.MethodPost)
 	r.HandleFunc("/set/otp_confirm", api.AdminOtpConfirm).Methods(http.MethodPost)
@@ -115,7 +145,7 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r.HandleFunc("/set/syslog/ws", syslogWSHandler(ws)) // WebSocket 系统日志实时推送
 	r.HandleFunc("/set/syslog/history_enabled", api.SyslogHistoryEnabled)
 	r.HandleFunc("/set/syslog/history_dates", api.SyslogHistoryDates)
-	r.HandleFunc("/set/syslog/history_list", api.SyslogHistoryList)
+	r.HandleFunc("/set/syslog/history_list", api.SyslogHistoryList).Name("syslog_history_list")
 	r.HandleFunc("/set/other/createcert", api.CreatCert).Methods(http.MethodPost)
 	r.HandleFunc("/set/other/getcertset", api.GetCertSetting)
 	r.HandleFunc("/set/other/customcert", api.CustomCert).Methods(http.MethodPost)
@@ -235,6 +265,7 @@ func StartAdmin(ws http.Handler, api *Api) (*http.Server, error) {
 	if api == nil || api.Sessions == nil || api.Locks == nil || api.Service == nil {
 		return nil, errors.New("admin 依赖未注入")
 	}
+	api.LocalSyslogWS = ws
 	r := initRoute(ws, api)
 
 	base.Info("Listen admin", base.GetCfg().AdminAddr)

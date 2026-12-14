@@ -21,7 +21,7 @@ func loadConfig(cmd *Command) (*ServerConfig, map[string]bool, error) {
 
 	explicitFields := make(map[string]bool)
 	for i := 0; i < configValue.NumField(); i++ {
-		name := strings.SplitN(configType.Field(i).Tag.Get("json"), ",", 2)[0]
+		name, _, _ := strings.Cut(configType.Field(i).Tag.Get("json"), ",")
 		if name == "" || name == "-" {
 			continue
 		}

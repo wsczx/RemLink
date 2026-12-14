@@ -3,6 +3,7 @@ package dbdata
 import (
 	"errors"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -48,7 +49,7 @@ type IpMap struct {
 	KeepTime   time.Time `json:"keep_time" xorm:"DateTime"`
 	Note       string    `json:"note" xorm:"varchar(255)"` // 备注
 	LastLogin  time.Time `json:"last_login" xorm:"DateTime"`
-	NodeID     string    `json:"node_id" xorm:"varchar(64)"`
+	NodeID     string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
 	LeaseUntil time.Time `json:"lease_until" xorm:"DateTime index"`
 	Status     string    `json:"status" xorm:"varchar(16) default 'expired' index"`
 	UpdatedAt  time.Time `json:"updated_at" xorm:"DateTime updated"`
@@ -119,4 +120,84 @@ func (st *IpMapStore) Delete(id int) error {
 // 返回 IP 映射总行数
 func (st *IpMapStore) Count() int {
 	return st.database().Count(&IpMap{})
+}
+
+func isDuplicateRowErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") || strings.Contains(msg, "duplicate entry") || strings.Contains(msg, "duplicate key")
+}
+
+func (st *IpMapStore) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error) {
+	row := &IpMap{
+		IpAddr: ip, MacAddr: mac, Group: group, UniqueMac: uniqueMac,
+		Username: username, LastLogin: time.Now(), NodeID: nodeID,
+		LeaseUntil: expires, Status: "active", UpdatedAt: time.Now(),
+	}
+	if err := st.database().Insert(row); err != nil {
+		if isDuplicateRowErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (st *IpMapStore) RenewOwned(id int, nodeID string, expires time.Time) (bool, error) {
+	row := &IpMap{LeaseUntil: expires, Status: "active", UpdatedAt: time.Now()}
+	res, err := st.database().Engine().
+		Where("id = ? AND status = ? AND node_id IN ('', 'local', ?)", id, "active", nodeID).
+		Cols("lease_until", "status", "updated_at").
+		Update(row)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
+}
+
+func (st *IpMapStore) ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+	now := time.Now()
+	engine := st.database().Engine()
+
+	var conflict IpMap
+	has, err := engine.Where("mac_addr = ? AND ip_group = ? AND id <> ?", mac, group, id).Get(&conflict)
+	if err != nil {
+		return false, err
+	}
+	if has {
+		if conflict.Keep || (conflict.Status == "active" && !conflict.LeaseUntil.Before(now)) {
+			return false, nil
+		}
+		if _, err := engine.ID(conflict.Id).Delete(&IpMap{}); err != nil {
+			return false, err
+		}
+	}
+
+	row := &IpMap{
+		MacAddr: mac, Group: group, Username: username, LastLogin: now,
+		NodeID: nodeID, LeaseUntil: expires, Status: "active", UpdatedAt: now,
+	}
+	res, err := engine.
+		Where("id = ? AND (status = ? OR lease_until < ?)", id, "expired", now).
+		Cols("mac_addr", "ip_group", "username", "last_login", "node_id", "lease_until", "status", "updated_at").
+		Update(row)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
+}
+
+func (st *IpMapStore) ReleaseLease(id int, nodeID string) (bool, error) {
+	now := time.Now()
+	row := &IpMap{Status: "expired", LeaseUntil: now, UpdatedAt: now}
+	res, err := st.database().Engine().
+		Where("id = ? AND node_id IN ('', 'local', ?)", id, nodeID).
+		Cols("status", "lease_until", "updated_at").
+		Update(row)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/wsczx/remlink/pkg/utils"
@@ -153,6 +154,13 @@ type SettingPortalResetTokens struct {
 }
 
 func (st *SettingStore) SessAdd(sess *xorm.Session, data any) error {
+	if utils.StructName(data) == "SettingServerConfig" {
+		return errors.New("全局配置只能通过 SaveConfig 写入")
+	}
+	return st.sessAdd(sess, data)
+}
+
+func (st *SettingStore) sessAdd(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
@@ -165,6 +173,13 @@ func (st *SettingStore) SessAdd(sess *xorm.Session, data any) error {
 
 // 已存在的配置保留原值，避免初始化重跑覆盖管理员配置
 func (st *SettingStore) SessAddIfAbsent(sess *xorm.Session, data any) error {
+	if utils.StructName(data) == "SettingServerConfig" {
+		return errors.New("全局配置只能通过 SaveConfig 写入")
+	}
+	return st.sessAddIfAbsent(sess, data)
+}
+
+func (st *SettingStore) sessAddIfAbsent(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	has, err := sess.Where("name = ?", name).Exist(new(Setting))
 	if err != nil || has {
@@ -178,6 +193,13 @@ func (st *SettingStore) SessAddIfAbsent(sess *xorm.Session, data any) error {
 	return err
 }
 func (st *SettingStore) SessUpsert(sess *xorm.Session, data any) error {
+	if utils.StructName(data) == "SettingServerConfig" {
+		return errors.New("全局配置只能通过 SaveConfig 写入")
+	}
+	return st.sessUpsert(sess, data)
+}
+
+func (st *SettingStore) sessUpsert(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
@@ -196,6 +218,13 @@ func (st *SettingStore) SessUpsert(sess *xorm.Session, data any) error {
 	return err
 }
 func (st *SettingStore) Save(data any) error {
+	if utils.StructName(data) == "SettingServerConfig" {
+		return errors.New("全局配置只能通过 SaveConfig 写入")
+	}
+	return st.save(data)
+}
+
+func (st *SettingStore) save(data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
