@@ -39,8 +39,7 @@ func TestClaimIPDuplicateReturnsNotClaimed(t *testing.T) {
 	defer closeIpdata()
 
 	now := time.Now()
-	row := &IpMap{IpAddr: "192.168.90.201", MacAddr: "aa:bb:cc:dd:ee:01", Group: "test",
-		UniqueMac: true, Username: "u1", Status: "active", LastLogin: now}
+	row := &IpMap{IpAddr: "192.168.90.201", MacAddr: "aa:bb:cc:dd:ee:01", Group: "test"}
 	ok, err := IpMaps.ClaimIP(row.IpAddr, "node-a", row.MacAddr, row.Group, row.Username, true, now.Add(time.Hour))
 	ast.NoError(err)
 	ast.True(ok)

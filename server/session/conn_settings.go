@@ -1,6 +1,9 @@
 package session
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"net"
 )
@@ -78,6 +81,24 @@ type ConnSettings struct {
 	FakeDNSUpstream   string
 	FakeDNSIncludeSet map[string]struct{}
 	FakeDNSExcludeSet map[string]struct{}
+}
+
+func (s *ConnSettings) ComputePolicyVersion() string {
+	if s == nil {
+		return ""
+	}
+	snapshot := *s
+	snapshot.PolicyVersion = ""
+	snapshot.TrafficPeriod = ""
+	snapshot.Username = ""
+	snapshot.GroupId = 0
+	snapshot.GroupName = ""
+	b, err := json.Marshal(snapshot)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // 返回 FakeDNS 上游地址

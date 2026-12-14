@@ -1,9 +1,6 @@
 package dbdata
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/wsczx/remlink/session"
 )
 
@@ -88,9 +85,8 @@ func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) 
 	_ = s.users().GetByUsername(user, u)
 	raw := &session.ConnSettings{
 		Username: user, GroupId: g.Id, GroupName: group,
-		PolicyVersion: policyVersion(g, p, u),
-		OutDev:        g.OutDev,
-		AllowLan:      p.AllowLan, Bandwidth: p.Bandwidth, BandwidthUp: p.BandwidthUp,
+		OutDev:   g.OutDev,
+		AllowLan: p.AllowLan, Bandwidth: p.Bandwidth, BandwidthUp: p.BandwidthUp,
 		TrafficQuota: p.TrafficQuota, TrafficReset: p.TrafficReset,
 		TrafficPeriod: trafficPeriod(u),
 		EnableFakeDNS: p.EnableFakeDNS, PreferIPv6: p.PreferIPv6,
@@ -101,6 +97,7 @@ func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) 
 		FakeDNSUpstream:   p.FakeDNSUpstream,
 		FakeDNSIncludeSet: p.FakeDNSIncludeSet, FakeDNSExcludeSet: p.FakeDNSExcludeSet,
 	}
+	raw.PolicyVersion = raw.ComputePolicyVersion()
 	return session.CopyConnSettings(raw), nil
 }
 
@@ -112,19 +109,6 @@ func trafficPeriod(u *User) string {
 		return u.TrafficResetAt.UTC().Format("20060102150405")
 	}
 	return "none"
-}
-
-func policyVersion(g *Group, p *Policy, u *User) string {
-	if g == nil || p == nil {
-		return ""
-	}
-	userVersion := ""
-	if u != nil {
-		userVersion = fmt.Sprintf(":%d:%d:%d:%d:%s:%s",
-			u.Id, u.UpdatedAt.UnixNano(), u.Status, u.PolicyId,
-			strings.Join(u.Groups, ","), trafficPeriod(u))
-	}
-	return fmt.Sprintf("%d:%d:%d:%d%s", g.Id, g.UpdatedAt.UnixNano(), p.Id, p.UpdatedAt.UnixNano(), userVersion)
 }
 
 func (s SessionPolicies) QuotaExceeded(c *session.ConnSettings) (bool, int64) {
