@@ -50,6 +50,21 @@ func NewSessionManager(sources *Sources) *SessionManager {
 	return m
 }
 
+func (m *SessionManager) SetNodeID(id string) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	if m.Pools() != nil {
+		m.Pools().SetNodeID(id)
+	}
+	if m.sources != nil {
+		if setter, ok := m.sources.Metrics.(interface{ SetNodeID(string) }); ok {
+			setter.SetNodeID(id)
+		}
+	}
+}
+
 func (m *SessionManager) SetEvents(o SessionEvents) {
 	if o != nil {
 		m.events = o

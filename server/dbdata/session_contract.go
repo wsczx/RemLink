@@ -160,13 +160,13 @@ func toAclRules(src []GroupLinkAcl) []session.AclRule {
 }
 
 // 组装会话数据源，db 为空时回退全局 Store（兼容零值构造）
-func NewSessionSources(db *DB) *session.Sources {
+func NewSessionSources(db *DB, nodeID ...string) *session.Sources {
 	return &session.Sources{
 		Users:    &SessionUsers{db: db},
 		Groups:   &SessionGroups{db: db},
 		Policies: &SessionPolicies{db: db},
 		Audit:    newSessionAudit(db),
-		Metrics:  newSessionMetrics(db),
+		Metrics:  newSessionMetrics(db, nodeID...),
 		IPMaps:   &SessionIPMaps{db: db},
 	}
 }

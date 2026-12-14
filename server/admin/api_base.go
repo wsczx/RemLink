@@ -159,21 +159,13 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先构造新配置快照并持久化到数据库
-	cfg := base.GetCfg()
-	newCfg := *cfg
-	newCfg.AdminPass = hashed
-	newCfg.AdminTemp = false
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: newCfg}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"admin_pass": hashed, "admin_temp": false},
+		NodeID: base.GetCfg().NodeID, Name: "admin_pass", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-
-	// 保存成功后，再原子切换到新配置
-	base.UpdateCfg(func(c *base.ServerConfig) {
-		c.AdminPass = hashed
-		c.AdminTemp = false
-	})
 	base.Info("管理员密码已修改")
 
 	// 吊销该管理员全部未过期 JWT（含当前会话），攻击者持旧令牌的会话立即失效
@@ -332,17 +324,13 @@ func (a *Api) AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 
 	// 验证通过，先构造新配置快照并持久化
 	cfg = base.GetCfg()
-	newCfg := *cfg
-	newCfg.AdminOtp = secret
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: newCfg}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"admin_otp": secret},
+		NodeID: base.GetCfg().NodeID, Name: "admin_otp", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-
-	// 保存成功后，原子切换到新配置
-	base.UpdateCfg(func(c *base.ServerConfig) {
-		c.AdminOtp = secret
-	})
 	base.Info("管理员两步验证已启用")
 
 	action := "启用了两步验证"
@@ -385,17 +373,13 @@ func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 	otpPreviewMu.Unlock()
 
 	// 先构造新配置快照并持久化
-	newCfg := *cfg
-	newCfg.AdminOtp = ""
-	if err := dbdata.Settings.Save(&dbdata.SettingServerConfig{Config: newCfg}); err != nil {
+	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+		Fields: map[string]any{"admin_otp": ""},
+		NodeID: base.GetCfg().NodeID, Name: "admin_otp", ApplyRuntime: true, AllowHidden: true,
+	}); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-
-	// 保存成功后，原子切换到新配置
-	base.UpdateCfg(func(c *base.ServerConfig) {
-		c.AdminOtp = ""
-	})
 	base.Info("管理员两步验证已禁用")
 
 	dbdata.AdminLogs.AdminLog("安全设置", "两步验证", "禁用了两步验证", r.RemoteAddr)
@@ -497,6 +481,10 @@ func (a *Api) authMiddleware(next http.Handler) http.Handler {
 		name := route.GetName()
 		if slices.Contains([]string{"login", "login_otp", "auth_check", "index", "static", "login_config"}, name) {
 			// 不进行鉴权
+			next.ServeHTTP(w, r)
+			return
+		}
+		if slices.Contains([]string{"cluster_rpc_execute", "cluster_syslog_history", "cluster_syslog_ws"}, name) && validInternalClusterToken(r, a) {
 			next.ServeHTTP(w, r)
 			return
 		}

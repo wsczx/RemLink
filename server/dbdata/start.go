@@ -34,11 +34,34 @@ func Start() error {
 		}
 		sc.Config = *base.GetCfg()
 		base.CompleteConfig(&sc.Config)
-		if err := Settings.Save(sc); err != nil {
+		if err := Settings.save(sc); err != nil {
 			return err
 		}
 	}
-	base.LoadPersistedConfig(sc.Config)
+
+	persisted := sc.Config
+	row, err := ClusterConfigs.Get()
+	if err != nil {
+		return err
+	}
+	if row == nil && sc.Config.ClusterMode {
+		row, err = ClusterConfigs.Init(sc.Config, base.GetCfg().NodeID)
+		if err != nil {
+			return err
+		}
+	}
+	if row != nil {
+		cfg, err := ClusterConfigs.Snapshot(row)
+		if err != nil {
+			return err
+		}
+		keepLocalConfigFields(&cfg, sc.Config)
+		persisted = cfg
+		ClusterConfigs.SetApplied(row.Revision, row.ConfigHash)
+		base.LoadPersistedClusterConfig(cfg, localConfigFields)
+	} else {
+		base.LoadPersistedConfig(persisted)
+	}
 	WebVpn.LoadRevoke()
 	Groups.SyncLdapUsers()
 	Groups.SyncWXworkUsers()

@@ -12,4 +12,5 @@ docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD/web:/app" -w /app node:22-alpine \
   sh -c "yarn install --frozen-lockfile --registry=https://registry.npmmirror.com && yarn run build"
 
+mkdir -p server/ui
 cp -r web/ui/. server/ui/

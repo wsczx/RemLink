@@ -107,7 +107,7 @@ func (st *SecretStore) EnableEncryption() (map[string]int, error) {
 				return stats, fmt.Errorf("读取 SettingServerConfig 失败: %w", err)
 			}
 			// 记录不存在，跳过（全新安装尚未持久化配置）
-		} else if err := Settings.Save(sc); err != nil {
+		} else if err := Settings.save(sc); err != nil {
 			return stats, fmt.Errorf("加密 SettingServerConfig 失败: %w", err)
 		} else {
 			stats["SettingServerConfig"] = 1 // 仅成功时计数

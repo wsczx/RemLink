@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"embed"
+	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/wsczx/remlink/admin"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/cluster"
 	"github.com/wsczx/remlink/cron"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/handler"
@@ -28,6 +31,7 @@ type App struct {
 	services handler.Services
 	registry *auth.ProviderRegistry
 	upgrader *base.Upgrader
+	cluster  *cluster.Manager
 	stop     context.CancelFunc
 	mu       sync.Mutex
 }
@@ -57,6 +61,11 @@ func (a *App) bindDb(db *dbdata.DB) {
 }
 
 func (a *App) OpenStore() error {
+	cfg := base.GetCfg()
+	if cfg.ClusterMode && !strings.EqualFold(cfg.DbType, "mysql") &&
+		!strings.EqualFold(cfg.DbType, "postgres") {
+		return errors.New("集群模式仅支持 MySQL/PostgreSQL")
+	}
 	db, err := dbdata.Open()
 	if err != nil {
 		return err
@@ -78,6 +87,10 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	rollback := func(err error) error {
 		cancel()
+		if a.cluster != nil {
+			a.cluster.Stop()
+			a.cluster = nil
+		}
 		handler.Stop(a.services)
 		if a.cron != nil {
 			a.cron.Stop()
@@ -91,18 +104,39 @@ func (a *App) Start(ctx context.Context) error {
 	locks := auth.NewLockManager()
 	tokens := jwt.NewTokenManager(dbdata.NewWebVpnRevocations(a.db))
 	authSvc := auth.NewService(dbdata.NewAuthSources(a.db))
-	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db))
+	clusterMode := base.GetCfg().ClusterMode
+	nodeID := "local"
+	if clusterMode {
+		cfg := base.GetCfg()
+		info, err := cluster.LoadNodeInfo(cfg.NodeID, cfg.NodeName, cfg.NodeAdminAddr)
+		if err != nil {
+			return rollback(err)
+		}
+		nodeID = info.NodeID
+	}
+	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db, nodeID))
+	sessions.Pools().SetNodeID(nodeID)
+	a.cluster = cluster.NewManager(nodeID, sessions)
+	if clusterMode {
+		sessions.SetEvents(a.cluster.SessionIndexer())
+	}
+
 	audit := tunnel.NewAccessAudit(sessions, dbdata.NewAccessAuditSink(a.db))
 
 	// HTTP 域
 	webvpn := webvpn.NewManager(tokens, dbdata.NewUserStore(a.db))
 	webvpn.SetAppRecords(dbdata.NewWebVpnStore(a.db))
 	serviceSvc := service.New(authSvc, a.db, sessions, tokens, webvpn.Users(), webvpn.Session())
-	adminApi := &admin.Api{Tokens: tokens, Sessions: sessions, Locks: locks, Service: serviceSvc, Upgrader: a.upgrader}
+	adminApi := &admin.Api{Tokens: tokens, Sessions: sessions, Locks: locks, Service: serviceSvc, Upgrader: a.upgrader, Cluster: a.cluster}
+	a.cluster.SetLocks(locks)
+	a.cluster.SetNodeActions(service.NewClusterActions(sessions, a.upgrader, nodeID, a.cluster))
 	authSession := handler.NewAuthSessionManager()
 	tap := tunnel.NewTapLink(sessions)
 	dtlsLimiter := tunnel.NewDTLSHandshakeLimiter()
 	tun := tunnel.NewTunnel(sessions, tap)
+	tun.SetReady(func() bool {
+		return a.cluster == nil || !clusterMode || a.cluster.Ready()
+	})
 
 	services := handler.Services{
 		AuthSvc:      authSvc,
@@ -138,6 +172,9 @@ func (a *App) Start(ctx context.Context) error {
 		return rollback(err)
 	}
 
+	if err := a.cluster.Start(runCtx); err != nil {
+		return rollback(err)
+	}
 	auth.StartAdminOTPCleaner(runCtx)
 	auth.StartSmsCleaner(runCtx)
 
@@ -180,6 +217,10 @@ func (a *App) Stop() {
 	if a.cron != nil {
 		a.cron.Stop()
 		a.cron = nil
+	}
+	if a.cluster != nil {
+		a.cluster.Stop()
+		a.cluster = nil
 	}
 	handler.Stop(a.services)
 }

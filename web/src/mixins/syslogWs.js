@@ -15,10 +15,12 @@ export default {
 
   methods: {
     /** 建立 WebSocket 连接 */
-    syslogWsConnect() {
-      if (this.syslogWs && this.syslogWs.readyState === WebSocket.OPEN) return
+    syslogWsConnect(node) {
+      if (node !== undefined) this.syslogWsNode = node
+      if (this.syslogWs && (this.syslogWs.readyState === WebSocket.OPEN || this.syslogWs.readyState === WebSocket.CONNECTING)) return
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const wsUrl = `${protocol}//${location.host}/set/syslog/ws`
+      const query = node ? `?node=${encodeURIComponent(node)}` : ""
+      const wsUrl = `${protocol}//${location.host}/cluster/syslog/ws${query}`
       try {
         this.syslogWs = new WebSocket(wsUrl)
         this.syslogWs.onopen = this.onSyslogWsOpen
@@ -41,11 +43,6 @@ export default {
         this.syslogWs.close()
         this.syslogWs = null
       }
-    },
-
-    /** 切换实时/暂停 */
-    syslogWsToggleLive() {
-      this.syslogWsLive = !this.syslogWsLive
     },
 
     /** WebSocket 连接建立 */
@@ -73,9 +70,11 @@ export default {
     },
 
     /** WebSocket 断开，自动重连 */
-    onSyslogWsClose() {
+    onSyslogWsClose(event) {
       this.syslogWsConnected = false
-      this.syslogWs = null
+      if (this.syslogWs === event.target) {
+        this.syslogWs = null
+      }
       this.syslogWsScheduleReconnect()
     },
 
@@ -90,7 +89,7 @@ export default {
       this.syslogWsReconnectTimer = setTimeout(() => {
         this.syslogWsReconnectTimer = null
         if (this.syslogWsLive) {
-          this.syslogWsConnect()
+          this.syslogWsConnect(this.syslogWsNode || '')
         }
       }, this.syslogWsReconnectDelay)
       this.syslogWsReconnectDelay = Math.min(this.syslogWsReconnectDelay * 1.5, 30000)

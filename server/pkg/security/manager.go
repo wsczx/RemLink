@@ -2,6 +2,7 @@ package security
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -107,6 +108,15 @@ func LoadKey() error {
 	copy(k, key)
 	globalKey.Store(&k)
 	return nil
+}
+
+func KeyFingerprint() string {
+	key := getKeyLocked()
+	if len(key) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(key)
+	return hex.EncodeToString(sum[:])
 }
 
 // 返回密钥文件路径

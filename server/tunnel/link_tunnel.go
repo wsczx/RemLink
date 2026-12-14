@@ -19,11 +19,16 @@ type Tunnel struct {
 	hn       string
 	sessions *session.SessionManager
 	tap      *TapLink
+	ready    func() bool
 }
 
 func NewTunnel(sessions *session.SessionManager, tap *TapLink) *Tunnel {
 	hn, _ := os.Hostname()
 	return &Tunnel{hn: hn, sessions: sessions, tap: tap}
+}
+
+func (t *Tunnel) SetReady(fn func() bool) {
+	t.ready = fn
 }
 
 func (t *Tunnel) setHeader(w http.ResponseWriter, key, value string) {
@@ -116,6 +121,12 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 		base.Info("用户已过期，拒绝重建隧道:", sess.Username)
 		t.sessions.CloseSess(sess.Token, session.UserLogoutExpire)
 		w.WriteHeader(http.StatusUnauthorized)
+		return nil, false
+	}
+
+	if t.ready != nil && !t.ready() {
+		base.Warn("节点已暂停接入，拒绝新连接:", r.RemoteAddr)
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 		return nil, false
 	}
 

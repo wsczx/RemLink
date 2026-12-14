@@ -135,6 +135,7 @@ type Policy struct {
 }
 
 type StatsOnline struct {
+	NodeID    string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
 	Id        int       `json:"id" xorm:"pk autoincr not null"`
 	Num       int       `json:"num" xorm:"Int"`
 	NumGroups string    `json:"num_groups" xorm:"varchar(500) not null"`
@@ -142,6 +143,7 @@ type StatsOnline struct {
 }
 
 type StatsNetwork struct {
+	NodeID     string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
 	Id         int       `json:"id" xorm:"pk autoincr not null"`
 	Up         uint64    `json:"up" xorm:"BigInt"`
 	Down       uint64    `json:"down" xorm:"BigInt"`
@@ -151,12 +153,14 @@ type StatsNetwork struct {
 }
 
 type StatsCpu struct {
+	NodeID    string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
 	Id        int       `json:"id" xorm:"pk autoincr not null"`
 	Percent   float64   `json:"percent" xorm:"Float"`
 	CreatedAt time.Time `json:"created_at" xorm:"DateTime created index"`
 }
 
 type StatsMem struct {
+	NodeID    string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
 	Id        int       `json:"id" xorm:"pk autoincr not null"`
 	Percent   float64   `json:"percent" xorm:"Float"`
 	CreatedAt time.Time `json:"created_at" xorm:"DateTime created index"`

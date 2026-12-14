@@ -27,6 +27,9 @@ func getDB() *DB {
 
 // 注入持久化
 func SetDB(s *DB) {
+	if db.Load() == s {
+		return
+	}
 	db.Store(s)
 	bindGlobalStores(s)
 }
@@ -47,6 +50,13 @@ func bindGlobalStores(s *DB) {
 	WebVpn = NewWebVpnStore(s)
 	Secrets = NewSecretStore(s)
 	StatsInfoIns = NewStatsInfo(s)
+	ClusterNodes = NewClusterNodeStore(s)
+	ClusterSessions = NewClusterSessionStore(s)
+	ClusterCommands = NewClusterCommandStore(s)
+	ConfigRevisions = NewConfigRevisionStore(s)
+	ClusterIdentities = NewClusterIdentityStore(s)
+	ClusterLocks = NewClusterLockStore(s)
+	ClusterConfigs = NewClusterConfigStore(s)
 	if UserActLogIns != nil && UserActLogIns.Pool != nil {
 		UserActLogIns.Pool.Release()
 	}
@@ -74,6 +84,13 @@ func TableModels() []any {
 		&WebVpnAudit{},
 		&WebVpnRevoke{},
 		&TrafficSettlement{},
+		&ClusterNode{},
+		&ClusterSession{},
+		&ClusterCommand{},
+		&ConfigRevision{},
+		&ClusterIdentity{},
+		&ClusterLock{},
+		&ClusterConfig{},
 	}
 }
 
@@ -166,7 +183,7 @@ func addInitDataTx(sess *xorm.Session) (base.ServerConfig, error) {
 	base.CompleteConfig(&cfg)
 
 	for _, v := range defaultSettings(cfg) {
-		if err := Settings.SessAddIfAbsent(sess, v); err != nil {
+		if err := Settings.sessAddIfAbsent(sess, v); err != nil {
 			return cfg, err
 		}
 	}

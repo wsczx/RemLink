@@ -96,6 +96,13 @@ func (m *Config) SetField(name string, data any) (restart bool, err error) {
 	return restart, nil
 }
 
+func (m *Config) IsExplicit(name string) bool {
+	if m == nil {
+		return false
+	}
+	return m.explicitFields[name]
+}
+
 func (m *Config) IsSensitive(name string) bool {
 	field, found := m.FieldByName(name)
 	return found && field.sensitive
@@ -103,7 +110,8 @@ func (m *Config) IsSensitive(name string) bool {
 
 func (m *Config) SetForTest(cfg *ServerConfig) { m.config.Store(cfg) }
 
-func GetCfg() *ServerConfig { return Cfg().Get() }
+func GetCfg() *ServerConfig       { return Cfg().Get() }
+func IsExplicit(name string) bool { return Cfg().IsExplicit(name) }
 
 func UpdateCfg(fn func(cfg *ServerConfig)) { Cfg().Set(fn) }
 
@@ -115,7 +123,8 @@ func DisableAdminOtp() { Cfg().DisableAdminOtp() }
 
 func EnableFakeDNS() { Cfg().EnableFakeDNS() }
 
-func GetConfigMeta() []map[string]any { return Cfg().SettingFields() }
+func GetConfigMeta() []map[string]any                 { return Cfg().SettingFields() }
+func ConfigMetaFor(cfg ServerConfig) []map[string]any { return ConfigFields(&cfg) }
 
 func SetConfigField(name string, data any) (restart bool, err error) {
 	return Cfg().SetField(name, data)
@@ -124,6 +133,9 @@ func SetConfigField(name string, data any) (restart bool, err error) {
 func IsFieldSensitive(name string) bool { return Cfg().IsSensitive(name) }
 
 func LoadPersistedConfig(persistedConfig ServerConfig) { Cfg().LoadPersisted(persistedConfig) }
+func LoadPersistedClusterConfig(persistedConfig ServerConfig, nodeScoped map[string]bool) {
+	Cfg().LoadPersistedCluster(persistedConfig, nodeScoped)
+}
 
 func GetSystemWarnings() []SystemWarning { return Cfg().Warnings() }
 

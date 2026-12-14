@@ -3,31 +3,32 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/wsczx/remlink/dbdata"
 )
 
 func (a *Api) StatsInfoList(w http.ResponseWriter, r *http.Request) {
-	var ok bool
+	a.statsInfoList(w, r)
+}
+
+func (a *Api) statsInfoList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	action := r.FormValue("action")
 	scope := r.FormValue("scope")
-	ok = dbdata.StatsInfoIns.ValidAction(action)
-	if !ok {
+	node := strings.TrimSpace(r.FormValue("node"))
+	if !dbdata.StatsInfoIns.ValidAction(action) {
 		RespError(w, RespParamErr, errors.New("不存在的图表类别"))
 		return
 	}
-	ok = dbdata.StatsInfoIns.ValidScope(scope)
-	if !ok {
+	if !dbdata.StatsInfoIns.ValidScope(scope) {
 		RespError(w, RespParamErr, errors.New("不存在的日期范围"))
 		return
 	}
-	datas, err := dbdata.StatsInfoIns.GetData(action, scope)
+	datas, err := dbdata.StatsInfoIns.GetData(action, scope, node)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	data := make(map[string]any)
-	data["datas"] = datas
-	RespSuccess(w, data)
+	RespSuccess(w, map[string]any{"datas": datas})
 }

@@ -80,6 +80,12 @@
         </el-menu-item>
       </el-submenu>
 
+      <!-- 集群管理 -->
+      <el-menu-item v-if="clusterEnabled" index="/admin/set/cluster">
+        <i class="el-icon-s-platform"></i>
+        <span slot="title">集群管理</span>
+      </el-menu-item>
+
     </el-menu>
   </div>
 
@@ -96,21 +102,33 @@ export default {
   data() {
     return {
       brand: { title: "", logo: "" },
+      clusterEnabled: false,
     }
   },
   props: ['is_active'],
   mounted() {
     this.loadBrand();
+    this.loadClusterStatus();
+    this._clusterStatusTimer = setInterval(() => this.loadClusterStatus(), 5000);
     // 监听品牌更新事件：管理后台保存品牌配置后，立即重新加载并应用（无需刷新页面）
     this._brandHandler = () => { this.loadBrand() };
     window.addEventListener('remlink:brand-updated', this._brandHandler);
   },
   beforeDestroy() {
+    if (this._clusterStatusTimer) {
+      clearInterval(this._clusterStatusTimer);
+      this._clusterStatusTimer = null;
+    }
     if (this._brandHandler) {
       window.removeEventListener('remlink:brand-updated', this._brandHandler);
     }
   },
   methods: {
+    loadClusterStatus() {
+      axios.get('/cluster/status').then(resp => {
+        this.clusterEnabled = !!(resp.data && resp.data.data && resp.data.data.enabled)
+      }).catch(() => { /* 保留上次状态，避免网络抖动导致菜单闪隐 */ })
+    },
     loadBrand() {
       axios.get('/portal/api/login-config').then(resp => {
         if (resp.data && resp.data.data) {

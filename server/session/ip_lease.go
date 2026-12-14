@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -11,14 +12,57 @@ import (
 type IPLeaseManager struct {
 	active map[string]bool
 	ipMaps IPMaps
+	nodeID string
 	mu     sync.Mutex
+}
+
+type atomicIPMaps interface {
+	ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error)
+	RenewOwned(id int, nodeID string, expires time.Time) (bool, error)
+	ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error)
+	ReleaseLease(id int, nodeID string) (bool, error)
 }
 
 func NewIPLeaseManager(ipMaps IPMaps) *IPLeaseManager {
 	return &IPLeaseManager{
 		active: make(map[string]bool),
 		ipMaps: ipMaps,
+		nodeID: "local",
 	}
+}
+
+func (m *IPLeaseManager) SetNodeID(id string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	m.mu.Lock()
+	m.nodeID = id
+	m.mu.Unlock()
+}
+
+func (m *IPLeaseManager) Claim(entry *IPMap) (bool, error) {
+	if m == nil || entry == nil {
+		return false, nil
+	}
+	m.mu.Lock()
+	nodeID := m.nodeID
+	m.mu.Unlock()
+	expires := time.Now().Add(time.Duration(base.GetCfg().IpLease) * time.Second)
+	entry.Status = "active"
+	entry.LeaseUntil = expires
+	entry.NodeID = nodeID
+	atomicStore, ok := m.ipMaps.(atomicIPMaps)
+	if !ok {
+		return true, m.Save(entry)
+	}
+	if entry.Id > 0 {
+		renewed, err := atomicStore.RenewOwned(entry.Id, nodeID, expires)
+		if err != nil || renewed {
+			return renewed, err
+		}
+		return atomicStore.ClaimExpired(entry.Id, nodeID, entry.MacAddr, entry.Group, entry.Username, expires)
+	}
+	return atomicStore.ClaimIP(entry.IpAddr, nodeID, entry.MacAddr, entry.Group, entry.Username, entry.UniqueMac, expires)
 }
 
 // 标记地址在本进程内被占用
@@ -87,8 +131,15 @@ func (m *IPLeaseManager) Release(entry *IPMap) error {
 	if m == nil || entry == nil {
 		return nil
 	}
+	m.mu.Lock()
+	nodeID := m.nodeID
+	m.mu.Unlock()
 	entry.Status = "expired"
 	entry.LeaseUntil = time.Now()
+	if atomicStore, ok := m.ipMaps.(atomicIPMaps); ok && entry.Id > 0 {
+		_, err := atomicStore.ReleaseLease(entry.Id, nodeID)
+		return err
+	}
 	return m.ipMaps.Save(entry)
 }
 

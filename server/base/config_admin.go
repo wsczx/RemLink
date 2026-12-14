@@ -104,6 +104,15 @@ func (m *Config) EnableFakeDNS() {
 
 // 优先级：db.json > 显式参数 > DB 配置 > 启动默认值
 func (m *Config) LoadPersisted(persistedConfig ServerConfig) {
+	m.loadPersisted(persistedConfig, nil)
+}
+
+// 集群配置由共享表统一维护，启动参数只允许覆盖本机字段
+func (m *Config) LoadPersistedCluster(persistedConfig ServerConfig, nodeScoped map[string]bool) {
+	m.loadPersisted(persistedConfig, nodeScoped)
+}
+
+func (m *Config) loadPersisted(persistedConfig ServerConfig, nodeScopedOnly map[string]bool) {
 	m.Set(func(c *ServerConfig) {
 		dbType, dbSource := c.DbType, c.DbSource
 		initialConfig := *c
@@ -111,6 +120,10 @@ func (m *Config) LoadPersisted(persistedConfig ServerConfig) {
 		*c = persistedConfig
 
 		for name := range m.explicitFields {
+			if nodeScopedOnly != nil && !nodeScopedOnly[name] {
+				Warn("集群配置忽略启动参数覆盖:", name)
+				continue
+			}
 			fieldValue := copyConfigField(c, &initialConfig, name)
 			if !fieldValue.IsValid() {
 				continue
@@ -153,6 +166,14 @@ func (m *Config) Warnings() []SystemWarning {
 			Code:       "initial_setup",
 			Level:      "warning",
 			Message:    InitialSetupWarning,
+			ActionPath: "/admin/set/soft",
+		})
+	}
+	if cfg.ClusterMode && strings.EqualFold(cfg.DbType, "sqlite3") {
+		warnings = append(warnings, SystemWarning{
+			Code:       "cluster_mode_sqlite",
+			Level:      "error",
+			Message:    "集群模式不支持 SQLite，请先切换到 MySQL/PostgreSQL 再启用 cluster_mode",
 			ActionPath: "/admin/set/soft",
 		})
 	}

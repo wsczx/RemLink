@@ -55,6 +55,22 @@ var (
 	_ session.Groups    = SessionGroups{}
 	_ session.Policies  = SessionPolicies{}
 	_ session.Audit     = SessionAudit{}
-	_ session.Metrics   = SessionMetrics{}
+	_ session.Metrics   = &SessionMetrics{}
 	_ session.IPMaps    = SessionIPMaps{}
 )
+
+func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
+	sources := NewSessionSources(nil)
+	sources.Metrics.Update(false, session.StatsSample{
+		At:        1,
+		Online:    "7",
+		NumGroups: "realtime-owner",
+	})
+
+	result, err := StatsInfoIns.GetData("online", "rt")
+	assert.NoError(t, err)
+	assert.NotEmpty(t, result)
+	last, ok := result[len(result)-1].(StatsOnline)
+	assert.True(t, ok)
+	assert.Equal(t, "realtime-owner", last.NumGroups)
+}

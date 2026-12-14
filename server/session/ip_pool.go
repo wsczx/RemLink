@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,18 +15,13 @@ import (
 const ipPoolUserQueryLimit = 30 // IP 池按用户查询的行数上限（FindWhere 分页）
 
 // 管理全局与组级 IPv4/IPv6 地址池的分配与回收，由 App 经 Pools 注入
-// 集群节点 IP 段；nil 表示全量
-type NodeRange struct {
-	Start, End, Gateway string
-}
-
 type IPPool struct {
 	mu         sync.Mutex
 	groupMux   sync.Mutex
 	groupCache map[string]*ipPoolConfig // 组池配置缓存
 	Global     *ipPoolConfig            // 全局地址池
 	leases     *IPLeaseManager          // IP 租约与进程内占用索引
-	nodeRange  *NodeRange               // 集群节点地址段，当前单机模式为 nil
+	nodeID     string
 }
 
 func NewIPPool(ipMaps IPMaps) *IPPool {
@@ -53,6 +49,18 @@ type ipPoolConfig struct {
 	ipv6Start   *big.Int
 	ipv6End     *big.Int
 	ipv6Cursor  *big.Int
+}
+
+func (p *IPPool) SetNodeID(id string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	p.mu.Lock()
+	p.nodeID = id
+	p.mu.Unlock()
+	if p.leases != nil {
+		p.leases.SetNodeID(id)
+	}
 }
 
 func (p *IPPool) GetGroupPool(group SessionGroup) *ipPoolConfig {
@@ -137,11 +145,6 @@ func (p *IPPool) Init() error {
 	ipv4Gateway := net.ParseIP(base.GetCfg().Ipv4Gateway)
 	ipStart := net.ParseIP(base.GetCfg().Ipv4Start)
 	ipEnd := net.ParseIP(base.GetCfg().Ipv4End)
-	if p.nodeRange != nil {
-		ipv4Gateway = net.ParseIP(p.nodeRange.Gateway)
-		ipStart = net.ParseIP(p.nodeRange.Start)
-		ipEnd = net.ParseIP(p.nodeRange.End)
-	}
 	if !ipNet.Contains(ipv4Gateway) || !ipNet.Contains(ipStart) || !ipNet.Contains(ipEnd) {
 		return fmt.Errorf("IPv4 网关/起始/结束地址不在 CIDR(%s) 网段内，网关=%s 起始=%s 结束=%s",
 			base.GetCfg().Ipv4CIDR, base.GetCfg().Ipv4Gateway, base.GetCfg().Ipv4Start, base.GetCfg().Ipv4End)
@@ -346,12 +349,13 @@ func (p *IPPool) Acquire(username, macAddr string, uniqueMac bool, ipRange *ipPo
 			mi.LastLogin = tNow
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
-			// 回写db数据
-			if err = p.leases.Save(mi); err != nil {
-				base.Error("IP池 Set 失败:", err)
+			if claimed, claimErr := p.leases.Claim(mi); claimErr != nil {
+				base.Error("IP池抢占失败:", claimErr)
+			} else if claimed {
+				p.leases.Hold(ipStr)
+				return ip
 			}
-			p.leases.Hold(ipStr)
-			return ip
+			return p.loopIp(username, macAddr, uniqueMac, ipRange)
 		}
 
 		// ip保留
@@ -408,11 +412,12 @@ func (p *IPPool) Acquire(username, macAddr string, uniqueMac bool, ipRange *ipPo
 			mi.MacAddr = macAddr
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
-			if err = p.leases.Save(&mi); err != nil {
-				base.Error("IP池 Set 失败:", err)
+			if claimed, claimErr := p.leases.Claim(&mi); claimErr != nil {
+				base.Error("IP池抢占失败:", claimErr)
+			} else if claimed {
+				p.leases.Hold(ipStr)
+				return ip
 			}
-			p.leases.Hold(ipStr)
-			return ip
 		}
 	}
 
@@ -456,13 +461,12 @@ func (p *IPPool) loopIp(username, macAddr string, uniqueMac bool, ipRange *ipPoo
 		ipRange.loopFarIp.Username = username
 		ipRange.loopFarIp.LastLogin = time.Now()
 		ipRange.loopFarIp.Group = ipRange.GroupName
-		// 回写db数据
-		if setErr := p.leases.Save(ipRange.loopFarIp); setErr != nil {
-			base.Error("IP池 Set(最早) 失败:", setErr)
+		if claimed, claimErr := p.leases.Claim(ipRange.loopFarIp); claimErr != nil {
+			base.Error("IP池抢占(最早) 失败:", claimErr)
+		} else if claimed {
+			p.leases.Hold(ipStr)
+			return ip
 		}
-		p.leases.Hold(ipStr)
-
-		return ip
 	}
 
 	// 全都在线，没有数据可用
@@ -498,17 +502,16 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 		mi := &IPMap{}
 		err = p.leases.ByIP(ipStr, mi)
 		if err != nil {
-			// 没有查询到数据
 			if utils.CheckErrNotFound(err) {
-				// 该ip没有被使用
 				mi = &IPMap{IpAddr: ipStr, MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, Group: ipRange.GroupName}
-				if err = p.leases.Save(mi); err != nil {
-					base.Error("IP池 Add 失败:", err)
+				if claimed, claimErr := p.leases.Claim(mi); claimErr != nil {
+					base.Error("IP池抢占失败:", claimErr)
+				} else if claimed {
+					p.leases.Hold(ipStr)
+					return i, ip
 				}
-				p.leases.Hold(ipStr)
-				return i, ip
+				continue
 			}
-			// 查询报错
 			base.Error(err)
 			return 0, nil
 		}
@@ -520,18 +523,18 @@ func (p *IPPool) loopLong(start, end uint32, username, macAddr string, uniqueMac
 		}
 		// 判断租期
 		if leaseExpired(mi, tNow) {
-			// 存在记录，说明已经超过租期，可以直接使用
 			mi.Username = username
 			mi.LastLogin = tNow
 			mi.MacAddr = macAddr
 			mi.UniqueMac = uniqueMac
 			mi.Group = ipRange.GroupName
-			// 回写db数据
-			if err = p.leases.Save(mi); err != nil {
-				base.Error("IP池 Set(租期) 失败:", err)
+			if claimed, claimErr := p.leases.Claim(mi); claimErr != nil {
+				base.Error("IP池抢占(租期) 失败:", claimErr)
+			} else if claimed {
+				p.leases.Hold(ipStr)
+				return i, ip
 			}
-			p.leases.Hold(ipStr)
-			return i, ip
+			continue
 		}
 		// 其他情况判断最早登陆
 		if mi.LastLogin.Before(ipRange.loopFarIp.LastLogin) {
