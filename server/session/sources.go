@@ -17,6 +17,11 @@ type Users interface {
 	Get(name string) (SessionUser, error)
 }
 
+// 批量用户查询，避免在线列表逐会话访问存储
+type UsersBatch interface {
+	GetMany(names []string) (map[string]SessionUser, error)
+}
+
 // 组查询
 type Groups interface {
 	Get(name string) (SessionGroup, error)

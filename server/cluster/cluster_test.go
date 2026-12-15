@@ -296,3 +296,31 @@ func TestExecuteOperationRejectsWrongNode(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+func TestHeartbeatUsesProcessBootTime(t *testing.T) {
+	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.Registry.RegisterBuiltin()
+	dbtest.SetupDB(t)
+
+	cfg := *base.GetCfg()
+	cfg.ClusterMode = true
+	cfg.ClusterHeartbeatSec = 1
+	base.SetCfgForTest(&cfg)
+
+	old := time.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, dbdata.ClusterNodes.Save(&dbdata.ClusterNode{
+		NodeID: "node-a", Name: "A", Status: "ready", LastSeen: time.Now().Unix(), BootTime: old,
+	}))
+
+	m := NewManager("node-a", session.NewSessionManager(nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	m.heartbeat(ctx)
+	cancel()
+	m.Stop()
+
+	row, err := dbdata.ClusterNodes.Get("node_id", "node-a")
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	assert.Equal(t, m.bootTime, row.BootTime)
+	assert.Greater(t, row.BootTime, old)
+}

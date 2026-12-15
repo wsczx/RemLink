@@ -24,6 +24,38 @@ func (s SessionUsers) Get(name string) (session.SessionUser, error) {
 	}, nil
 }
 
+func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, error) {
+	out := make(map[string]session.SessionUser)
+	seen := make(map[string]struct{}, len(names))
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		unique = append(unique, name)
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	var users []User
+	if err := s.users().database().Engine().In("username", unique).
+		Cols("username", "nickname", "mtu", "traffic_used", "groups", "status").
+		Find(&users); err != nil {
+		return out, err
+	}
+	for _, u := range users {
+		out[u.Username] = session.SessionUser{
+			Nickname: u.Nickname, Mtu: u.Mtu, TrafficUsed: u.TrafficUsed,
+			Groups: u.Groups, Status: u.Status,
+		}
+	}
+	return out, nil
+}
+
 // 会话组查询
 type SessionGroups struct{ db *DB }
 
