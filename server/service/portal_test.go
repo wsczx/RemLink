@@ -16,14 +16,6 @@ func init() {
 	auth.SetRegistry(auth.NewProviderRegistry())
 	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
-	sources := &auth.Sources{
-		Users:        &dbdata.AuthUsers{},
-		Groups:       &dbdata.AuthGroups{},
-		Providers:    &dbdata.AuthProviders{},
-		Certificates: &dbdata.AuthCertificates{},
-	}
-	testAuthSvc = auth.NewService(sources)
-	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
 }
 
 func TestMain(m *testing.M) {

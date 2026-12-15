@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
 )
 
@@ -182,7 +183,7 @@ func TestLoginByWebAuthOrchestration(t *testing.T) {
 	grants := &testGrantIssuer{}
 	svc := &Service{
 		tokens:       jwt.NewTokenManager(nil),
-		users:        dbdata.NewUserStore(nil),
+		users:        dbdata.NewUserStore(dbtest.DB()),
 		webvpnGrants: grants,
 	}
 
@@ -205,7 +206,7 @@ func TestResolveSSOUserProjectsAuthGroup(t *testing.T) {
 	ast := assert.New(t)
 
 	group := seedUserGroup(t, "sso-user-projection")
-	svc := &Service{users: dbdata.NewUserStore(nil)}
+	svc := &Service{users: dbdata.NewUserStore(dbtest.DB())}
 	user, err := svc.ResolveSSOUser("sso-new-user", "wxwork", group)
 	ast.NoError(err)
 	ast.Equal("wxwork", user.Type)

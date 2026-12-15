@@ -37,9 +37,10 @@ func TestSourcesBindToOwnDB(t *testing.T) {
 	assert.Same(t, db1, sessionSources.Audit.(*SessionAudit).logs.database())
 	assert.Same(t, db1, sessionSources.Metrics.(*SessionMetrics).stats.database())
 
-	// 新构造的适配器用全局 db2
-	fresh := NewAuthSources(nil)
+	// 适配器绑定独立数据库
+	fresh := NewAuthSources(db2)
 	assert.Same(t, db2, fresh.Users.(*AuthUsers).users().database())
+	assert.Panics(t, func() { AuthUsers{}.users() })
 
 	// 恢复全局，避免污染其他用例
 	SetTestDB(original)
@@ -60,7 +61,9 @@ var (
 )
 
 func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
-	sources := NewSessionSources(nil)
+	preIpData(t)
+	defer closeIpdata()
+	sources := NewSessionSources(getDB())
 	sources.Metrics.Update(false, session.StatsSample{
 		At:        1,
 		Online:    "7",
@@ -73,4 +76,8 @@ func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
 	last, ok := result[len(result)-1].(StatsOnline)
 	assert.True(t, ok)
 	assert.Equal(t, "realtime-owner", last.NumGroups)
+}
+
+func TestSessionIPMapsRequiresDatabase(t *testing.T) {
+	assert.Panics(t, func() { SessionIPMaps{}.maps() })
 }

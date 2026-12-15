@@ -119,10 +119,10 @@ func NewUserActLogProcess(db *DB) *UserActLogProcess {
 }
 
 func (ua *UserActLogProcess) database() *DB {
-	if ua != nil && ua.db != nil {
-		return ua.db
+	if ua == nil || ua.db == nil || ua.db.engine == nil {
+		panic("dbdata act log store unbound")
 	}
-	return getDB()
+	return ua.db
 }
 
 func (ua *UserActLogProcess) OSIdx(raw string) uint8 {

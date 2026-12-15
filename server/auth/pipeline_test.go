@@ -32,7 +32,7 @@ func (m *mockAuth) Challenge() *ChallengeInfo                 { return m.challen
 
 // 在测试中临时注册 mock 认证器
 func mockRegister(name string, a Authenticator) {
-	Registry.Register(name, func() Authenticator { return a })
+	registerTestAuthenticator(name, func() Authenticator { return a })
 }
 
 // 从注册表中移除 mock

@@ -88,10 +88,10 @@ func cidrOverlaps(a, b *net.IPNet) bool {
 
 // 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠
 func (g *Group) database() *DB {
-	if g != nil && g.db != nil {
-		return g.db
+	if g == nil || g.db == nil || g.db.engine == nil {
+		panic("dbdata group store unbound")
 	}
-	return getDB()
+	return g.db
 }
 
 func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
@@ -280,6 +280,7 @@ func (st *GroupStore) GetGroupNamesIds() []GroupNameId {
 
 // 新增或更新用户组配置（仅持久化；组员会话吊销等联动须由 service.SaveGroup 触发）
 func (st *GroupStore) SetGroup(g *Group) error {
+	g.db = st.database()
 	if err := g.validateBasics(); err != nil {
 		return err
 	}
@@ -647,7 +648,11 @@ func (st *GroupStore) CountByPolicy(policyId int) int {
 
 // 按 ID 加载用户组
 func (st *GroupStore) FindByID(id int, dest *Group) error {
-	return st.database().Get("Id", id, dest)
+	if err := st.database().Get("Id", id, dest); err != nil {
+		return err
+	}
+	dest.db = st.database()
+	return nil
 }
 
 // 按 ID 加载用户组，返回指针
@@ -664,17 +669,28 @@ func (st *GroupStore) FindByName(name string) (*Group, error) {
 	if err := st.database().Get("name", name, g); err != nil {
 		return nil, err
 	}
+	g.db = st.database()
 	return g, nil
 }
 
 // 按名称加载用户组
 func (st *GroupStore) GetByName(name string, dest *Group) error {
-	return st.database().Get("Name", name, dest)
+	if err := st.database().Get("Name", name, dest); err != nil {
+		return err
+	}
+	dest.db = st.database()
+	return nil
 }
 
 // 返回全量用户组列表
 func (st *GroupStore) FindAll(dest *[]Group) error {
-	return st.database().Find(dest, 0, 0)
+	if err := st.database().Find(dest, 0, 0); err != nil {
+		return err
+	}
+	for i := range *dest {
+		(*dest)[i].db = st.database()
+	}
+	return nil
 }
 
 // 返回启用状态的用户组数量

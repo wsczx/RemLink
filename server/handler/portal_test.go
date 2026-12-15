@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -87,8 +86,7 @@ func createPortalLoginSetup(t *testing.T, username, password, groupName string) 
 }
 
 func TestPortalLogin_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
 
 	createPortalLoginSetup(t, "testuser", "testpass123", "default")
@@ -114,8 +112,7 @@ func TestPortalLogin_Success(t *testing.T) {
 }
 
 func TestPortalLogin_WrongPassword(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
 
 	createPortalLoginSetup(t, "testuser", "testpass123", "default")
@@ -136,8 +133,7 @@ func TestPortalLogin_WrongPassword(t *testing.T) {
 }
 
 func TestPortalLogin_UserNotFound(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
 
 	createPortalLoginSetup(t, "testuser", "testpass123", "default")
@@ -208,8 +204,7 @@ func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.
 }
 
 func TestPortalChangePassword_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.JwtSecret = "test-jwt-secret-for-portal-32b"
@@ -245,8 +240,7 @@ func TestPortalChangePassword_Success(t *testing.T) {
 }
 
 func TestPortalChangePassword_WrongOldPassword(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.JwtSecret = "test-jwt-secret-for-portal-32b"
@@ -270,8 +264,7 @@ func TestPortalChangePassword_WrongOldPassword(t *testing.T) {
 }
 
 func TestPortalChangePassword_WeakNewPassword(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.JwtSecret = "test-jwt-secret-for-portal-32b"
@@ -299,8 +292,7 @@ func TestPortalChangePassword_WeakNewPassword(t *testing.T) {
 }
 
 func TestPortalChangePassword_TooShort(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.JwtSecret = "test-jwt-secret-for-portal-32b"
@@ -328,8 +320,7 @@ func TestPortalChangePassword_TooShort(t *testing.T) {
 }
 
 func TestPortalChangePassword_Unauthorized(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
 
 	body := `{"old_password":"old","new_password":"newpass123"}`
@@ -344,8 +335,7 @@ func TestPortalChangePassword_Unauthorized(t *testing.T) {
 }
 
 func TestPortalChangePassword_ExternalUser(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
@@ -395,8 +385,7 @@ func TestPortalChangePassword_ExternalUser(t *testing.T) {
 }
 
 func TestPortalResetPassword_InvalidToken(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
@@ -436,8 +425,7 @@ func TestPortalResetPassword_EmptyFields(t *testing.T) {
 }
 
 func TestPortalResetPassword_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
@@ -538,8 +526,7 @@ func TestPortalLogout(t *testing.T) {
 }
 
 func TestPortalLogin_ForcePassword(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
 
 	createPortalLoginSetup(t, "forceuser", "oldpass123", "default")
@@ -580,8 +567,7 @@ func TestPortalLogin_ForcePassword(t *testing.T) {
 }
 
 func TestPortalLogin_OTP(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true
 		c.SendOtp = false

@@ -98,10 +98,10 @@ func NewBackupManager(db *DB) *BackupManager {
 
 // 返回当前绑定引擎的备份导出器
 func (m *BackupManager) database() *DB {
-	if m != nil && m.db != nil {
-		return m.db
+	if m == nil || m.db == nil || m.db.engine == nil {
+		panic("dbdata backup store unbound")
 	}
-	return getDB()
+	return m.db
 }
 
 func (m *BackupManager) Exporter() *Exporter {

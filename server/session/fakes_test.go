@@ -125,14 +125,30 @@ func (m *memIPMaps) ByUser(username, group string, limit int) ([]IPMap, error) {
 	return out, nil
 }
 
-func (m *memIPMaps) Save(row *IPMap) error {
+func (m *memIPMaps) SaveAddress(row *IPMap) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if row.Id == 0 {
 		m.next++
 		row.Id = m.next
+		row.Status = "expired"
+		row.LeaseUntil = time.Time{}
+		row.NodeID = ""
+		m.rows[row.Id] = *row
+		return nil
 	}
-	m.rows[row.Id] = *row
+	old := m.rows[row.Id]
+	old.IpAddr = row.IpAddr
+	old.IpAddr6 = row.IpAddr6
+	old.MacAddr = row.MacAddr
+	old.Group = row.Group
+	old.UniqueMac = row.UniqueMac
+	old.Username = row.Username
+	old.Keep = row.Keep
+	old.KeepTime = row.KeepTime
+	old.Note = row.Note
+	old.LastLogin = row.LastLogin
+	m.rows[row.Id] = old
 	return nil
 }
 

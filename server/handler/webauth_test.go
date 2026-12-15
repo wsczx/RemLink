@@ -33,8 +33,7 @@ func createWebAuthSession(_ *testing.T, groupName string) string {
 }
 
 func TestWebAuthSPLogin_Valid(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	state := createWebAuthSession(t, "default")
@@ -76,8 +75,7 @@ func TestWebAuthSPLogin_EmptyState(t *testing.T) {
 }
 
 func TestWebAuthStart_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	pt := &dbdata.Policy{
@@ -161,8 +159,7 @@ func TestWebAuthStart_Disabled(t *testing.T) {
 }
 
 func TestWebAuthSelectGroup_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	ast := assert.New(t)
 
@@ -233,8 +230,7 @@ func TestWebAuthSelectGroup_EmptyState(t *testing.T) {
 }
 
 func TestWebAuthSelectGroup_GroupNotFound(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	state := createWebAuthSession(t, "default")
 
@@ -284,8 +280,7 @@ func TestWebAuthStep_InvalidState(t *testing.T) {
 }
 
 func TestWebAuthStepPhoneIgnoresRequestUsername(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	policy := &dbdata.Policy{
 		Name:      "sms-identity-policy",
@@ -360,8 +355,7 @@ func TestWebAuthComplete_EmptyState(t *testing.T) {
 }
 
 func TestWebAuthComplete_Success(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	state := createWebAuthSession(t, "default")
 
@@ -429,8 +423,7 @@ func createWebAuthSessionWithCert(t *testing.T, groupName, certCN, certOU string
 // 证书守卫：无 cert 组时即使会话含证书也不触发证书自动认证，
 // 且不应把证书 CN 写入响应（防用户名锁死）
 func TestWebAuthStart_CertGuardDisabled(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	defer dbdata.Groups.InvalidateCertAuthCache()
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
@@ -464,8 +457,7 @@ func TestWebAuthStart_CertGuardDisabled(t *testing.T) {
 // 证书守卫开启但 auto-login 失败：应回退组选择并提示证书认证失败，
 // 且清空临时写入的证书 CN
 func TestWebAuthStart_CertAutoAuthFallback(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	defer dbdata.Groups.InvalidateCertAuthCache()
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
@@ -501,8 +493,7 @@ func TestWebAuthStart_CertAutoAuthFallback(t *testing.T) {
 
 // 组过滤开启：预填已识别用户名，避免重复输入
 func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
 		c.EnableWebAuthGroupFilter = true
@@ -539,8 +530,7 @@ func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
 
 // 组过滤关闭：即使会话残留用户名也不预填，避免输入框锁死
 func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
 		c.EnableWebAuthGroupFilter = false
@@ -577,8 +567,7 @@ func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
 }
 
 func TestWebAuthOnPass_NilCtxRejected(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	ast := assert.New(t)
 
@@ -625,7 +614,7 @@ func TestWebAuthContinue_NilCtxRejected(t *testing.T) {
 func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	ast := assert.New(t)
 
 	// 注册测试用 SSO 源；按组名返回回调，便于断言访问控制用的是哪一组配置
@@ -676,7 +665,7 @@ func TestWebAuthSSOCallbackRejectsCrossGroup(t *testing.T) {
 func TestWebAuthSSOCallbackRejectsNonSSOState(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	ast := assert.New(t)
 
 	const remote = "10.9.9.9:5555"
@@ -730,8 +719,7 @@ func beginTestSSO(sessions authSessions, state string, ssoType, from, redirect s
 }
 
 func TestWebAuthStepSyncsRequestCredentialsIntoContext(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	pt := &dbdata.Policy{Name: "sync-cred-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}

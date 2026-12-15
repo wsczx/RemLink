@@ -1,27 +1,25 @@
 package dbdata
 
 import (
+	"errors"
+
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-// 初始化加密密钥与数据库
-// 初始化存储层并返回绑定的 DB 实例
+// 建立数据库连接
 func Open() (*DB, error) {
-	if err := Start(); err != nil {
+	security.SetDir(".")
+	if err := security.LoadKey(); err != nil {
 		return nil, err
 	}
-	return getDB(), nil
+	return connectDatabase()
 }
 
 func Start() error {
-	security.SetDir(".")
-	if err := security.LoadKey(); err != nil {
-		return err
-	}
-	if err := initDb(); err != nil {
-		return err
+	if getDB() == nil || getDB().engine == nil {
+		return errors.New("数据库未绑定")
 	}
 	if err := initData(); err != nil {
 		return err

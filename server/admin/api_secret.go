@@ -39,7 +39,7 @@ func (a *Api) SecretEnable(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("安全设置", "加密", "启用了敏感字段加密", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "加密", "启用了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"stats":    stats,
 		"key_path": security.KeyFilePath(),
@@ -76,7 +76,7 @@ func (a *Api) SecretUpload(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("安全设置", "加密", "上传密钥并启用了敏感字段加密", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "加密", "上传密钥并启用了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, stats)
 }
 
@@ -95,7 +95,7 @@ func (a *Api) SecretDisable(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("安全设置", "加密", "关闭了敏感字段加密", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "加密", "关闭了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"stats":    stats,
 		"warnings": warnings,

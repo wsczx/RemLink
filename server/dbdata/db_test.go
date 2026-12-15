@@ -33,7 +33,11 @@ func preIpData(t *testing.T) {
 		c.DbSource = tmpDb
 	})
 	ResetTestDB()
-	initDb()
+	db, err := connectDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetTestDB(db)
 }
 
 func closeIpdata() {

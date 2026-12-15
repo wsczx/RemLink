@@ -25,6 +25,8 @@ type LinkAuthService struct {
 	svc          *service.Service
 	audit        *service.AuditLog
 	otpQR        http.HandlerFunc
+	users        *dbdata.UserStore
+	settings     *dbdata.SettingStore
 }
 
 func NewLinkAuthService(services Services) *LinkAuthService {
@@ -38,6 +40,8 @@ func NewLinkAuthService(services Services) *LinkAuthService {
 		svc:          services.Service,
 		audit:        services.AuditLog,
 		otpQR:        services.OTPQR,
+		users:        services.Users,
+		settings:     services.Settings,
 	}
 }
 
@@ -259,7 +263,7 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		base.Info("WebAuth认证已完成", dbdata.Users.Label(username, nickname), "group:", groupName)
+		base.Info("WebAuth认证已完成", s.users.Label(username, nickname), "group:", groupName)
 
 		if username == "" || groupName == "" {
 			base.Error("[handleSSOToken] WebAuth 会话缺少用户名或组名")

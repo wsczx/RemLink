@@ -66,6 +66,9 @@ func SetupDB(t *testing.T) {
 		t.Fatalf("初始化测试数据库失败: %v", err)
 	}
 	dbdata.SetTestDB(db)
+	if err := dbdata.Start(); err != nil {
+		t.Fatalf("初始化测试数据失败: %v", err)
+	}
 	testDB = db
 	dbdata.WebVpn.RevokeReset()
 	notify.SetLoader(dbdata.NotifyLoader{})

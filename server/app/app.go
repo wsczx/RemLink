@@ -51,7 +51,7 @@ func (a *App) Init(ver, commit, buildDate string) error {
 	return base.Start()
 }
 
-// 存储相关的全局绑定集中在此，进程级单实例
+// 存储相关的全局绑定集中在此
 func (a *App) bindDb(db *dbdata.DB) {
 	a.db = db
 	dbdata.SetDB(db)
@@ -71,7 +71,7 @@ func (a *App) OpenStore() error {
 		return err
 	}
 	a.bindDb(db)
-	return nil
+	return dbdata.Start()
 }
 
 func (a *App) SetDB(s *dbdata.DB) {
@@ -114,9 +114,22 @@ func (a *App) Start(ctx context.Context) error {
 		}
 		nodeID = info.NodeID
 	}
+	userStore := dbdata.NewUserStore(a.db)
+	groupStore := dbdata.NewGroupStore(a.db)
+	webVpnStore := dbdata.NewWebVpnStore(a.db)
+	settingStore := dbdata.NewSettingStore(a.db)
+	policyStore := dbdata.NewPolicyStore(a.db)
+	clusterNodeStore := dbdata.NewClusterNodeStore(a.db)
+	clusterCommandStore := dbdata.NewClusterCommandStore(a.db)
+	clusterLockStore := dbdata.NewClusterLockStore(a.db)
+	clusterSessionStore := dbdata.NewClusterSessionStore(a.db)
+
 	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db, nodeID))
 	sessions.Pools().SetNodeID(nodeID)
-	a.cluster = cluster.NewManager(nodeID, sessions)
+	a.cluster = cluster.NewManager(nodeID, sessions, cluster.Stores{
+		Nodes: clusterNodeStore, Commands: clusterCommandStore,
+		Locks: clusterLockStore, Sessions: clusterSessionStore,
+	})
 	if clusterMode {
 		sessions.SetEvents(a.cluster.SessionIndexer())
 	}
@@ -124,12 +137,35 @@ func (a *App) Start(ctx context.Context) error {
 	audit := tunnel.NewAccessAudit(sessions, dbdata.NewAccessAuditSink(a.db))
 
 	// HTTP 域
-	webvpn := webvpn.NewManager(tokens, dbdata.NewUserStore(a.db))
-	webvpn.SetAppRecords(dbdata.NewWebVpnStore(a.db))
-	serviceSvc := service.New(authSvc, a.db, sessions, tokens, webvpn.Users(), webvpn.Session())
-	adminApi := &admin.Api{Tokens: tokens, Sessions: sessions, Locks: locks, Service: serviceSvc, Upgrader: a.upgrader, Cluster: a.cluster}
+	webvpn := webvpn.NewManager(tokens, userStore)
+	webvpn.SetAppRecords(webVpnStore)
+	serviceSvc := service.New(authSvc, service.Stores{
+		Groups: groupStore, Users: userStore, WebVpn: webVpnStore,
+		Settings: settingStore, Policies: policyStore,
+	}, sessions, tokens, webvpn.Users(), webvpn.Session())
+	adminApi := &admin.Api{
+		Tokens:              tokens,
+		Sessions:            sessions,
+		Locks:               locks,
+		Service:             serviceSvc,
+		Upgrader:            a.upgrader,
+		Cluster:             a.cluster,
+		Settings:            settingStore,
+		Users:               userStore,
+		Groups:              groupStore,
+		Policies:            policyStore,
+		IpMaps:              dbdata.NewIpMapStore(a.db),
+		Providers:           dbdata.NewProviderStore(a.db),
+		ClusterCommandStore: clusterCommandStore,
+		ClusterNodeStore:    clusterNodeStore,
+		ClusterSessionStore: clusterSessionStore,
+		ClusterLockStore:    clusterLockStore,
+		AdminLogs:           dbdata.NewAdminOpLogStore(a.db),
+		Certs:               dbdata.NewCertStore(a.db),
+		Backups:             dbdata.NewBackupManager(a.db),
+	}
 	a.cluster.SetLocks(locks)
-	a.cluster.SetNodeActions(service.NewClusterActions(sessions, a.upgrader, nodeID, a.cluster))
+	a.cluster.SetNodeActions(service.NewClusterActions(sessions, a.upgrader, nodeID, a.cluster, clusterNodeStore))
 	authSession := handler.NewAuthSessionManager()
 	tap := tunnel.NewTapLink(sessions)
 	dtlsLimiter := tunnel.NewDTLSHandshakeLimiter()
@@ -154,6 +190,10 @@ func (a *App) Start(ctx context.Context) error {
 		DTLSLimiter:  dtlsLimiter,
 		Service:      serviceSvc,
 		Admin:        adminApi,
+		Users:        adminApi.Users,
+		Settings:     adminApi.Settings,
+		Providers:    adminApi.Providers,
+		Certs:        adminApi.Certs,
 	}
 	services.SSO = handler.NewSSOHandler(services)
 	services.WebAuth = handler.NewWebAuthService(services)

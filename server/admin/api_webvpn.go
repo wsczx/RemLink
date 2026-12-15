@@ -75,7 +75,7 @@ func (a *Api) WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("WebVPN应用管理", v.Name, "创建/修改了WebVPN应用", r.RemoteAddr)
+	a.AdminLogs.AdminLog("WebVPN应用管理", v.Name, "创建/修改了WebVPN应用", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -104,7 +104,7 @@ func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("WebVPN应用管理", app.Name, "删除了WebVPN应用", r.RemoteAddr)
+	a.AdminLogs.AdminLog("WebVPN应用管理", app.Name, "删除了WebVPN应用", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -149,7 +149,7 @@ func (a *Api) WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("WebVPN应用管理", req.Username, "踢出了该用户的所有WebVPN会话", r.RemoteAddr)
+	a.AdminLogs.AdminLog("WebVPN应用管理", req.Username, "踢出了该用户的所有WebVPN会话", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -188,7 +188,7 @@ func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	dbdata.AdminLogs.AdminLog("WebVPN应用管理", "审计日志", "导出了WebVPN访问审计日志", r.RemoteAddr)
+	a.AdminLogs.AdminLog("WebVPN应用管理", "审计日志", "导出了WebVPN访问审计日志", r.RemoteAddr)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=webvpn_audit.csv")
 	gocsv.Marshal(datas, w)

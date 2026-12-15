@@ -22,29 +22,49 @@ type NodeActions interface {
 }
 
 type Manager struct {
-	nodeIDMu      sync.RWMutex
-	nodeID        string
-	bootTime      int64
-	sessions      *session.SessionManager
-	indexer       *SessionIndexer
-	locks         *auth.LockManager
-	actions       NodeActions
-	databaseIDMu  sync.RWMutex
-	databaseID    string
-	nodeInfoMu    sync.RWMutex
-	nodeInfo      LocalNodeInfo
-	draining      atomic.Bool
-	closing       atomic.Bool
-	nodeIDChanged atomic.Bool
-	wg            sync.WaitGroup
+	nodeIDMu        sync.RWMutex
+	nodeID          string
+	bootTime        int64
+	sessions        *session.SessionManager
+	clusterNodes    *dbdata.ClusterNodeStore
+	clusterCommands *dbdata.ClusterCommandStore
+	clusterLocks    *dbdata.ClusterLockStore
+	indexer         *SessionIndexer
+	locks           *auth.LockManager
+	actions         NodeActions
+	databaseIDMu    sync.RWMutex
+	databaseID      string
+	nodeInfoMu      sync.RWMutex
+	nodeInfo        LocalNodeInfo
+	draining        atomic.Bool
+	closing         atomic.Bool
+	nodeIDChanged   atomic.Bool
+	wg              sync.WaitGroup
 }
 
-func NewManager(nodeID string, sessions *session.SessionManager) *Manager {
+type Stores struct {
+	Nodes    *dbdata.ClusterNodeStore
+	Commands *dbdata.ClusterCommandStore
+	Locks    *dbdata.ClusterLockStore
+	Sessions *dbdata.ClusterSessionStore
+}
+
+func NewManager(nodeID string, sessions *session.SessionManager, stores Stores) *Manager {
 	if strings.TrimSpace(nodeID) == "" {
 		nodeID = "local"
 	}
-	m := &Manager{nodeID: nodeID, sessions: sessions, bootTime: time.Now().Unix()}
-	m.indexer = NewSessionIndexer(nodeID, sessions)
+	if stores.Nodes == nil || stores.Commands == nil || stores.Locks == nil || stores.Sessions == nil {
+		panic("cluster stores unbound")
+	}
+	m := &Manager{
+		nodeID:          nodeID,
+		sessions:        sessions,
+		clusterNodes:    stores.Nodes,
+		clusterCommands: stores.Commands,
+		clusterLocks:    stores.Locks,
+		bootTime:        time.Now().Unix(),
+	}
+	m.indexer = NewSessionIndexer(nodeID, sessions, stores.Sessions)
 	return m
 }
 
@@ -128,12 +148,13 @@ func (m *Manager) Start(ctx context.Context) error {
 		base.Warn("读取本地节点信息失败:", err)
 	}
 	m.SetNodeInfo(info)
+	if err := m.clusterCommands.Recover(m.NodeID()); err != nil {
+		base.Warn("恢复集群操作失败:", err)
+	}
 	if rev, hash := dbdata.ClusterConfigs.Applied(); rev > 0 {
-		m.indexer.SetConfigRevision(rev)
-		m.indexer.SetConfigHash(hash)
+		m.indexer.SetConfigVersion(rev, hash)
 	} else if rev, hash, err := dbdata.ClusterConfigs.Version(); err == nil && rev > 0 {
-		m.indexer.SetConfigRevision(rev)
-		m.indexer.SetConfigHash(hash)
+		m.indexer.SetConfigVersion(rev, hash)
 	}
 	m.indexer.Start(ctx)
 	m.heartbeat(ctx)
@@ -183,20 +204,20 @@ func (m *Manager) heartbeat(ctx context.Context) {
 			ConfigHash:    m.indexer.ConfigHash(),
 		}
 		node.DatabaseID = m.DatabaseID()
-		if err := dbdata.ClusterNodes.SaveHeartbeat(node); err != nil {
+		if err := m.clusterNodes.SaveHeartbeat(node); err != nil {
 			base.Warn("集群节点心跳失败:", err)
 		}
 		cutoff := time.Now().Add(-3 * interval).Unix()
-		if err := dbdata.ClusterNodes.MarkOffline(cutoff); err != nil {
+		if err := m.clusterNodes.MarkOffline(cutoff); err != nil {
 			base.Warn("过期节点清理失败:", err)
 		}
-		for _, stale := range m.indexer.NodesWithStaleSessions(cutoff) {
-			_ = dbdata.ClusterSessions.CloseStale(stale, cutoff)
+		if err := m.indexer.CloseStaleSessions(cutoff); err != nil {
+			base.Warn("过期会话清理失败:", err)
 		}
 	})
 }
 
-// 处理本节点 RPC 操作，操作记录同时承担审计和幂等
+// 执行本节点集群操作
 // 同一个 request_id 已完成时直接返回；失败时返回原错误；进行中则拒绝重复执行
 func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) error {
 	if m == nil {
@@ -216,7 +237,7 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 	}
 	req.NodeID = m.NodeID()
 
-	existing, err := dbdata.ClusterCommands.GetByID(req.RequestID)
+	existing, err := m.clusterCommands.GetByID(req.RequestID)
 	if err != nil || existing == nil || existing.Id == 0 {
 		return errors.New("操作记录不存在")
 	}
@@ -229,12 +250,8 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 	if len(req.Payload) > 0 && string(req.Payload) != existing.Payload {
 		return errors.New("操作内容与记录不一致")
 	}
-	recordPayload := existing.Payload
-	if recordPayload == "" {
-		recordPayload = "{}"
-	}
 
-	claimed, existing, err := dbdata.ClusterCommands.Claim(req.RequestID)
+	claimed, existing, err := m.clusterCommands.Claim(req.RequestID)
 	if err != nil {
 		return err
 	}
@@ -244,30 +261,19 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 			return nil
 		case "failed":
 			return errors.New("操作已失败: " + existing.Error)
-		case "accepted":
+		case "accepted", "executing":
 			return nil
 		}
 	}
 
-	// 重启/升级会替换进程，成功后没有机会回写状态
-	// 先写 done；动作实际失败时再由 err 分支改成 failed
-	execAction := existing.CommandType == "restart_node" || existing.CommandType == "upgrade_node"
+	action := existing.CommandType
+	execAction := action == "restart_node" || action == "upgrade_node"
 	if execAction {
-		_ = dbdata.ClusterCommands.UpdateStatusByID(req.RequestID, "done", "")
+		if err := m.clusterCommands.Start(req.RequestID); err != nil {
+			return err
+		}
 	}
 
-	err = m.executeOperationPayload(ctx, existing.CommandType, []byte(recordPayload))
-	if err != nil {
-		_ = dbdata.ClusterCommands.UpdateStatusByID(req.RequestID, "failed", err.Error())
-		return err
-	}
-	if !execAction {
-		_ = dbdata.ClusterCommands.UpdateStatusByID(req.RequestID, "done", "")
-	}
-	return nil
-}
-
-func (m *Manager) executeOperationPayload(ctx context.Context, action string, raw []byte) error {
 	var payload struct {
 		Token     string `json:"token"`
 		Username  string `json:"username"`
@@ -276,64 +282,83 @@ func (m *Manager) executeOperationPayload(ctx context.Context, action string, ra
 		AdminAddr string `json:"admin_addr"`
 		NodeID    string `json:"node_id"`
 	}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &payload); err != nil {
-			return err
-		}
+	raw := []byte(existing.Payload)
+	if len(raw) == 0 {
+		raw = []byte("{}")
 	}
+	if err = json.Unmarshal(raw, &payload); err != nil {
+		_ = m.clusterCommands.Fail(req.RequestID, err.Error())
+		return err
+	}
+
+	err = nil
 	switch action {
 	case "kick_session":
 		if payload.Token == "" {
-			return errors.New("缺少 token")
+			err = errors.New("缺少 token")
+			break
 		}
 		m.sessions.CloseSess(payload.Token, dbdata.UserLogoutAdmin)
 	case "kick_user":
 		if payload.Username == "" {
-			return errors.New("缺少 username")
+			err = errors.New("缺少 username")
+			break
 		}
 		m.sessions.CloseUserSessions(payload.Username, dbdata.UserLogoutAdmin)
 	case "drain_node":
 		m.draining.Store(true)
 	case "reline_session":
 		if payload.Token == "" {
-			return errors.New("缺少 token")
+			err = errors.New("缺少 token")
+			break
 		}
 		m.sessions.CloseCSess(payload.Token)
 	case "unlock_user_ip":
 		if m.locks == nil || payload.Username == "" || payload.IP == "" {
-			return errors.New("缺少 username 或 ip")
+			err = errors.New("缺少 username 或 ip")
+			break
 		}
 		m.locks.UnlockUserIP(payload.Username, payload.IP)
 	case "unlock_user":
 		if m.locks == nil || payload.Username == "" {
-			return errors.New("缺少 username")
+			err = errors.New("缺少 username")
+			break
 		}
 		m.locks.UnlockUser(payload.Username)
 	case "unlock_ip":
 		if m.locks == nil || payload.IP == "" {
-			return errors.New("缺少 ip")
+			err = errors.New("缺少 ip")
+			break
 		}
 		m.locks.UnlockIP(payload.IP)
 	case "resume_node":
 		m.draining.Store(false)
 	case "restart_node":
 		if m.actions == nil {
-			return errors.New("节点重启未配置")
+			err = errors.New("节点重启未配置")
+			break
 		}
-		return m.actions.RestartNode(context.Background())
+		err = m.actions.RestartNode(context.Background())
 	case "upgrade_node":
 		if m.actions == nil {
-			return errors.New("节点升级未配置")
+			err = errors.New("节点升级未配置")
+			break
 		}
-		return m.actions.UpgradeNode(context.Background())
+		err = m.actions.UpgradeNode(context.Background())
 	case "update_node":
 		if m.actions == nil {
-			return errors.New("节点更新未配置")
+			err = errors.New("节点更新未配置")
+			break
 		}
-		return m.actions.UpdateNode(payload.NodeID, payload.Name, payload.AdminAddr)
+		err = m.actions.UpdateNode(payload.NodeID, payload.Name, payload.AdminAddr)
 	default:
-		return errors.New("未知操作: " + action)
+		err = errors.New("未知操作: " + action)
 	}
+	if err != nil {
+		_ = m.clusterCommands.Fail(req.RequestID, err.Error())
+		return err
+	}
+	_ = m.clusterCommands.Complete(req.RequestID)
 	return nil
 }
 
@@ -374,7 +399,7 @@ func (m *Manager) publishLocks(ctx context.Context) {
 				UpdatedAt: now,
 			})
 		}
-		if err := dbdata.ClusterLocks.Replace(m.NodeID(), rows); err != nil {
+		if err := m.clusterLocks.Replace(m.NodeID(), rows); err != nil {
 			base.Warn("集群锁定状态同步失败:", err)
 		}
 	})

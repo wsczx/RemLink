@@ -107,3 +107,24 @@ func TestSettingsSaveRejectsServerConfig(t *testing.T) {
 
 	require.NoError(t, Settings.save(&SettingServerConfig{Config: *base.GetCfg()}))
 }
+
+func TestSaveConfigAppliesLogLevelAtRuntime(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	oldLevel := base.GetCfg().LogLevel
+	oldRuntimeLevel := base.GetLogLevelName(base.GetLogLevel())
+	defer func() {
+		cfg := *base.GetCfg()
+		cfg.LogLevel = oldLevel
+		base.SetCfgForTest(&cfg)
+		base.Log().SetLevel(oldRuntimeLevel)
+	}()
+
+	_, err := SaveConfig(ConfigSaveRequest{
+		Fields: map[string]any{"log_level": "debug"}, Name: "log_level", ApplyRuntime: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "debug", base.GetCfg().LogLevel)
+	assert.Equal(t, base.LogLevelDebug, base.GetLogLevel())
+}

@@ -50,17 +50,17 @@ func (a *Api) CustomCert(w http.ResponseWriter, r *http.Request) {
 
 	// slot=wild 写入 WebVPN 泛域名证书，否则主证书
 	wild := r.FormValue("slot") == "wild"
-	if err := applyUploadedCert(w, wild, certBytes, keyBytes, r); err != nil {
+	if err := a.applyUploadedCert(w, wild, certBytes, keyBytes, r); err != nil {
 		return
 	}
 	RespSuccess(w, "上传成功")
 }
 
 // 保存上传证书并重载到 SNI 表。wild=true 写 WebVPN 泛域名证书，false 写主证书
-func applyUploadedCert(w http.ResponseWriter, wild bool, certBytes, keyBytes []byte, r *http.Request) error {
+func (a *Api) applyUploadedCert(w http.ResponseWriter, wild bool, certBytes, keyBytes []byte, r *http.Request) error {
 	certStr, keyStr := string(certBytes), string(keyBytes)
 	if wild {
-		if err := dbdata.Settings.SaveTLSCertWild(certStr, keyStr); err != nil {
+		if err := a.Settings.SaveTLSCertWild(certStr, keyStr); err != nil {
 			RespError(w, RespInternalErr, err)
 			return err
 		}
@@ -69,12 +69,12 @@ func applyUploadedCert(w http.ResponseWriter, wild bool, certBytes, keyBytes []b
 			RespError(w, RespInternalErr, fmt.Sprintf("泛域名证书加载失败:%v", err))
 			return err
 		} else if wildCert != nil {
-			dbdata.Certs.LoadCertificates([]*tls.Certificate{wildCert})
+			a.Certs.LoadCertificates([]*tls.Certificate{wildCert})
 		}
-		dbdata.AdminLogs.AdminLog("证书管理", "WebVPN泛域名证书", "上传了自定义泛域名TLS证书", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", "WebVPN泛域名证书", "上传了自定义泛域名TLS证书", r.RemoteAddr)
 		return nil
 	}
-	if err := dbdata.Settings.SaveTLSCert(certStr, keyStr); err != nil {
+	if err := a.Settings.SaveTLSCert(certStr, keyStr); err != nil {
 		RespError(w, RespInternalErr, err)
 		return err
 	}
@@ -83,16 +83,16 @@ func applyUploadedCert(w http.ResponseWriter, wild bool, certBytes, keyBytes []b
 		RespError(w, RespInternalErr, fmt.Sprintf("证书加载失败:%v", err))
 		return err
 	}
-	dbdata.Certs.LoadCertificate(tlscert)
-	dbdata.AdminLogs.AdminLog("证书管理", "TLS证书", "上传了自定义TLS证书", r.RemoteAddr)
+	a.Certs.LoadCertificate(tlscert)
+	a.AdminLogs.AdminLog("证书管理", "TLS证书", "上传了自定义TLS证书", r.RemoteAddr)
 	return nil
 }
 func (a *Api) GetCertSetting(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingLetsEncrypt{}
-	if err := dbdata.Settings.Get(data); err != nil {
+	if err := a.Settings.Get(data); err != nil {
 		if utils.CheckErrNotFound(err) {
 			// 记录不存在时创建默认记录
-			if saveErr := dbdata.Settings.Save(data); saveErr != nil {
+			if saveErr := a.Settings.Save(data); saveErr != nil {
 				base.Warn("创建默认LetsEncrypt配置失败:", saveErr)
 			}
 		} else {
@@ -134,7 +134,7 @@ func (a *Api) CreatCert(w http.ResponseWriter, r *http.Request) {
 	}
 	// 保留未修改的 DNS 密钥
 	old := &dbdata.SettingLetsEncrypt{}
-	if dbdata.Settings.Get(old) == nil {
+	if a.Settings.Get(old) == nil {
 		if config.DNSProvider.AliYun.SecretKey.IsPlaceholder() {
 			config.DNSProvider.AliYun.SecretKey = old.DNSProvider.AliYun.SecretKey
 		}
@@ -145,7 +145,7 @@ func (a *Api) CreatCert(w http.ResponseWriter, r *http.Request) {
 			config.DNSProvider.CfCloud.AuthToken = old.DNSProvider.CfCloud.AuthToken
 		}
 	}
-	if err := dbdata.Settings.Save(config); err != nil {
+	if err := a.Settings.Save(config); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -172,9 +172,9 @@ func (a *Api) CreatCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wild {
-		dbdata.AdminLogs.AdminLog("证书管理", "*."+domain, "通过LetsEncrypt生成了WebVPN泛域名证书", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", "*."+domain, "通过LetsEncrypt生成了WebVPN泛域名证书", r.RemoteAddr)
 	} else {
-		dbdata.AdminLogs.AdminLog("证书管理", config.Domain, "通过LetsEncrypt生成了证书", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", config.Domain, "通过LetsEncrypt生成了证书", r.RemoteAddr)
 	}
 	RespSuccess(w, "生成证书成功")
 }
@@ -182,7 +182,7 @@ func (a *Api) CreatCert(w http.ResponseWriter, r *http.Request) {
 // 查询客户端 CA 是否已初始化
 func (a *Api) CheckCAStatus(w http.ResponseWriter, r *http.Request) {
 	ca := dbdata.SettingClientCA{}
-	err := dbdata.Settings.Get(&ca)
+	err := a.Settings.Get(&ca)
 	initialized := err == nil && ca.CertContent != "" && ca.KeyContent != ""
 	RespSuccess(w, map[string]bool{"initialized": initialized})
 }
@@ -193,21 +193,21 @@ func (a *Api) InitClientCA(w http.ResponseWriter, r *http.Request) {
 	force := r.FormValue("force") == "true"
 	if !force {
 		ca := dbdata.SettingClientCA{}
-		if err := dbdata.Settings.Get(&ca); err == nil && ca.CertContent != "" && ca.KeyContent != "" {
+		if err := a.Settings.Get(&ca); err == nil && ca.CertContent != "" && ca.KeyContent != "" {
 			RespError(w, RespInternalErr, "客户端 CA 已存在，如需强制重置请使用 force=true 参数")
 			return
 		}
 	}
-	err := dbdata.Certs.GenerateClientCA()
+	err := a.Certs.GenerateClientCA()
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("客户端 CA 生成失败: %v", err))
 		return
 	}
 	if force {
-		dbdata.AdminLogs.AdminLog("证书管理", "客户端CA", "强制重置了客户端CA（旧证书已失效）", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", "客户端CA", "强制重置了客户端CA（旧证书已失效）", r.RemoteAddr)
 		RespSuccess(w, "客户端 CA 强制重置成功（旧客户端证书已失效）")
 	} else {
-		dbdata.AdminLogs.AdminLog("证书管理", "客户端CA", "初始化了客户端CA", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", "客户端CA", "初始化了客户端CA", r.RemoteAddr)
 		RespSuccess(w, "客户端 CA 初始化成功")
 	}
 }
@@ -246,7 +246,7 @@ func (a *Api) GenerateClientCert(w http.ResponseWriter, r *http.Request) {
 
 	// 检查用户是否存在
 	user := &dbdata.User{}
-	if err := dbdata.Users.GetByUsername(username, user); err != nil {
+	if err := a.Users.GetByUsername(username, user); err != nil {
 		RespError(w, RespInternalErr, "用户不存在")
 		return
 	}
@@ -254,16 +254,16 @@ func (a *Api) GenerateClientCert(w http.ResponseWriter, r *http.Request) {
 	// 生成客户端证书
 	var certData *dbdata.ClientCertData
 	if csrData != "" {
-		certData, err = dbdata.Certs.GenerateClientCert(username, groupname, deviceBindingEnabled, maxDevices, csrData)
+		certData, err = a.Certs.GenerateClientCert(username, groupname, deviceBindingEnabled, maxDevices, csrData)
 	} else {
-		certData, err = dbdata.Certs.GenerateClientCert(username, groupname, deviceBindingEnabled, maxDevices)
+		certData, err = a.Certs.GenerateClientCert(username, groupname, deviceBindingEnabled, maxDevices)
 	}
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("证书生成失败: %v", err))
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, "为用户生成客户端证书(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "为用户生成客户端证书(组:"+groupname+")", r.RemoteAddr)
 	certData.PrivateKey = certData.PrivateKey.Masked()
 	RespSuccess(w, certData)
 }
@@ -299,8 +299,8 @@ func (a *Api) BatchGenerateClientCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	success, failed := dbdata.Certs.BatchGenerateClientCert(usernames, groupname, deviceBindingEnabled, maxDevices)
-	dbdata.AdminLogs.AdminLog("证书管理", "批量", fmt.Sprintf("批量生成客户端证书 %d 个(组:%s)", success, groupname), r.RemoteAddr)
+	success, failed := a.Certs.BatchGenerateClientCert(usernames, groupname, deviceBindingEnabled, maxDevices)
+	a.AdminLogs.AdminLog("证书管理", "批量", fmt.Sprintf("批量生成客户端证书 %d 个(组:%s)", success, groupname), r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"success": success,
 		"failed":  failed,
@@ -324,15 +324,15 @@ func (a *Api) RenewClientCert(w http.ResponseWriter, r *http.Request) {
 	var certData *dbdata.ClientCertData
 	var err error
 	if csrData != "" {
-		certData, err = dbdata.Certs.RenewClientCert(username, groupname, csrData)
+		certData, err = a.Certs.RenewClientCert(username, groupname, csrData)
 	} else {
-		certData, err = dbdata.Certs.RenewClientCert(username, groupname)
+		certData, err = a.Certs.RenewClientCert(username, groupname)
 	}
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("证书续期失败: %v", err))
 		return
 	}
-	dbdata.AdminLogs.AdminLog("证书管理", username, "续期了客户端证书(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "续期了客户端证书(组:"+groupname+")", r.RemoteAddr)
 	certData.PrivateKey = certData.PrivateKey.Masked()
 	RespSuccess(w, certData)
 }
@@ -364,7 +364,7 @@ func (a *Api) UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request)
 	}
 
 	// 获取证书记录
-	certData, err := dbdata.Certs.GetClientCert(username, groupname)
+	certData, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("获取证书失败: %v", err))
 		return
@@ -384,7 +384,7 @@ func (a *Api) UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, "更新了证书最大设备数(组:"+groupname+",最大设备:"+maxDevicesStr+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "更新了证书最大设备数(组:"+groupname+",最大设备:"+maxDevicesStr+")", r.RemoteAddr)
 	certData.PrivateKey = certData.PrivateKey.Masked()
 	RespSuccess(w, certData)
 }
@@ -405,7 +405,7 @@ func (a *Api) DownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 下载CSR模式的证书
-	clientCert, err := dbdata.Certs.GetClientCert(username, groupname)
+	clientCert, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("获取证书失败: %v", err))
 		return
@@ -414,13 +414,13 @@ func (a *Api) DownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	if clientCert.IsCSRBased {
 		w.Header().Set("Content-Type", "application/x-pem-file")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s.cer", username))
-		dbdata.AdminLogs.AdminLog("证书管理", username, "下载了客户端证书(组:"+groupname+")", r.RemoteAddr)
+		a.AdminLogs.AdminLog("证书管理", username, "下载了客户端证书(组:"+groupname+")", r.RemoteAddr)
 		w.Write([]byte(clientCert.Certificate))
 		return
 	}
 
 	// 生成 P12 证书
-	p12Data, err := dbdata.Certs.GenerateClientP12FromDB(username, groupname, password)
+	p12Data, err := a.Certs.GenerateClientP12FromDB(username, groupname, password)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("证书下载失败: %v", err))
 		return
@@ -430,7 +430,7 @@ func (a *Api) DownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-pkcs12")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s.p12", username))
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(p12Data)))
-	dbdata.AdminLogs.AdminLog("证书管理", username, "下载了客户端P12证书(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "下载了客户端P12证书(组:"+groupname+")", r.RemoteAddr)
 	w.Write(p12Data)
 }
 
@@ -447,7 +447,7 @@ func (a *Api) ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientCert, err := dbdata.Certs.GetClientCert(username, groupname)
+	clientCert, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, "证书不存在")
 		return
@@ -464,7 +464,7 @@ func (a *Api) ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
 		statusText = "禁用"
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, statusText+"客户端证书(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, statusText+"客户端证书(组:"+groupname+")", r.RemoteAddr)
 	RespSuccess(w, fmt.Sprintf("证书%s成功", statusText))
 }
 
@@ -481,7 +481,7 @@ func (a *Api) DeleteClientCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientCert, err := dbdata.Certs.GetClientCert(username, groupname)
+	clientCert, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, "证书不存在")
 		return
@@ -493,7 +493,7 @@ func (a *Api) DeleteClientCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, "删除了客户端证书(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "删除了客户端证书(组:"+groupname+")", r.RemoteAddr)
 	RespSuccess(w, "证书删除成功")
 }
 
@@ -516,7 +516,7 @@ func (a *Api) BatchDeleteClientCert(w http.ResponseWriter, r *http.Request) {
 	var failDetails []string
 
 	for _, item := range req.Certs {
-		clientCert, err := dbdata.Certs.GetClientCert(item.Username, item.Groupname)
+		clientCert, err := a.Certs.GetClientCert(item.Username, item.Groupname)
 		if err != nil {
 			failCount++
 			failDetails = append(failDetails, fmt.Sprintf("%s/%s: 证书不存在", item.Username, item.Groupname))
@@ -531,7 +531,7 @@ func (a *Api) BatchDeleteClientCert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := fmt.Sprintf("批量删除完成，成功：%d，失败：%d", successCount, failCount)
-	dbdata.AdminLogs.AdminLog("证书管理", "批量删除", "批量删除了"+strconv.Itoa(successCount)+"个客户端证书", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", "批量删除", "批量删除了"+strconv.Itoa(successCount)+"个客户端证书", r.RemoteAddr)
 	if len(failDetails) > 0 {
 		msg += "；失败详情: " + strings.Join(failDetails, "；")
 	}
@@ -565,12 +565,12 @@ func (a *Api) BatchDownloadClientP12(w http.ResponseWriter, r *http.Request) {
 	zipWriter := zip.NewWriter(buf)
 
 	for _, item := range req.Certs {
-		cert, err := dbdata.Certs.GetClientCert(item.Username, item.Groupname)
+		cert, err := a.Certs.GetClientCert(item.Username, item.Groupname)
 		if err != nil || cert.IsCSRBased {
 			// CSR 模式跳过
 			continue
 		}
-		p12Data, err := dbdata.Certs.GenerateClientP12FromDB(item.Username, item.Groupname, req.Password)
+		p12Data, err := a.Certs.GenerateClientP12FromDB(item.Username, item.Groupname, req.Password)
 		if err != nil {
 			continue
 		}
@@ -587,7 +587,7 @@ func (a *Api) BatchDownloadClientP12(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", "attachment; filename=certificates.zip")
-	dbdata.AdminLogs.AdminLog("证书管理", "批量下载", "批量下载了"+strconv.Itoa(len(req.Certs))+"个客户端P12证书", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", "批量下载", "批量下载了"+strconv.Itoa(len(req.Certs))+"个客户端P12证书", r.RemoteAddr)
 	w.Write(buf.Bytes())
 }
 
@@ -618,7 +618,7 @@ func (a *Api) GetClientCertList(w http.ResponseWriter, r *http.Request) {
 	groupname := r.FormValue("groupname")
 	status := r.FormValue("status")
 
-	certs, total, err := dbdata.Certs.GetClientCertList(pageSize, pageIndex, username, groupname, status)
+	certs, total, err := a.Certs.GetClientCertList(pageSize, pageIndex, username, groupname, status)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("获取证书列表失败: %v", err))
 		return
@@ -641,7 +641,7 @@ func (a *Api) UserCertInfo(w http.ResponseWriter, r *http.Request) {
 
 	// 获取所有启用的用户
 	var users []dbdata.User
-	err := dbdata.Users.FindAll(&users)
+	err := a.Users.FindAll(&users)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -649,7 +649,7 @@ func (a *Api) UserCertInfo(w http.ResponseWriter, r *http.Request) {
 
 	// 获取所有启用的组
 	var groups []dbdata.Group
-	err = dbdata.Groups.FindAll(&groups)
+	err = a.Groups.FindAll(&groups)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -690,7 +690,7 @@ func (a *Api) UnbindDevice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 获取证书信息
-	cert, err := dbdata.Certs.GetClientCert(username, groupname)
+	cert, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("获取证书失败: %v", err))
 		return
@@ -702,7 +702,7 @@ func (a *Api) UnbindDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, "解绑了证书设备(组:"+groupname+",设备:"+deviceID+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "解绑了证书设备(组:"+groupname+",设备:"+deviceID+")", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -727,7 +727,7 @@ func (a *Api) UpdateClientCertDeviceBinding(w http.ResponseWriter, r *http.Reque
 	}
 
 	// 获取证书记录
-	certData, err := dbdata.Certs.GetClientCert(username, groupname)
+	certData, err := a.Certs.GetClientCert(username, groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("获取证书失败: %v", err))
 		return
@@ -745,7 +745,7 @@ func (a *Api) UpdateClientCertDeviceBinding(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("证书管理", username, "更新了证书设备绑定(组:"+groupname+")", r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", username, "更新了证书设备绑定(组:"+groupname+")", r.RemoteAddr)
 	certData.PrivateKey = certData.PrivateKey.Masked()
 	RespSuccess(w, certData)
 }
@@ -778,7 +778,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 
 	// 获取 LinkAddr 与证书邮件模板
 	dataOther := &dbdata.SettingOther{}
-	if err := dbdata.Settings.Get(dataOther); err != nil {
+	if err := a.Settings.Get(dataOther); err != nil {
 		base.Error("获取设置失败:", err)
 	}
 
@@ -790,7 +790,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 
 	// 检查 SMTP 是否配置
 	smtpCfg := &dbdata.SettingSmtp{}
-	if err := dbdata.Settings.Get(smtpCfg); err != nil || smtpCfg.Host == "" {
+	if err := a.Settings.Get(smtpCfg); err != nil || smtpCfg.Host == "" {
 		RespError(w, RespInternalErr, "邮件服务未配置，请先在系统设置中配置SMTP")
 		return
 	}
@@ -813,7 +813,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-concurrency }()
 
 			// 获取证书记录
-			cert, err := dbdata.Certs.GetClientCert(username, groupname)
+			cert, err := a.Certs.GetClientCert(username, groupname)
 			if err != nil {
 				mu.Lock()
 				failCount++
@@ -833,7 +833,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 
 			// 查用户邮箱
 			user := &dbdata.User{}
-			if err := dbdata.Users.GetByUsername(username, user); err != nil {
+			if err := a.Users.GetByUsername(username, user); err != nil {
 				mu.Lock()
 				failCount++
 				failDetails = append(failDetails, fmt.Sprintf("%s/%s: 用户不存在", username, groupname))
@@ -849,7 +849,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 			}
 
 			// 生成 P12 文件
-			p12Data, err := dbdata.Certs.GenerateClientP12FromDB(username, groupname, password)
+			p12Data, err := a.Certs.GenerateClientP12FromDB(username, groupname, password)
 			if err != nil {
 				mu.Lock()
 				failCount++
@@ -894,7 +894,7 @@ func (a *Api) SendClientCertMail(w http.ResponseWriter, r *http.Request) {
 
 	wg.Wait()
 
-	dbdata.AdminLogs.AdminLog("证书管理", "批量发送邮件", fmt.Sprintf("批量发送证书邮件(成功:%d,失败:%d)", successCount, failCount), r.RemoteAddr)
+	a.AdminLogs.AdminLog("证书管理", "批量发送邮件", fmt.Sprintf("批量发送证书邮件(成功:%d,失败:%d)", successCount, failCount), r.RemoteAddr)
 
 	msg := fmt.Sprintf("批量发送完成，成功：%d，失败：%d", successCount, failCount)
 	if len(failDetails) > 0 {

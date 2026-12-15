@@ -25,7 +25,7 @@ type UserResolver struct {
 
 func NewUserResolver(users *dbdata.UserStore) *UserResolver {
 	if users == nil {
-		users = dbdata.NewUserStore(nil)
+		panic("webvpn user store unbound")
 	}
 	return &UserResolver{
 		users:    users,

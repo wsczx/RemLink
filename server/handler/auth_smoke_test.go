@@ -11,7 +11,6 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -42,8 +41,7 @@ func setupSmokeGroupUser(t *testing.T, group, username, password string) {
 
 // AnyConnect 建连/断连冒烟：init → auth-reply 建连 → logout 断连
 func TestSmoke_AnyConnect_ConnectAndDisconnect(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
 
 	const group = "smoke-ac-group"
@@ -80,8 +78,7 @@ func TestSmoke_AnyConnect_ConnectAndDisconnect(t *testing.T) {
 
 // OpenConnect 建连冒烟：init 走标准流程（不走 WebAuth）→ auth-reply 建连
 func TestSmoke_OpenConnect_Connect(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true, EnableWebAuth: true})
 
 	const group = "smoke-oc-group"
@@ -109,8 +106,7 @@ func TestSmoke_OpenConnect_Connect(t *testing.T) {
 
 // 断点恢复语义冒烟：local → otp 两步，提交错误码原地踏步，提交正确码建连
 func TestSmoke_BreakpointResume(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
 
 	const group = "smoke-otp-group"

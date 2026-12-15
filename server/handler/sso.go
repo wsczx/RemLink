@@ -9,6 +9,7 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/service"
 )
@@ -34,6 +35,7 @@ type SSOHandler struct {
 	loginFinisher SSOLoginDone
 	authSvc       *auth.Service
 	svc           *service.Service
+	providerStore *dbdata.ProviderStore
 }
 
 func (h *SSOHandler) SetSSOLoginDone(f SSOLoginDone) {
@@ -97,9 +99,10 @@ func NewSSOHandler(services Services) *SSOHandler {
 				return &dingtalkSSOCallback{cfg: &cfg.DingtalkConfig}, nil
 			},
 		},
-		authSessions: services.AuthSessions,
-		authSvc:      services.AuthSvc,
-		svc:          services.Service,
+		authSessions:  services.AuthSessions,
+		authSvc:       services.AuthSvc,
+		svc:           services.Service,
+		providerStore: services.Providers,
 	}
 }
 

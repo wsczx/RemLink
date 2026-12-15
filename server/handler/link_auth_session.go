@@ -270,8 +270,8 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 	}
 
 	other := &dbdata.SettingOther{}
-	dbdata.Settings.Get(other)
-	profileHash, err := dbdata.Settings.GetProfileHash()
+	s.settings.Get(other)
+	profileHash, err := s.settings.GetProfileHash()
 	if err != nil {
 		base.Error(err)
 		http.Error(w, "profile err", http.StatusInternalServerError)
@@ -291,7 +291,7 @@ func (s *LinkAuthService) CreateSession(w http.ResponseWriter, authSession *Auth
 
 	w.WriteHeader(http.StatusOK)
 	tplRequest(tpl_complete, w, rd)
-	base.Info("login", dbdata.Users.Label(conn.Username, conn.Nickname), conn.UserAgent)
+	base.Info("login", s.users.Label(conn.Username, conn.Nickname), conn.UserAgent)
 }
 
 // 设置认证会话 Cookie

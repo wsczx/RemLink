@@ -25,15 +25,10 @@ func setupDB(t *testing.T) {
 	t.Helper()
 	dbtest.SetupDB(t)
 	// 每个用例使用独立库：重置 manager 缓存，避免读到上一个库的会话
-	sources := &auth.Sources{
-		Users:        &dbdata.AuthUsers{},
-		Groups:       &dbdata.AuthGroups{},
-		Providers:    &dbdata.AuthProviders{},
-		Certificates: &dbdata.AuthCertificates{},
-	}
-	testAuthSvc = auth.NewService(sources)
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
-	testManager = NewManager(testTokens, dbdata.NewUserStore(nil))
+	db := dbtest.DB()
+	testAuthSvc = auth.NewService(dbdata.NewAuthSources(db))
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
+	testManager = NewManager(testTokens, dbdata.NewUserStore(db))
 	testManager.Session().ResetCache()
 	t.Cleanup(func() {
 		testManager.Session().ResetCache()

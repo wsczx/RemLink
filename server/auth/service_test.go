@@ -31,7 +31,7 @@ func registerStub(name string) {
 		return
 	}
 	n := name
-	Registry.Register(n, func() Authenticator { return &stubAuth{name: n} })
+	registerTestAuthenticator(n, func() Authenticator { return &stubAuth{name: n} })
 }
 
 type stubAuth struct {

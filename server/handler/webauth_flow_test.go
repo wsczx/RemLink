@@ -9,14 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbtest"
 )
 
 // 模拟 AnyConnect sso-v2 外部浏览器链路：
 // 认证完成 → /web-auth/complete → 302 saml_ac_login.html → ACLogin
 func TestWebAuthSamlAcLoginE2E(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	state := createWebAuthSession(t, "default")
@@ -57,8 +55,7 @@ func TestWebAuthSamlAcLoginE2E(t *testing.T) {
 
 // 内部浏览器 UA 应直接返回成功页
 func TestWebAuthSamlAcLoginInternalBrowser(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	state := createWebAuthSession(t, "default")
 	_, err := testAuthSession.Get(state)

@@ -7,6 +7,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func registerTestAuthenticator(name string, factory func() Authenticator) {
+	unregister(name)
+	Registry.Register(name, factory)
+}
+
 func TestMain(m *testing.M) {
 	SetRegistry(NewProviderRegistry())
 	Registry.RegisterBuiltin()

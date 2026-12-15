@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLookup(t *testing.T) {
@@ -22,7 +23,10 @@ func TestLookup(t *testing.T) {
 	}
 	Add(addr1)
 	addr2 := Lookup(ip, true)
-	assert.Equal(addr1, addr2)
+	require.NotNil(t, addr2)
+	assert.Equal(ip, addr2.IP)
+	assert.Equal(hw, addr2.HardwareAddr)
+	assert.Equal(TypeStatic, int(addr2.Type))
 	addr3 := &Addr{
 		IP:           ip,
 		HardwareAddr: hw,
@@ -32,5 +36,7 @@ func TestLookup(t *testing.T) {
 	Add(addr3)
 	addr4 := Lookup(ip, true)
 	// 静态地址只能设置一次
-	assert.NotEqual(addr3, addr4)
+	require.NotNil(t, addr4)
+	assert.Equal(TypeStatic, int(addr4.Type))
+	assert.NotEqual(addr3.Type, addr4.Type)
 }

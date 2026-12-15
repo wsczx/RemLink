@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
@@ -18,15 +19,18 @@ var (
 	testTokens *jwt.TokenManager
 )
 
-func init() {
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
-	testSvc = New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)
-}
-
 func setupServiceTest(t *testing.T) {
 	t.Helper()
 	base.Test()
 	dbtest.SetupDB(t)
+	db := dbtest.DB()
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
+	testAuthSvc = auth.NewService(dbdata.NewAuthSources(db))
+	testSvc = New(testAuthSvc, Stores{
+		Groups: dbdata.NewGroupStore(db), Users: dbdata.NewUserStore(db),
+		WebVpn: dbdata.NewWebVpnStore(db), Settings: dbdata.NewSettingStore(db),
+		Policies: dbdata.NewPolicyStore(db),
+	}, session.NewSessionManager(dbdata.NewSessionSources(db)), testTokens, nil, nil)
 }
 
 // 填全组的独立 v4 网段配置（SetGroup 要求四项同时填写）

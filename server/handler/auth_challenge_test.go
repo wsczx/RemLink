@@ -19,7 +19,7 @@ func newChallengeContext(username string) *auth.Context {
 // 启动测试数据库（复用 preIpData，避免 ToXML 调 GetGroupNamesNormal 时空引擎）
 func setupChallengeTestDB(t *testing.T) {
 	t.Helper()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 }
 
 // 三端挑战字段对齐：同一份 ChallengeView 经 ToXML / ToWebAuthJSON / ToPortalJSON
@@ -72,8 +72,7 @@ func TestMaskPhone(t *testing.T) {
 
 // RunForcePasswordChange：校验策略 + 哈希 + 写库清除 ForcePwd + 重载
 func TestRunForcePasswordChange(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	username := "forcepwd-unit"
 	_ = dbtest.DB().Delete(&dbdata.User{Username: username})

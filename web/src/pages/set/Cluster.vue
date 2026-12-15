@@ -190,12 +190,7 @@ export default {
       return this.status.enabled ? "集群模式" : "未启用";
     },
     configPendingNodes() {
-      const latest = Number(this.overview.revision || 0)
-      const hash = this.overview.config_hash || ''
-      return this.nodes.filter(n => {
-        if (!!n.needs_restart || Number(n.config_version || 0) < latest) return true
-        return !!hash && !!n.config_hash && n.config_hash !== hash
-      })
+      return this.nodes.filter(n => !!this.configPendingReason(n))
     },
     configStatusText() {
       if (!this.status.enabled) return '-'
@@ -207,7 +202,7 @@ export default {
       const latest = Number(this.overview.revision || 0)
       const hash = this.overview.config_hash || ''
       if (!this.configPendingNodes.length) return `所有节点已加载配置版本 ${latest}`
-      return this.configPendingNodes.map(n => this.restartReason(n)).join('；')
+      return this.configPendingNodes.map(n => this.configPendingReason(n)).join('；')
     },
     onlineNodes() {
       return this.nodes.filter(v => v.status === "ready" || v.status === "draining").length;
@@ -224,7 +219,10 @@ export default {
   },
   mounted() {
     this.load();
-    const timer = setInterval(() => this.load(true), 10000);
+    const timer = setInterval(() => {
+      if (this.status && !this.status.enabled) return;
+      this.load(true);
+    }, 10000);
     this.$once('hook:beforeDestroy', () => clearInterval(timer));
   },
   methods: {
@@ -232,7 +230,7 @@ export default {
       const node = this.nodes.find(n => n.node_id === nodeID)
       return node ? (node.name || node.node_id) : (nodeID || '-')
     },
-    restartReason(row) {
+    configPendingReason(row) {
       const latest = Number(this.overview.revision || 0)
       const loaded = Number(row.config_version || 0)
       const hash = this.overview.config_hash || ''
@@ -243,7 +241,11 @@ export default {
       if (hash && loadedHash && hash !== loadedHash) {
         return `节点 ${row.node_id || '?'} 配置内容不一致`
       }
-      return `节点 ${row.node_id || '?'} 仍需重启后生效`
+      if (!!row.needs_restart) return `节点 ${row.node_id || '?'} 仍需重启后生效`
+      return ''
+    },
+    restartReason(row) {
+      return this.configPendingReason(row) || `节点 ${row.node_id || '?'} 仍需重启后生效`
     },
     load(silent) {
       if (!silent) this.loading = true;

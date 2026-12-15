@@ -228,7 +228,7 @@ func (p *PortalService) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	</body></html>`, html.EscapeString(user.Username), html.EscapeString(resetURL), html.EscapeString(resetURL))
 
 	smtpCfg := &dbdata.SettingSmtp{}
-	if err := dbdata.Settings.Get(smtpCfg); err != nil || smtpCfg.Host == "" {
+	if err := p.settings.Get(smtpCfg); err != nil || smtpCfg.Host == "" {
 		base.Warn("用户门户SMTP未配置，跳过发送重置邮件:", user.Username)
 	} else {
 		base.SafeGo(func() {

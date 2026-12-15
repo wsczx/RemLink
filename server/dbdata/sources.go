@@ -12,10 +12,10 @@ import (
 type AuthUsers struct{ db *DB }
 
 func (a AuthUsers) users() *UserStore {
-	if a.db != nil {
-		return NewUserStore(a.db)
+	if a.db == nil {
+		panic("dbdata auth source unbound")
 	}
-	return Users
+	return NewUserStore(a.db)
 }
 
 func (a AuthUsers) Get(name string) (auth.LoginUser, error) {
@@ -51,10 +51,10 @@ func (a AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
 type AuthGroups struct{ db *DB }
 
 func (a AuthGroups) groups() *GroupStore {
-	if a.db != nil {
-		return NewGroupStore(a.db)
+	if a.db == nil {
+		panic("dbdata auth source unbound")
 	}
-	return Groups
+	return NewGroupStore(a.db)
 }
 
 func (a AuthGroups) Enabled(name string) (bool, error) {
@@ -115,17 +115,17 @@ func (a AuthGroups) HasAuthType(profile json.RawMessage, typ string) bool {
 type AuthProviders struct{ db *DB }
 
 func (a AuthProviders) providers() *ProviderStore {
-	if a.db != nil {
-		return NewProviderStore(a.db)
+	if a.db == nil {
+		panic("dbdata auth source unbound")
 	}
-	return Providers
+	return NewProviderStore(a.db)
 }
 
 func (a AuthProviders) groups() *GroupStore {
-	if a.db != nil {
-		return NewGroupStore(a.db)
+	if a.db == nil {
+		panic("dbdata auth source unbound")
 	}
-	return Groups
+	return NewGroupStore(a.db)
 }
 
 func (a AuthProviders) Config(name, typ string) (map[string]any, error) {
@@ -160,17 +160,17 @@ func (a AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error)
 type AuthCertificates struct{ db *DB }
 
 func (a AuthCertificates) certs() *CertStore {
-	if a.db != nil {
-		return NewCertStore(a.db)
+	if a.db == nil {
+		panic("dbdata auth source unbound")
 	}
-	return Certs
+	return NewCertStore(a.db)
 }
 
 func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
 	return a.certs().ValidateClientCert(cert, deviceID)
 }
 
-// 组装认证数据源，db 为空时回退全局 Store（兼容零值构造）
+// 组装认证数据源
 func NewAuthSources(db *DB) *auth.Sources {
 	return &auth.Sources{
 		Users:        &AuthUsers{db: db},

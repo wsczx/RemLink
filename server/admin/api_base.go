@@ -178,7 +178,7 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 		base.Info("管理员改密，已吊销", n, "个有效会话")
 	}
 
-	dbdata.AdminLogs.AdminLog("安全设置", "管理员密码", "修改了管理员登录密码", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "管理员密码", "修改了管理员登录密码", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "密码修改成功"})
 }
 
@@ -230,7 +230,7 @@ func (a *Api) AdminOtpQr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("安全设置", "两步验证", "查看了OTP密钥和二维码", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "两步验证", "查看了OTP密钥和二维码", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"enabled":   true,
 		"secret":    cfg.AdminOtp,
@@ -254,7 +254,7 @@ func (a *Api) AdminOtpGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbdata.AdminLogs.AdminLog("安全设置", "两步验证", "生成了新的OTP密钥（预览）", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "两步验证", "生成了新的OTP密钥（预览）", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"secret":    secret,
 		"qr_base64": qrBase64,
@@ -337,7 +337,7 @@ func (a *Api) AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 	if cfg.AdminOtp != "" {
 		action = "重新绑定了两步验证密钥"
 	}
-	dbdata.AdminLogs.AdminLog("安全设置", "两步验证", action, r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "两步验证", action, r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "两步验证已启用"})
 }
 
@@ -382,7 +382,7 @@ func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	base.Info("管理员两步验证已禁用")
 
-	dbdata.AdminLogs.AdminLog("安全设置", "两步验证", "禁用了两步验证", r.RemoteAddr)
+	a.AdminLogs.AdminLog("安全设置", "两步验证", "禁用了两步验证", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "两步验证已禁用"})
 }
 

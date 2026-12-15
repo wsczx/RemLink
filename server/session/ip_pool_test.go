@@ -298,7 +298,7 @@ func TestIpBindingLegacyRowCleanedOnCustomGroup(t *testing.T) {
 
 	mac := "02:00:00:00:00:99"
 	legacyIP := "192.168.3.120"
-	if err := testIPMaps.Save(&IPMap{IpAddr: legacyIP, MacAddr: mac, UniqueMac: true, Username: "legacy", LastLogin: time.Now(), Group: ""}); err != nil {
+	if err := testIPMaps.SaveAddress(&IPMap{IpAddr: legacyIP, MacAddr: mac, UniqueMac: true, Username: "legacy", LastLogin: time.Now(), Group: ""}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -366,14 +366,16 @@ func TestLoopFarIpReusePersistsAndKeepsV6(t *testing.T) {
 	row1 := rowByIP(t, ip1)
 	row1.IpAddr6 = "2001:db8:3::abc"
 	row1.LastLogin = time.Now().Add(-3 * time.Second)
-	row1.Status = "active"
-	row1.LeaseUntil = time.Now().Add(time.Hour)
-	assert.NoError(testIPMaps.Save(row1))
+	assert.NoError(testIPMaps.SaveAddress(row1))
+	claimed, err := testIPMaps.TakeOver(row1.Id, "local", row1.MacAddr, row1.Group, row1.Username, time.Now().Add(time.Hour))
+	assert.NoError(err)
+	assert.True(claimed)
 	row2 := rowByIP(t, ip2)
 	row2.LastLogin = time.Now().Add(-1 * time.Second)
-	row2.Status = "active"
-	row2.LeaseUntil = time.Now().Add(time.Hour)
-	assert.NoError(testIPMaps.Save(row2))
+	assert.NoError(testIPMaps.SaveAddress(row2))
+	claimed, err = testIPMaps.TakeOver(row2.Id, "local", row2.MacAddr, row2.Group, row2.Username, time.Now().Add(time.Hour))
+	assert.NoError(err)
+	assert.True(claimed)
 
 	// 池已耗尽，第三次分配应复用最早登录(10.0.7.100)那一行
 	ip3 := p.Acquire(u3, mac3, true, pool)

@@ -37,10 +37,9 @@ func newRealtimeStore() *realtimeStore {
 var realtime = newRealtimeStore()
 
 type StatsInfo struct {
-	db           *DB
-	RealtimeData map[string]*list.List
-	Actions      []string
-	Scopes       []string
+	db      *DB
+	Actions []string
+	Scopes  []string
 }
 
 type ScopeDetail struct {
@@ -52,26 +51,24 @@ type ScopeDetail struct {
 }
 
 var StatsInfoIns = &StatsInfo{
-	Actions:      []string{"online", "network", "cpu", "mem"},
-	Scopes:       []string{"rt", "1h", "24h", "3d", "7d", "30d"},
-	RealtimeData: realtime.data,
+	Actions: []string{"online", "network", "cpu", "mem"},
+	Scopes:  []string{"rt", "1h", "24h", "3d", "7d", "30d"},
 }
 
 // 创建统计存储
 func NewStatsInfo(db *DB) *StatsInfo {
 	return &StatsInfo{
-		db:           db,
-		Actions:      []string{"online", "network", "cpu", "mem"},
-		Scopes:       []string{"rt", "1h", "24h", "3d", "7d", "30d"},
-		RealtimeData: realtime.data,
+		db:      db,
+		Actions: []string{"online", "network", "cpu", "mem"},
+		Scopes:  []string{"rt", "1h", "24h", "3d", "7d", "30d"},
 	}
 }
 
 func (s *StatsInfo) database() *DB {
-	if s != nil && s.db != nil {
-		return s.db
+	if s == nil || s.db == nil || s.db.engine == nil {
+		panic("dbdata stats store unbound")
 	}
-	return getDB()
+	return s.db
 }
 
 func (s *StatsInfo) ValidAction(action string) bool {

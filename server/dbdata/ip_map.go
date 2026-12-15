@@ -137,6 +137,17 @@ func (st *IpMapStore) Delete(id int) error {
 	return st.database().Delete(&IpMap{Id: id})
 }
 
+func (st *IpMapStore) DeleteMapping(id int) error {
+	row := &IpMap{}
+	if err := st.database().Get("Id", id, row); err != nil {
+		return err
+	}
+	if row.Status == "active" && row.LeaseUntil.After(time.Now()) {
+		return errors.New("活跃租约不能直接删除，请先释放或等待租约过期")
+	}
+	return st.Delete(id)
+}
+
 // 返回 IP 映射总行数
 func (st *IpMapStore) Count() int {
 	return st.database().Count(&IpMap{})

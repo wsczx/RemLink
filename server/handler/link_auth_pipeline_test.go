@@ -18,7 +18,6 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/xlzd/gotp"
 )
@@ -44,7 +43,7 @@ func createTestPolicyGroup(t *testing.T, groupName string, authProfile json.RawM
 func TestLocalPlusOTP_FullFlow(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "local-otp-group"
 	username := "local-otp-user"
@@ -102,7 +101,7 @@ func TestLocalPlusOTP_FullFlow(t *testing.T) {
 func TestLocalPlusOTP_WrongPassword(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "local-wrong-group"
 	username := "wrong-pass-user"
@@ -129,7 +128,7 @@ func TestLocalPlusOTP_WrongPassword(t *testing.T) {
 func TestCertPlusOTP_CertPassesThenOTPChallenge(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "cert-otp-group"
 	username := "cert-user"
@@ -167,7 +166,7 @@ func TestCertPlusOTP_CertPassesThenOTPChallenge(t *testing.T) {
 func TestCertPlusOTP_NoTLS_ImmediateFail(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "cert-notls-group"
 	profile := auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "cert"}, {Type: "otp"}}}
@@ -188,7 +187,7 @@ func TestCertPlusOTP_NoTLS_ImmediateFail(t *testing.T) {
 func TestResume_InvalidSessionCookie(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	// → 回退首次认证 → 组不存在
 	body := buildAuthReplyBody("anyone", "", "notexist-group", "123456")
@@ -204,7 +203,7 @@ func TestResume_InvalidSessionCookie(t *testing.T) {
 func TestResume_ExpiredSession(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "expired-session-group"
 	username := "expired-user"
@@ -239,8 +238,7 @@ func TestResume_ExpiredSession(t *testing.T) {
 }
 
 func TestLinkAuth_Init_ReturnsLoginForm(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "init-test-group"
 	createTestPolicyGroup(t, group, nil)
@@ -256,8 +254,7 @@ func TestLinkAuth_Init_ReturnsLoginForm(t *testing.T) {
 }
 
 func TestLinkAuth_ToConnect_InitFiltersGroupsByUser(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	allowedGroup := "toconnect-allowed"
 	otherGroup := "toconnect-other"
@@ -280,8 +277,7 @@ func TestLinkAuth_ToConnect_InitFiltersGroupsByUser(t *testing.T) {
 }
 
 func TestLinkAuth_ToConnect_InitRejectsUnknownUser(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "toconnect-reject-group"
 	createTestPolicyGroup(t, group, nil)
@@ -299,8 +295,7 @@ func TestLinkAuth_ToConnect_InitRejectsUnknownUser(t *testing.T) {
 }
 
 func TestLinkAuth_ToConnectOnlyUA_PassesRequestGate(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "toconnect-only-group"
 	createTestPolicyGroup(t, group, nil)
@@ -319,7 +314,7 @@ func TestLinkAuth_ToConnectOnlyUA_PassesRequestGate(t *testing.T) {
 func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "sso-otp-flow-group"
 	username := "sso-otp-flow-user"
@@ -374,8 +369,7 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 }
 
 func TestNativeForcePwd_LocalUserCompletesAuth(t *testing.T) {
-	base.Test()
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	group := "native-forcepwd-group"
 	username := "native-forcepwd-user"

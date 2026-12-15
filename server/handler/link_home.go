@@ -10,7 +10,7 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-func LinkHome(w http.ResponseWriter, r *http.Request) {
+func (p *PortalService) LinkHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Del("X-Aggregate-Auth")
 
@@ -22,7 +22,7 @@ func LinkHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := &dbdata.SettingOther{}
-	if err := dbdata.Settings.Get(index); err != nil {
+	if err := p.settings.Get(index); err != nil {
 		return
 	}
 

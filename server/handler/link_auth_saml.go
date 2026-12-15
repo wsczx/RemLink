@@ -10,7 +10,6 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -131,7 +130,7 @@ func (h *SSOHandler) SAMLDone(w http.ResponseWriter, r *http.Request) {
 
 // 企业微信域名验证端点（对应 wxwork 认证源配置的 verify_file_content）
 func (h *SSOHandler) SAMLTest(w http.ResponseWriter, r *http.Request) {
-	content, ok := WxworkVerifyFileByPath(r.URL.Path)
+	content, ok := h.WxworkVerifyFileByPath(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -140,9 +139,9 @@ func (h *SSOHandler) SAMLTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // 根据请求路径匹配启用的 wxwork 认证源的验证文件
-func WxworkVerifyFileByPath(path string) (string, bool) {
-	for _, name := range dbdata.Providers.NamesByType("wxwork") {
-		cfg, err := dbdata.Providers.ResolveConfig(name, "wxwork")
+func (h *SSOHandler) WxworkVerifyFileByPath(path string) (string, bool) {
+	for _, name := range h.providerStore.NamesByType("wxwork") {
+		cfg, err := h.providerStore.ResolveConfig(name, "wxwork")
 		if err != nil {
 			continue
 		}
