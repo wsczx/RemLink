@@ -210,7 +210,7 @@ func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunn
 	// OpenConnect 从 X-CSTP-Address 读 v6 地址、把 X-CSTP-Address-IP6 当 netmask；
 	// AnyConnect 相反，故两种客户端需分别下发
 	if cSess.IpAddr6 != nil {
-		if strings.Contains(cSess.UserAgent, "openconnect") {
+		if utils.IsOpenConnect(cSess.UserAgent) {
 			t.addHeader(w, "X-CSTP-Address", cSess.IpAddr6.String())
 			t.addHeader(w, "X-CSTP-Netmask", cSess.IpAddr6.String()+"/128")
 		} else {

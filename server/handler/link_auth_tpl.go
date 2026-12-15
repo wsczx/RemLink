@@ -14,6 +14,7 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 const (
@@ -331,9 +332,5 @@ func samlBrowserMode(r *http.Request, ssoType, groupName string, authSvc *auth.S
 
 // 判断是否是 AnyConnect 内置浏览器
 func isInternalBrowser(r *http.Request) bool {
-	userAgent := r.Header.Get("User-Agent")
-	if userAgent == "" {
-		return false
-	}
-	return strings.Contains(userAgent, "AnyConnect")
+	return utils.IsInternalBrowser(r.Header.Get("User-Agent"))
 }

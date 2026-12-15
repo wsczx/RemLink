@@ -8,7 +8,6 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -191,25 +190,6 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 	s.WriteJSON(w, http.StatusOK, resp)
 }
 
-// 返回该用户可见的启用组（status=1）：以用户所属组与全部启用组求交集
-// 调用方需先确认用户存在、已启用（Status==1）且已分配组（否则在 WebAuthIdentify 中已拦截）
-func (s *WebAuthService) filterGroupsByUser(rawGroups []string, user *dbdata.User) []string {
-	allowed := make(map[string]struct{}, len(user.Groups))
-	for _, g := range user.Groups {
-		allowed[g] = struct{}{}
-	}
-	var filtered []string
-	for _, g := range rawGroups {
-		if _, ok := allowed[g]; ok {
-			filtered = append(filtered, g)
-		}
-	}
-	if len(filtered) == 0 {
-		return []string{}
-	}
-	return filtered
-}
-
 // 在选组前先收集用户名，按 User.Groups 过滤后返回可选组列表。仅支持「本地用户认证」
 func (s *WebAuthService) Identify(w http.ResponseWriter, r *http.Request) {
 	pending, state, ok := s.Pending(w, r)
@@ -253,7 +233,7 @@ func (s *WebAuthService) Identify(w http.ResponseWriter, r *http.Request) {
 	pending.UserActLog.Username = req.Username
 	s.sessions.Save(state, pending)
 
-	groups := s.filterGroupsByUser(s.svc.GroupNames(), user)
+	groups := s.svc.VisibleGroups(user)
 	s.WriteJSON(w, http.StatusOK, map[string]any{
 		"status": "select_group",
 		"groups": groups,

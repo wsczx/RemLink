@@ -254,6 +254,9 @@ var verRe = regexp.MustCompile(`^(\d+\.?)+$`)
 // 取版本号开头的数字与点部分，如： 9.12-unknown 这类带后缀的版本
 var verPrefixRe = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*`)
 
+// ToConnect 安卓端把版本放在 toconnect/x.y.z，末段是 openconnect
+var toconnectVerRe = regexp.MustCompile(`toconnect/([0-9.]+)`)
+
 // 从常见浏览器 UA 中提取浏览器名称和版本
 func parseBrowserUA(userAgent string) (name, version string) {
 	ua := strings.ToLower(userAgent)
@@ -305,22 +308,25 @@ func (ua *UserActLogProcess) ParseUserAgent(userAgent string) (os_idx, client_id
 	// 客户端类型判定
 	// openconnect必须在 anyconnect 之前判定，否则会被误识别成 AnyConnect
 	switch {
-	case strings.Contains(userAgent, "openconnect") || strings.Contains(userAgent, "open anyconnect"):
+	case utils.IsOpenConnect(userAgent) || utils.IsOpenAnyConnect(userAgent):
 		client_idx = 2
-	case strings.Contains(userAgent, "anyconnect"):
+	case utils.IsAnyConnect(userAgent):
 		client_idx = 1
-	case strings.Contains(userAgent, "anylink"):
+	case utils.IsAnyLink(userAgent):
 		client_idx = 3
 	default:
 		client_idx = 0
 	}
-	uaSlice := strings.Split(userAgent, " ")
-	ver = uaSlice[len(uaSlice)-1]
-	if len(ver) > 0 && ver[0] == 'v' {
-		ver = ver[1:]
+	if m := toconnectVerRe.FindStringSubmatch(userAgent); len(m) > 1 {
+		ver = m[1]
+	} else {
+		uaSlice := strings.Split(userAgent, " ")
+		ver = uaSlice[len(uaSlice)-1]
+		if len(ver) > 0 && ver[0] == 'v' {
+			ver = ver[1:]
+		}
+		ver = verPrefixRe.FindString(ver)
 	}
-	// 版本号只取开头的数字与点部分
-	ver = verPrefixRe.FindString(ver)
 	if !verRe.MatchString(ver) {
 		ver = ""
 	}

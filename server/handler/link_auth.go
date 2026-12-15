@@ -9,6 +9,7 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
+	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 )
@@ -64,7 +65,7 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 	if cr.GroupSelect == "" {
 		if cr.Auth.SsoToken != "" || cr.Type == "init" {
 			base.Trace("允许 SSO 认证请求通过，访问IP", r.RemoteAddr)
-		} else if !strings.Contains(userAgent, "openconnect") {
+		} else if !utils.IsOpenConnect(userAgent) && !utils.IsToConnect(userAgent) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -85,9 +86,9 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 	if cr.Type == "init" {
 		// OpenConnect 不支持 WebAuth SAML 流程，走标准 init
 		if base.GetCfg().EnableWebAuth &&
-			strings.Contains(userAgent, "anyconnect") &&
-			!strings.Contains(userAgent, "openconnect") &&
-			!strings.Contains(userAgent, "open anyconnect") {
+			utils.IsAnyConnect(userAgent) &&
+			!utils.IsOpenConnect(userAgent) &&
+			!utils.IsOpenAnyConnect(userAgent) {
 			s.webAuth.handle(w, r, cr, ua)
 			return
 		}
@@ -159,8 +160,25 @@ func (s *LinkAuthService) handleCertAutoAuth(w http.ResponseWriter, r *http.Requ
 
 // 处理 init 请求：返回组选择登录表单或 SSO 扫码模板
 func (s *LinkAuthService) handleInit(w http.ResponseWriter, r *http.Request, cr *ClientRequest, errMsg string) {
-	// OpenConnect 组选择优化
-	if cr.GroupSelect != "" && strings.Contains(cr.UserAgent, "openconnect") {
+	groups := s.svc.GroupNames()
+
+	// ToConnect 在 init 带用户名时只返回该用户可见的组
+	if utils.IsToConnect(cr.UserAgent) && cr.Auth.Username != "" {
+		user, err := s.svc.ActiveUserByUsername(cr.Auth.Username)
+		if err != nil || len(user.Groups) == 0 {
+			data := RequestData{Group: cr.GroupSelect, Error: "用户不存在或已停用"}
+			w.WriteHeader(http.StatusOK)
+			tplRequest(tpl_request, w, data)
+			return
+		}
+		groups = s.svc.VisibleGroups(user)
+		if len(groups) == 0 {
+			data := RequestData{Group: cr.GroupSelect, Error: "用户不存在或已停用"}
+			w.WriteHeader(http.StatusOK)
+			tplRequest(tpl_request, w, data)
+			return
+		}
+	} else if cr.GroupSelect != "" && utils.IsOpenConnect(cr.UserAgent) {
 		data := RequestData{
 			Group:  cr.GroupSelect,
 			Groups: []string{cr.GroupSelect},
@@ -176,7 +194,7 @@ func (s *LinkAuthService) handleInit(w http.ResponseWriter, r *http.Request, cr 
 		browserMode := samlBrowserMode(r, ssoType, cr.GroupSelect, s.authSvc)
 		data := RequestData{
 			Group:       cr.GroupSelect,
-			Groups:      s.svc.GroupNames(),
+			Groups:      groups,
 			ServerAddr:  getServerAddr(r),
 			BrowserMode: browserMode,
 			SsoType:     ssoType,
@@ -186,7 +204,7 @@ func (s *LinkAuthService) handleInit(w http.ResponseWriter, r *http.Request, cr 
 		return
 	}
 
-	data := RequestData{Group: cr.GroupSelect, Groups: s.svc.GroupNames(), Error: errMsg}
+	data := RequestData{Group: cr.GroupSelect, Groups: groups, Error: errMsg}
 	w.WriteHeader(http.StatusOK)
 	tplRequest(tpl_request, w, data)
 }

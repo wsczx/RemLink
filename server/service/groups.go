@@ -12,6 +12,21 @@ func (s *Service) GroupNames() []string {
 	return s.groups.GetGroupNamesNormal()
 }
 
+// 返回用户所属且客户端可见的启用组，顺序与全部可见组一致
+func (s *Service) VisibleGroups(user *dbdata.User) []string {
+	allowed := make(map[string]struct{}, len(user.Groups))
+	for _, g := range user.Groups {
+		allowed[g] = struct{}{}
+	}
+	groups := []string{}
+	for _, g := range s.GroupNames() {
+		if _, ok := allowed[g]; ok {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
 // 判断是否存在证书认证组
 func (s *Service) HasCertGroup() bool {
 	return s.groups.AnyGroupHasCertAuth()

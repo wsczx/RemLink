@@ -255,6 +255,67 @@ func TestLinkAuth_Init_ReturnsLoginForm(t *testing.T) {
 	ast.Contains(w.Body.String(), "auth-request")
 }
 
+func TestLinkAuth_ToConnect_InitFiltersGroupsByUser(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+
+	allowedGroup := "toconnect-allowed"
+	otherGroup := "toconnect-other"
+	createTestPolicyGroup(t, allowedGroup, nil)
+	createTestPolicyGroup(t, otherGroup, nil)
+	_ = dbdata.Users.SetUser(&dbdata.User{
+		Username: "toconnect-user", Groups: []string{allowedGroup}, Status: 1,
+	})
+
+	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="init"><group-select>` + otherGroup + `</group-select><auth><username>toconnect-user</username></auth></config-auth>`
+	req := newAuthRequest(body)
+	req.Header.Set("User-Agent", "OpenConnect toconnect Windows_amd64 v1.9.1")
+	w := httptest.NewRecorder()
+	testLinkAuth.Handle(w, req)
+
+	ast := assert.New(t)
+	ast.Equal(http.StatusOK, w.Code)
+	ast.Contains(w.Body.String(), "<option >"+allowedGroup+"</option>")
+	ast.NotContains(w.Body.String(), "<option >"+otherGroup+"</option>")
+}
+
+func TestLinkAuth_ToConnect_InitRejectsUnknownUser(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+
+	group := "toconnect-reject-group"
+	createTestPolicyGroup(t, group, nil)
+
+	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="init"><group-select>` + group + `</group-select><auth><username>no-such-user</username></auth></config-auth>`
+	req := newAuthRequest(body)
+	req.Header.Set("User-Agent", "OpenConnect toconnect Windows_amd64 v1.9.1")
+	w := httptest.NewRecorder()
+	testLinkAuth.Handle(w, req)
+
+	ast := assert.New(t)
+	ast.Equal(http.StatusOK, w.Code)
+	ast.Contains(w.Body.String(), "用户不存在或已停用")
+	ast.NotContains(w.Body.String(), "<option >"+group+"</option>")
+}
+
+func TestLinkAuth_ToConnectOnlyUA_PassesRequestGate(t *testing.T) {
+	base.Test()
+	dbtest.SetupDB(t)
+
+	group := "toconnect-only-group"
+	createTestPolicyGroup(t, group, nil)
+
+	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="init"><group-select>` + group + `</group-select></config-auth>`
+	req := newAuthRequest(body)
+	req.Header.Set("User-Agent", "ToConnect Windows_amd64 v1.9.1")
+	w := httptest.NewRecorder()
+	testLinkAuth.Handle(w, req)
+
+	ast := assert.New(t)
+	ast.Equal(http.StatusOK, w.Code)
+	ast.Contains(w.Body.String(), "auth-request")
+}
+
 func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
