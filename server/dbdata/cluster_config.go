@@ -265,7 +265,7 @@ func saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		return ConfigSaveResult{}, err
 	}
 	if req.ApplyRuntime {
-		applyRuntimeFields(req.Fields)
+		base.ApplyRuntimeFields(req.Fields)
 		cfg = *base.GetCfg()
 	}
 	if err := Settings.save(&SettingServerConfig{Config: cfg}); err != nil {
@@ -353,17 +353,9 @@ func saveClusterConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		return ConfigSaveResult{}, err
 	}
 	if req.ApplyRuntime {
-		applyRuntimeFields(req.Fields)
+		base.ApplyRuntimeFields(req.Fields)
 	}
 	return ConfigSaveResult{Revision: rev, ConfigHash: hash, Restart: restart}, nil
-}
-
-func applyRuntimeFields(fields map[string]any) {
-	base.UpdateCfg(func(cfg *base.ServerConfig) {
-		for name, value := range fields {
-			_ = base.ApplyConfigField(cfg, name, value)
-		}
-	})
 }
 
 func IsLocalConfigField(name string) bool { return localConfigFields[name] }

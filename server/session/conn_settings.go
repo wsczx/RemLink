@@ -35,8 +35,6 @@ type SessionUser struct {
 	Nickname    string
 	Mtu         int
 	TrafficUsed int64
-	Groups      []string
-	Status      int8
 }
 
 // 建连所需组字段
@@ -83,6 +81,7 @@ type ConnSettings struct {
 	FakeDNSExcludeSet map[string]struct{}
 }
 
+// 会话侧周期性策略检查
 func (s *ConnSettings) ComputePolicyVersion() string {
 	if s == nil {
 		return ""

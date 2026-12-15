@@ -26,12 +26,22 @@ func TestClusterStoresAndCommand(t *testing.T) {
 	require.Len(t, nodes, 1)
 }
 
+func clusterTestStores() Stores {
+	db := dbtest.DB()
+	return Stores{
+		Nodes:    dbdata.NewClusterNodeStore(db),
+		Commands: dbdata.NewClusterCommandStore(db),
+		Locks:    dbdata.NewClusterLockStore(db),
+		Sessions: dbdata.NewClusterSessionStore(db),
+	}
+}
+
 func TestSessionIndexerIgnoresAddedWithoutOnlineSession(t *testing.T) {
 	auth.SetRegistry(auth.NewProviderRegistry())
 	auth.Registry.RegisterBuiltin()
 	dbtest.SetupDB(t)
 
-	o := NewSessionIndexer("node-a", session.NewSessionManager(nil))
+	o := NewSessionIndexer("node-a", session.NewSessionManager(nil), dbdata.NewClusterSessionStore(dbtest.DB()))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	o.Start(ctx)
@@ -64,7 +74,7 @@ func TestManagerStartDisabledDoesNothing(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m := NewManager("node-local", session.NewSessionManager(nil))
+	m := NewManager("node-local", session.NewSessionManager(nil), clusterTestStores())
 	require.NoError(t, m.Start(ctx))
 	defer m.Stop()
 
@@ -115,7 +125,7 @@ func TestClusterIdentityRegeneratesAfterRestore(t *testing.T) {
 	assert.Equal(t, token, again)
 }
 
-func executeTestOperation(t *testing.T, m *Manager, req OperationRequest) error {
+func executeOperation(t *testing.T, m *Manager, req OperationRequest) error {
 	t.Helper()
 	_, _, err := dbdata.ClusterCommands.Create(req.RequestID, req.NodeID, req.Action, string(req.Payload), 5*time.Minute)
 	require.NoError(t, err)
@@ -128,19 +138,19 @@ func TestManagerExecutesOpsActions(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	actions := &testNodeActions{}
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	m.SetNodeActions(actions)
 
-	require.NoError(t, executeTestOperation(t, m, OperationRequest{
+	require.NoError(t, executeOperation(t, m, OperationRequest{
 		RequestID: "ops-reline", NodeID: "node-a", Action: "reline_session", Payload: []byte(`{"token":"t1"}`),
 	}))
-	require.NoError(t, executeTestOperation(t, m, OperationRequest{
+	require.NoError(t, executeOperation(t, m, OperationRequest{
 		RequestID: "ops-restart", NodeID: "node-a", Action: "restart_node", Payload: []byte(`{}`),
 	}))
-	require.NoError(t, executeTestOperation(t, m, OperationRequest{
+	require.NoError(t, executeOperation(t, m, OperationRequest{
 		RequestID: "ops-upgrade", NodeID: "node-a", Action: "upgrade_node", Payload: []byte(`{}`),
 	}))
-	require.NoError(t, executeTestOperation(t, m, OperationRequest{
+	require.NoError(t, executeOperation(t, m, OperationRequest{
 		RequestID: "ops-update", NodeID: "node-a", Action: "update_node", Payload: []byte(`{"name":"A","admin_addr":"https://a:8800"}`),
 	}))
 
@@ -189,10 +199,10 @@ func TestRestartOperationMarkedDoneBeforeExec(t *testing.T) {
 	auth.Registry.RegisterBuiltin()
 	dbtest.SetupDB(t)
 
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	m.SetNodeActions(&testNodeActions{})
 	req := OperationRequest{RequestID: "restart-done", NodeID: "node-a", Action: "restart_node", Payload: []byte(`{}`)}
-	require.NoError(t, executeTestOperation(t, m, req))
+	require.NoError(t, executeOperation(t, m, req))
 
 	record, err := dbdata.ClusterCommands.GetByID("restart-done")
 	require.NoError(t, err)
@@ -206,7 +216,7 @@ func TestExecuteOperationIdempotent(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	actions := &testNodeActions{}
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	m.SetNodeActions(actions)
 
 	req := OperationRequest{
@@ -215,8 +225,8 @@ func TestExecuteOperationIdempotent(t *testing.T) {
 		Action:    "restart_node",
 		Payload:   []byte(`{}`),
 	}
-	require.NoError(t, executeTestOperation(t, m, req))
-	require.NoError(t, executeTestOperation(t, m, req))
+	require.NoError(t, executeOperation(t, m, req))
+	require.NoError(t, executeOperation(t, m, req))
 	assert.Equal(t, 1, actions.restart)
 
 	record, err := dbdata.ClusterCommands.GetByID("op-once")
@@ -280,7 +290,7 @@ func TestHeartbeatClosesStaleSessionsOfBothStates(t *testing.T) {
 		Token: "live-active", NodeID: "live-node", Status: "active", LastSeenAt: now,
 	}))
 
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	ctx, cancel := context.WithCancel(context.Background())
 	m.heartbeat(ctx)
 	cancel()
@@ -297,8 +307,8 @@ func TestExecuteOperationRejectsWrongNode(t *testing.T) {
 	auth.Registry.RegisterBuiltin()
 	dbtest.SetupDB(t)
 
-	m := NewManager("node-a", session.NewSessionManager(nil))
-	err := executeTestOperation(t, m, OperationRequest{
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
+	err := executeOperation(t, m, OperationRequest{
 		RequestID: "op-wrong", NodeID: "node-b", Action: "drain_node",
 	})
 	require.Error(t, err)
@@ -319,7 +329,7 @@ func TestHeartbeatUsesProcessBootTime(t *testing.T) {
 		NodeID: "node-a", Name: "A", AdminAddr: "https://a", Status: "ready", LastSeen: time.Now().Unix(), BootTime: old,
 	}))
 
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	ctx, cancel := context.WithCancel(context.Background())
 	m.heartbeat(ctx)
 	cancel()
@@ -345,7 +355,7 @@ func TestHeartbeatDoesNotOverwriteNodeMetadata(t *testing.T) {
 	require.NoError(t, dbdata.ClusterNodes.SaveHeartbeat(&dbdata.ClusterNode{
 		NodeID: "node-a", Name: "原名", AdminAddr: "https://old", Status: "ready", LastSeen: time.Now().Unix(),
 	}))
-	m := NewManager("node-a", session.NewSessionManager(nil))
+	m := NewManager("node-a", session.NewSessionManager(nil), clusterTestStores())
 	ctx, cancel := context.WithCancel(context.Background())
 	m.heartbeat(ctx)
 	cancel()
@@ -367,7 +377,7 @@ func TestExecuteOperationRejectsForeignOrMismatchedCommand(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := &testNodeActions{}
-	m := NewManager("node-b", session.NewSessionManager(nil))
+	m := NewManager("node-b", session.NewSessionManager(nil), clusterTestStores())
 	m.SetNodeActions(actions)
 
 	err = m.ExecuteOperation(context.Background(), OperationRequest{
@@ -390,4 +400,85 @@ func TestExecuteOperationRejectsForeignOrMismatchedCommand(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "操作类型与记录不一致")
 	assert.Equal(t, 0, actions.restart)
+}
+
+func TestCommandStateTransitions(t *testing.T) {
+	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.Registry.RegisterBuiltin()
+	dbtest.SetupDB(t)
+
+	_, _, err := dbdata.ClusterCommands.Create("state-op", "node-a", "drain_node", `{}`, 5*time.Minute)
+	require.NoError(t, err)
+
+	require.NoError(t, dbdata.ClusterCommands.Reject("state-op", "dispatch failed"))
+	row, err := dbdata.ClusterCommands.GetByID("state-op")
+	require.NoError(t, err)
+	require.Equal(t, "failed", row.Status)
+
+	claimed, _, err := dbdata.ClusterCommands.Claim("state-op")
+	require.NoError(t, err)
+	assert.False(t, claimed)
+	require.NoError(t, dbdata.ClusterCommands.Complete("state-op"))
+	row, err = dbdata.ClusterCommands.GetByID("state-op")
+	require.NoError(t, err)
+	assert.Equal(t, "failed", row.Status, "终态不应被覆盖")
+
+	_, _, err = dbdata.ClusterCommands.Create("done-op", "node-a", "drain_node", `{}`, 5*time.Minute)
+	require.NoError(t, err)
+	claimed, _, err = dbdata.ClusterCommands.Claim("done-op")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, dbdata.ClusterCommands.Complete("done-op"))
+	require.NoError(t, dbdata.ClusterCommands.Fail("done-op", "late failure"))
+	row, err = dbdata.ClusterCommands.GetByID("done-op")
+	require.NoError(t, err)
+	assert.Equal(t, "done", row.Status, "done 终态不应被覆盖")
+}
+
+func TestCommandExecutingTransitions(t *testing.T) {
+	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.Registry.RegisterBuiltin()
+	dbtest.SetupDB(t)
+
+	_, _, err := dbdata.ClusterCommands.Create("exec-fail", "node-a", "restart_node", `{}`, 5*time.Minute)
+	require.NoError(t, err)
+	claimed, _, err := dbdata.ClusterCommands.Claim("exec-fail")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, dbdata.ClusterCommands.Start("exec-fail"))
+	require.NoError(t, dbdata.ClusterCommands.Fail("exec-fail", "restart failed"))
+	row, err := dbdata.ClusterCommands.GetByID("exec-fail")
+	require.NoError(t, err)
+	require.Equal(t, "failed", row.Status)
+	assert.Equal(t, "restart failed", row.Error)
+
+	_, _, err = dbdata.ClusterCommands.Create("exec-recover", "node-a", "upgrade_node", `{}`, 5*time.Minute)
+	require.NoError(t, err)
+	claimed, _, err = dbdata.ClusterCommands.Claim("exec-recover")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, dbdata.ClusterCommands.Start("exec-recover"))
+	require.NoError(t, dbdata.ClusterCommands.Recover("node-a"))
+	row, err = dbdata.ClusterCommands.GetByID("exec-recover")
+	require.NoError(t, err)
+	require.Equal(t, "done", row.Status)
+}
+
+func TestRecoverFailsInterruptedNonProcessCommands(t *testing.T) {
+	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.Registry.RegisterBuiltin()
+	dbtest.SetupDB(t)
+
+	_, _, err := dbdata.ClusterCommands.Create("interrupted-kick", "node-a", "kick_user", `{"username":"victim"}`, 5*time.Minute)
+	require.NoError(t, err)
+	claimed, _, err := dbdata.ClusterCommands.Claim("interrupted-kick")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NoError(t, dbdata.ClusterCommands.Start("interrupted-kick"))
+	require.NoError(t, dbdata.ClusterCommands.Recover("node-a"))
+
+	row, err := dbdata.ClusterCommands.GetByID("interrupted-kick")
+	require.NoError(t, err)
+	require.Equal(t, "failed", row.Status)
+	assert.Equal(t, "进程重启导致操作中断", row.Error)
 }

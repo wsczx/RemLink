@@ -16,6 +16,7 @@ type SessionIndexer struct {
 	nodeIDMu        sync.RWMutex
 	nodeID          string
 	sessions        *session.SessionManager
+	nodeSessions    *dbdata.ClusterSessionStore
 	configHash      atomic.Value
 	events          chan sessionEvent
 	configRevision  atomic.Int64
@@ -28,8 +29,16 @@ type sessionEvent struct {
 	closed bool
 }
 
-func NewSessionIndexer(nodeID string, sessions *session.SessionManager) *SessionIndexer {
-	return &SessionIndexer{nodeID: nodeID, sessions: sessions, events: make(chan sessionEvent, 1024)}
+func NewSessionIndexer(nodeID string, sessions *session.SessionManager, nodeSessions *dbdata.ClusterSessionStore) *SessionIndexer {
+	if nodeSessions == nil {
+		panic("cluster session store unbound")
+	}
+	return &SessionIndexer{
+		nodeID:       nodeID,
+		sessions:     sessions,
+		nodeSessions: nodeSessions,
+		events:       make(chan sessionEvent, 1024),
+	}
 }
 
 func (o *SessionIndexer) Start(ctx context.Context) {
@@ -73,10 +82,6 @@ func (o *SessionIndexer) Closed(token string) {
 }
 
 func (o *SessionIndexer) ConfigRevision() int64 { return o.configRevision.Load() }
-func (o *SessionIndexer) SetConfigRevision(v int64) {
-	o.configRevision.Store(v)
-}
-
 func (o *SessionIndexer) ConfigHash() string {
 	if v := o.configHash.Load(); v != nil {
 		return v.(string)
@@ -84,7 +89,10 @@ func (o *SessionIndexer) ConfigHash() string {
 	return ""
 }
 
-func (o *SessionIndexer) SetConfigHash(v string) { o.configHash.Store(v) }
+func (o *SessionIndexer) SetConfigVersion(revision int64, configHash string) {
+	o.configRevision.Store(revision)
+	o.configHash.Store(configHash)
+}
 
 func (o *SessionIndexer) NodeID() string {
 	o.nodeIDMu.RLock()
@@ -155,11 +163,11 @@ func (o *SessionIndexer) upsertAt(token string, online *session.Online, now int6
 	if err != nil {
 		return err
 	}
-	return dbdata.ClusterSessions.Upsert(row)
+	return o.nodeSessions.Upsert(row)
 }
 
 func (o *SessionIndexer) close(token string) error {
-	return dbdata.ClusterSessions.Close(token)
+	return o.nodeSessions.Close(token)
 }
 
 func (o *SessionIndexer) requeue(ev sessionEvent) {
@@ -195,13 +203,23 @@ func (o *SessionIndexer) syncOnline() {
 			base.Warn("集群会话索引同步失败:", err)
 		}
 	}
-	if err := dbdata.ClusterSessions.CloseMissing(o.NodeID(), tokens); err != nil {
+	if err := o.nodeSessions.CloseMissing(o.NodeID(), tokens); err != nil {
 		base.Warn("集群会话索引清理失败:", err)
 	}
 }
 
+func (o *SessionIndexer) CloseStaleSessions(cutoff int64) error {
+	var firstErr error
+	for _, nodeID := range o.NodesWithStaleSessions(cutoff) {
+		if err := o.nodeSessions.CloseStale(nodeID, cutoff); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 func (o *SessionIndexer) NodesWithStaleSessions(cutoff int64) []string {
-	rows, err := dbdata.ClusterSessions.AllStatus()
+	rows, err := o.nodeSessions.AllStatus()
 	if err != nil {
 		return nil
 	}

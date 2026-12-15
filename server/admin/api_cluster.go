@@ -34,7 +34,7 @@ func (a *Api) nodeAvailable(nodeID string) bool {
 		return false
 	}
 	identity := a.Cluster.DatabaseID()
-	nodes, err := dbdata.ClusterNodes.Alive(time.Now().Add(-15 * time.Second).Unix())
+	nodes, err := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
 	if err != nil {
 		return false
 	}
@@ -68,7 +68,7 @@ func (a *Api) ClusterNodes(w http.ResponseWriter, r *http.Request) {
 		RespSuccess(w, map[string]any{"datas": []map[string]any{}})
 		return
 	}
-	nodes, err := dbdata.ClusterNodes.Find(0, 0)
+	nodes, err := a.ClusterNodeStore.Find(0, 0)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -76,7 +76,7 @@ func (a *Api) ClusterNodes(w http.ResponseWriter, r *http.Request) {
 	cutoff := time.Now().Add(-15 * time.Second).Unix()
 	identity := a.Cluster.DatabaseID()
 
-	sessions, _ := dbdata.ClusterSessions.AllStatus()
+	sessions, _ := a.ClusterSessionStore.AllStatus()
 	sessionCount := map[string]int{}
 	activeCount := map[string]int{}
 	for _, row := range sessions {
@@ -85,7 +85,7 @@ func (a *Api) ClusterNodes(w http.ResponseWriter, r *http.Request) {
 			activeCount[row.NodeID]++
 		}
 	}
-	locks, _ := dbdata.ClusterLocks.Active()
+	locks, _ := a.ClusterLockStore.Active()
 	lockCount := map[string]int{}
 	for _, row := range locks {
 		lockCount[row.NodeID]++
@@ -205,8 +205,8 @@ func (a *Api) ClusterOverview(w http.ResponseWriter, r *http.Request) {
 		RespSuccess(w, map[string]any{"node_count": 0, "session_count": 0, "revision": 0, "config_hash": ""})
 		return
 	}
-	nodes, _ := dbdata.ClusterNodes.Alive(time.Now().Add(-15 * time.Second).Unix())
-	sessions, _ := dbdata.ClusterSessions.AllStatus()
+	nodes, _ := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
+	sessions, _ := a.ClusterSessionStore.AllStatus()
 	revision, hash, _ := dbdata.ClusterConfigs.Version()
 	RespSuccess(w, map[string]any{
 		"node_count":    len(nodes),
@@ -247,11 +247,11 @@ func (a *Api) dispatchNodeOperation(w http.ResponseWriter, r *http.Request, req 
 
 func (a *Api) runClusterOperation(r *http.Request, nodeID, action string, body []byte, audit bool) (string, error) {
 	requestID := utils.RandomHex(16)
-	if _, _, err := dbdata.ClusterCommands.Create(requestID, nodeID, action, string(body), 5*time.Minute); err != nil {
+	if _, _, err := a.ClusterCommandStore.Create(requestID, nodeID, action, string(body), 5*time.Minute); err != nil {
 		return requestID, err
 	}
 	if audit {
-		dbdata.AdminLogs.AdminLog("集群管理", action, "目标节点: "+nodeID, r.RemoteAddr)
+		a.AdminLogs.AdminLog("集群管理", action, "目标节点: "+nodeID, r.RemoteAddr)
 	}
 	req := cluster.OperationRequest{RequestID: requestID, NodeID: nodeID, Action: action, Payload: body}
 	processAction := action == "restart_node" || action == "upgrade_node"
@@ -260,29 +260,27 @@ func (a *Api) runClusterOperation(r *http.Request, nodeID, action string, body [
 		if processAction {
 			// 进程会被 Exec 替换，先写完成状态再异步执行
 			base.SafeGo(func() {
-				if execErr := a.Cluster.ExecuteOperation(context.Background(), req); execErr != nil {
-					_ = dbdata.ClusterCommands.Fail(requestID, execErr.Error())
-				}
+				_ = a.Cluster.ExecuteOperation(context.Background(), req)
 			})
 		} else {
 			err = a.Cluster.ExecuteOperation(r.Context(), req)
 		}
 	} else {
-		node, getErr := dbdata.ClusterNodes.Get("node_id", nodeID)
+		node, getErr := a.ClusterNodeStore.Get("node_id", nodeID)
 		if getErr != nil || node == nil || strings.TrimSpace(node.AdminAddr) == "" {
 			err = errors.New("节点管理地址不可用")
 		} else {
 			err = cluster.NewOperationClient(a.Cluster.DatabaseID()).Execute(r.Context(), node.AdminAddr, req)
 		}
 		if err != nil && processAction {
-			if record, checkErr := dbdata.ClusterCommands.GetByID(requestID); checkErr == nil &&
+			if record, checkErr := a.ClusterCommandStore.GetByID(requestID); checkErr == nil &&
 				record != nil && record.Status == "done" {
 				err = nil
 			}
 		}
 	}
 	if err != nil {
-		_ = dbdata.ClusterCommands.Fail(requestID, err.Error())
+		_ = a.ClusterCommandStore.Reject(requestID, err.Error())
 	}
 	return requestID, err
 }
@@ -335,7 +333,7 @@ func (a *Api) dispatchOperationAll(w http.ResponseWriter, r *http.Request, actio
 func (a *Api) waitNodeReady(nodeID string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		node, err := dbdata.ClusterNodes.Get("node_id", nodeID)
+		node, err := a.ClusterNodeStore.Get("node_id", nodeID)
 		if err == nil && node != nil && node.Status == "ready" && node.LastSeen >= time.Now().Add(-15*time.Second).Unix() {
 			return nil
 		}
@@ -345,7 +343,7 @@ func (a *Api) waitNodeReady(nodeID string, timeout time.Duration) error {
 }
 
 func (a *Api) onlineNodeIDs() []string {
-	nodes, err := dbdata.ClusterNodes.Alive(time.Now().Add(-15 * time.Second).Unix())
+	nodes, err := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
 	if err != nil {
 		return nil
 	}
@@ -446,7 +444,7 @@ func (a *Api) ClusterCommands(w http.ResponseWriter, r *http.Request) {
 		RespSuccess(w, map[string]any{"datas": []dbdata.ClusterCommand{}})
 		return
 	}
-	rows, err := dbdata.ClusterCommands.Recent(100)
+	rows, err := a.ClusterCommandStore.Recent(100)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -512,7 +510,7 @@ func (a *Api) operationNodes() []operationNodeBlock {
 	cutoff := time.Now().Add(-15 * time.Second).Unix()
 	var nodes []dbdata.ClusterNode
 	if a != nil && a.clusterEnabled() {
-		rows, err := dbdata.ClusterNodes.Alive(0)
+		rows, err := a.ClusterNodeStore.Alive(0)
 		if err == nil {
 			nodes = rows
 		}
@@ -555,14 +553,7 @@ func (a *Api) operationNodes() []operationNodeBlock {
 }
 
 func clusterSessionMap(row dbdata.ClusterSession) map[string]any {
-	dst := map[string]any{
-		"token": row.Token, "node_id": row.NodeID,
-		"username": row.Username, "group": row.Group,
-		"mac_addr": row.MacAddr, "ip": row.ClientIp,
-		"remote_addr": row.RemoteAddr, "client": row.ClientType,
-		"is_active":  row.Status == "active",
-		"last_login": row.ConnectedAt * 1000,
-	}
+	dst := map[string]any{}
 	if row.Payload != "" {
 		var snap map[string]any
 		if json.Unmarshal([]byte(row.Payload), &snap) == nil {
@@ -571,6 +562,25 @@ func clusterSessionMap(row dbdata.ClusterSession) map[string]any {
 			}
 		}
 	}
+	fallback := map[string]any{
+		"username": row.Username, "group": row.Group,
+		"mac_addr": row.MacAddr, "ip": row.ClientIp,
+		"remote_addr": row.RemoteAddr, "client": row.ClientType,
+		"last_login": time.Unix(row.ConnectedAt, 0).UTC().Format(time.RFC3339),
+	}
+	for k, v := range fallback {
+		if _, ok := dst[k]; !ok {
+			dst[k] = v
+		}
+	}
+	if raw, ok := dst["last_login"].(string); ok {
+		if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+			dst["last_login"] = parsed.UTC().Format(time.RFC3339)
+		}
+	}
+	dst["token"] = row.Token
+	dst["node_id"] = row.NodeID
+	dst["is_active"] = row.Status == "active"
 	return dst
 }
 
@@ -603,7 +613,7 @@ func (a *Api) ClusterSessions(w http.ResponseWriter, r *http.Request) {
 		blocks[i].Sessions = append(blocks[i].Sessions, row)
 	}
 	if a.clusterEnabled() {
-		rows, err := dbdata.ClusterSessions.AllStatus()
+		rows, err := a.ClusterSessionStore.AllStatus()
 		if err == nil {
 			for _, row := range rows {
 				add(row.NodeID, clusterSessionMap(row))
@@ -664,13 +674,13 @@ func (a *Api) ClusterLocks(w http.ResponseWriter, r *http.Request) {
 		blocks[i].Locks = append(blocks[i].Locks, row)
 	}
 	if a.clusterEnabled() {
-		rows, err := dbdata.ClusterLocks.Active()
+		rows, err := a.ClusterLockStore.Active()
 		if err == nil {
 			names := make([]string, 0, len(rows))
 			for _, row := range rows {
 				names = append(names, row.Username)
 			}
-			nickMap := dbdata.Users.NicknameMap(names)
+			nickMap := a.Users.NicknameMap(names)
 			for _, row := range rows {
 				m := clusterLockMap(row)
 				if row.Nickname == "" {
@@ -685,7 +695,7 @@ func (a *Api) ClusterLocks(w http.ResponseWriter, r *http.Request) {
 		for _, info := range infos {
 			names = append(names, info.Username)
 		}
-		nickMap := dbdata.Users.NicknameMap(names)
+		nickMap := a.Users.NicknameMap(names)
 		for _, info := range infos {
 			if info.State == nil {
 				continue

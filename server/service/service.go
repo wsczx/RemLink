@@ -30,17 +30,29 @@ type Service struct {
 	policies     *dbdata.PolicyStore
 }
 
-func New(authSvc *auth.Service, db *dbdata.DB, sessions *session.SessionManager, tokens *jwt.TokenManager, usersCache UserCache, webvpnGrants WebVPNGrants) *Service {
+type Stores struct {
+	Groups   *dbdata.GroupStore
+	Users    *dbdata.UserStore
+	WebVpn   *dbdata.WebVpnStore
+	Settings *dbdata.SettingStore
+	Policies *dbdata.PolicyStore
+}
+
+func New(authSvc *auth.Service, stores Stores, sessions *session.SessionManager, tokens *jwt.TokenManager, usersCache UserCache, webvpnGrants WebVPNGrants) *Service {
+	if stores.Groups == nil || stores.Users == nil || stores.WebVpn == nil ||
+		stores.Settings == nil || stores.Policies == nil {
+		panic("service stores unbound")
+	}
 	return &Service{
 		authSvc:      authSvc,
 		tokens:       tokens,
 		usersCache:   usersCache,
 		webvpnGrants: webvpnGrants,
 		sessions:     sessions,
-		groups:       dbdata.NewGroupStore(db),
-		users:        dbdata.NewUserStore(db),
-		webvpn:       dbdata.NewWebVpnStore(db),
-		settings:     dbdata.NewSettingStore(db),
-		policies:     dbdata.NewPolicyStore(db),
+		groups:       stores.Groups,
+		users:        stores.Users,
+		webvpn:       stores.WebVpn,
+		settings:     stores.Settings,
+		policies:     stores.Policies,
 	}
 }

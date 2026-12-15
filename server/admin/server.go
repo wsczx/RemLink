@@ -29,13 +29,26 @@ var UiData embed.FS
 func SetUIData(fs embed.FS) { UiData = fs }
 
 type Api struct {
-	LocalSyslogWS http.Handler
-	Tokens        *jwt.TokenManager
-	Sessions      *session.SessionManager
-	Locks         *auth.LockManager
-	Service       *service.Service
-	Upgrader      *base.Upgrader
-	Cluster       *cluster.Manager
+	LocalSyslogWS       http.Handler
+	Tokens              *jwt.TokenManager
+	Sessions            *session.SessionManager
+	Locks               *auth.LockManager
+	Service             *service.Service
+	Upgrader            *base.Upgrader
+	Cluster             *cluster.Manager
+	Settings            *dbdata.SettingStore
+	Users               *dbdata.UserStore
+	Groups              *dbdata.GroupStore
+	Policies            *dbdata.PolicyStore
+	IpMaps              *dbdata.IpMapStore
+	Providers           *dbdata.ProviderStore
+	ClusterCommandStore *dbdata.ClusterCommandStore
+	ClusterNodeStore    *dbdata.ClusterNodeStore
+	ClusterSessionStore *dbdata.ClusterSessionStore
+	ClusterLockStore    *dbdata.ClusterLockStore
+	AdminLogs           *dbdata.AdminOpLogStore
+	Certs               *dbdata.CertStore
+	Backups             *dbdata.BackupManager
 }
 
 func initRoute(ws http.Handler, api *Api) *mux.Router {
@@ -283,7 +296,7 @@ func StartAdmin(ws http.Handler, api *Api) (*http.Server, error) {
 		MinVersion:   tls.VersionTLS12,
 		CipherSuites: selectedCipherSuites,
 		GetCertificate: func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return dbdata.Certs.GetCertificateBySNI(chi.ServerName)
+			return api.Certs.GetCertificateBySNI(chi.ServerName)
 		},
 	}
 	srv := &http.Server{

@@ -71,7 +71,7 @@ func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
 	return count, nil
 }
 
-// 判断策略影响在线会话的字段是否变化
+// 策略字段变化会断开受影响的在线会话
 func policyChanged(old, next *dbdata.Policy) bool {
 	if old == nil || next == nil {
 		return true

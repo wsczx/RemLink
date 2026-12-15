@@ -14,10 +14,8 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
-	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/session"
 	"github.com/xlzd/gotp"
 )
@@ -99,7 +97,7 @@ func TestLinkAuthOTP(t *testing.T) {
 
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
 
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	dns := []dbdata.ValData{{Val: "8.8.8.8"}}
 	pt := dbdata.Policy{Name: "otp-test-policy", Status: 1, ClientDns: dns}
@@ -135,7 +133,7 @@ func TestLinkAuthOTP(t *testing.T) {
 	validOtp := totp.Now()
 
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: service.New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
 
 	// 真实流程走到 OTP 挑战：local 通过 → forcepwd 通过 → otp 挂起
 	newPending := func() string {
@@ -248,7 +246,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 	ast := assert.New(t)
 
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	pt := &dbdata.Policy{
 		Name:      "sso-otp-test-policy",
@@ -294,7 +292,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 
 	ssoToken := "test-sso-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: service.New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
 	authSessions.Save(ssoToken, testSSOAuthSession(ssoToken, username, group, auth.StateSSODone))
 	completeTestSSO(authSessions, ssoToken, "wxwork", group, username, "")
 
@@ -332,12 +330,12 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 func TestHandleSSOTokenRejectsPipelineSession(t *testing.T) {
 	base.Test()
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	// 模拟攻击者已拿到的“等待 OTP”的管道会话：第一因素已过，断点停留在 OTP 步骤
 	pipelineToken := "pipeline-otp-pending-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: service.New(testAuthSvc, nil, session.NewSessionManager(nil), testTokens, nil, nil)})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
 	authSessions.Save(pipelineToken, testSSOAuthSession(pipelineToken, "victim", "default", auth.StatePipeline))
 	// 即便伪造 SSO 已认证态，也必须被 Kind 校验拦截
 	completeTestSSO(authSessions, pipelineToken, "wxwork", "default", "victim", "")
@@ -370,7 +368,7 @@ func TestCreateSession(t *testing.T) {
 	base.Test()
 	ast := assert.New(t)
 
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	other := &dbdata.SettingOther{Banner: "测试横幅内容", BannerEnable: true}
 	err := dbdata.Settings.Save(other)

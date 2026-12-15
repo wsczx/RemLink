@@ -5,6 +5,7 @@ package base
 import (
 	"fmt"
 	"reflect"
+	"sort"
 
 	"github.com/wsczx/remlink/pkg/mask"
 )
@@ -373,6 +374,32 @@ func ConfigField(name string) (ConfigFieldInfo, bool) {
 }
 
 // 只给单个配置结构体字段赋值，不负责持久化；持久化统一由 dbdata.SaveConfig 完成
+func ApplyRuntimeFields(fields map[string]any) {
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	UpdateCfg(func(cfg *ServerConfig) {
+		for _, name := range names {
+			_ = ApplyConfigField(cfg, name, fields[name])
+		}
+	})
+
+	cfg := GetCfg()
+	for _, name := range names {
+		switch name {
+		case "log_level":
+			Log().SetLevel(cfg.LogLevel)
+		case "log_path":
+			ReinitLog()
+		case "files_path":
+			config.InitDirs()
+		}
+	}
+}
+
 func ApplyConfigField(cfg *ServerConfig, name string, data any) error {
 	field, ok := configFieldByName[name]
 	if !ok {

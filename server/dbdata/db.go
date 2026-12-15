@@ -92,29 +92,14 @@ func getOne(engine *xorm.Engine, where string, dest any, args ...any) error {
 type table[T any] struct{ db *DB }
 
 func (t *table[T]) database() *DB {
-	if t == nil {
-		return getDB()
+	if t == nil || t.db == nil || t.db.engine == nil {
+		panic("dbdata store unbound")
 	}
-	if t.db != nil && t.db.engine != nil {
-		return t.db
-	}
-	return getDB()
+	return t.db
 }
 
 func (t *table[T]) engine() *xorm.Engine {
-	if t == nil {
-		if s := getDB(); s != nil {
-			return s.engine
-		}
-		return nil
-	}
-	if t.db != nil && t.db.engine != nil {
-		return t.db.engine
-	}
-	if s := getDB(); s != nil {
-		return s.engine
-	}
-	return nil
+	return t.database().engine
 }
 
 // 按字段值加载单条记录

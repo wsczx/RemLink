@@ -35,10 +35,10 @@ func startTls(services Services) (*http.Server, error) {
 	}
 	// 主证书设为 default 并登记 SHA1 指纹
 	// IP 直连无 SNI，依赖 default 返回主证书（其 SAN 含本机 IP）；认证 XML 的 server-cert-hash 依赖该指纹
-	dbdata.Certs.LoadCertificate(tlscert)
+	services.Certs.LoadCertificate(tlscert)
 	// WebVPN 泛域名证书追加到 SAN 表，与主证书并存
 	if wildCert, _, werr := dbdata.ParseCertWild(); werr == nil && wildCert != nil {
-		dbdata.Certs.LoadCertificates([]*tls.Certificate{wildCert})
+		services.Certs.LoadCertificates([]*tls.Certificate{wildCert})
 	}
 
 	// 仅启用安全的 TLS 密码套件
@@ -54,7 +54,7 @@ func startTls(services Services) (*http.Server, error) {
 		MinVersion:   tls.VersionTLS12,
 		CipherSuites: selectedCipherSuites,
 		GetCertificate: func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return dbdata.Certs.GetCertificateBySNI(chi.ServerName)
+			return services.Certs.GetCertificateBySNI(chi.ServerName)
 		},
 	}
 	// 客户端证书请求，支持热更新
@@ -63,8 +63,8 @@ func startTls(services Services) (*http.Server, error) {
 			return nil, nil // 无 cert 组不请求证书
 		}
 		c := tlsConfig.Clone()
-		c.ClientAuth = tls.RequestClientCert          // 请求客户端证书
-		c.ClientCAs = dbdata.Certs.LoadClientCAPool() // 加载客户端CA证书
+		c.ClientAuth = tls.RequestClientCert            // 请求客户端证书
+		c.ClientCAs = services.Certs.LoadClientCAPool() // 加载客户端CA证书
 		return c, nil
 	}
 	srv := &http.Server{
@@ -118,7 +118,7 @@ func initRoute(services Services) http.Handler {
 		})
 	})
 
-	r.HandleFunc("/", LinkHome).Methods(http.MethodGet)
+	r.HandleFunc("/", services.Portal.LinkHome).Methods(http.MethodGet)
 	r.HandleFunc("/", services.LinkAuth.Handle).Methods(http.MethodPost)
 	r.HandleFunc("/portal", services.Portal.Home).Methods(http.MethodGet)
 	r.HandleFunc("/portal/", services.Portal.Home).Methods(http.MethodGet)
@@ -175,7 +175,7 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/DingtalkAuth/callback", services.SSO.DingtalkCallback).Methods(http.MethodGet)
 	// 企业微信验证路由（运行时动态匹配文件名，遍历启用的 wxwork 认证源）
 	r.MatcherFunc(func(r *http.Request, rm *mux.RouteMatch) bool {
-		_, ok := WxworkVerifyFileByPath(r.URL.Path)
+		_, ok := services.SSO.WxworkVerifyFileByPath(r.URL.Path)
 		return ok
 	}).HandlerFunc(services.SSO.SAMLTest).Methods(http.MethodGet)
 
@@ -183,7 +183,7 @@ func initRoute(services Services) http.Handler {
 	r.MatcherFunc(func(r *http.Request, rm *mux.RouteMatch) bool {
 		return r.URL.Path == "/"+base.GetCfg().ProfileName+".xml"
 	}).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := dbdata.Settings.GetProfileXML()
+		b, err := services.Settings.GetProfileXML()
 		if err != nil {
 			base.Error(err)
 			http.Error(w, "profile err", http.StatusInternalServerError)

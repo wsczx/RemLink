@@ -104,10 +104,10 @@ const (
 
 // 获取证书状态描述
 func (c *ClientCertData) database() *DB {
-	if c != nil && c.db != nil {
-		return c.db
+	if c == nil || c.db == nil || c.db.engine == nil {
+		panic("dbdata cert store unbound")
 	}
-	return getDB()
+	return c.db
 }
 
 func (c *ClientCertData) GetStatusText() string {
@@ -309,6 +309,9 @@ func (st *CertStore) GetClientCertList(pageSize, pageIndex int, username, groupn
 	if err != nil {
 		return nil, 0, fmt.Errorf("获取客户端证书列表失败: %w", err)
 	}
+	for i := range certs {
+		certs[i].db = st.database()
+	}
 	return certs, total, nil
 }
 
@@ -333,8 +336,13 @@ func (st *CertStore) GetClientCert(username, groupname string) (*ClientCertData,
 // 获取用户名下所有组的客户端证书
 func (st *CertStore) GetClientCertsByUsername(username string) ([]ClientCertData, error) {
 	var certs []ClientCertData
-	err := st.database().FindWhere(&certs, 0, 0, "username=?", username)
-	return certs, err
+	if err := st.database().FindWhere(&certs, 0, 0, "username=?", username); err != nil {
+		return nil, err
+	}
+	for i := range certs {
+		certs[i].db = st.database()
+	}
+	return certs, nil
 }
 
 // 生成客户端 CA 证书

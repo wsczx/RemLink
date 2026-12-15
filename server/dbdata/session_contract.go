@@ -8,18 +8,17 @@ import (
 type SessionUsers struct{ db *DB }
 
 func (s SessionUsers) users() *UserStore {
-	if s.db != nil {
-		return NewUserStore(s.db)
+	if s.db == nil {
+		panic("dbdata session source unbound")
 	}
-	return Users
+	return NewUserStore(s.db)
 }
 
-var sessionUserColumns = []string{"username", "nickname", "mtu", "traffic_used", "groups", "status"}
+var sessionUserColumns = []string{"username", "nickname", "mtu", "traffic_used"}
 
 func sessionUser(u *User) session.SessionUser {
 	return session.SessionUser{
 		Nickname: u.Nickname, Mtu: u.Mtu, TrafficUsed: u.TrafficUsed,
-		Groups: u.Groups, Status: u.Status,
 	}
 }
 
@@ -64,10 +63,10 @@ func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, e
 type SessionGroups struct{ db *DB }
 
 func (s SessionGroups) groups() *GroupStore {
-	if s.db != nil {
-		return NewGroupStore(s.db)
+	if s.db == nil {
+		panic("dbdata session source unbound")
 	}
-	return Groups
+	return NewGroupStore(s.db)
 }
 
 func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
@@ -88,24 +87,24 @@ func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
 type SessionPolicies struct{ db *DB }
 
 func (s SessionPolicies) groups() *GroupStore {
-	if s.db != nil {
-		return NewGroupStore(s.db)
+	if s.db == nil {
+		panic("dbdata session source unbound")
 	}
-	return Groups
+	return NewGroupStore(s.db)
 }
 
 func (s SessionPolicies) users() *UserStore {
-	if s.db != nil {
-		return NewUserStore(s.db)
+	if s.db == nil {
+		panic("dbdata session source unbound")
 	}
-	return Users
+	return NewUserStore(s.db)
 }
 
 func (s SessionPolicies) policies() *PolicyStore {
-	if s.db != nil {
-		return NewPolicyStore(s.db)
+	if s.db == nil {
+		panic("dbdata session source unbound")
 	}
-	return Policies
+	return NewPolicyStore(s.db)
 }
 
 func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
@@ -179,7 +178,7 @@ func toAclRules(src []GroupLinkAcl) []session.AclRule {
 	return dst
 }
 
-// 组装会话数据源，db 为空时回退全局 Store（兼容零值构造）
+// 组装会话数据源
 func NewSessionSources(db *DB, nodeID ...string) *session.Sources {
 	return &session.Sources{
 		Users:    &SessionUsers{db: db},

@@ -182,3 +182,26 @@ func TestIpMapsRenameNode(t *testing.T) {
 	require.NoError(t, IpMaps.GetByIP("10.9.8.9", &got))
 	assert.Equal(t, "new-node", got.NodeID)
 }
+
+func TestDeleteMappingRejectsActiveLease(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	row := &IpMap{IpAddr: "192.0.2.20", MacAddr: "00:11:22:33:44:66", Group: "delete-guard", Status: "expired"}
+	require.NoError(t, IpMaps.SetIpMap(row))
+	claimed, err := IpMaps.TakeOver(row.Id, "node-a", row.MacAddr, row.Group, row.Username, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	err = IpMaps.DeleteMapping(row.Id)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "活跃租约")
+
+	released, err := IpMaps.ReleaseLease(row.Id, "node-a")
+	require.NoError(t, err)
+	require.True(t, released)
+	require.NoError(t, IpMaps.DeleteMapping(row.Id))
+	got := &IpMap{}
+	err = IpMaps.GetByID(row.Id, got)
+	assert.Error(t, err)
+}

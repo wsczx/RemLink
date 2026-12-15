@@ -120,7 +120,7 @@ func (m *IPLeaseManager) Store(entry *IPMap) error {
 	if m == nil || entry == nil {
 		return nil
 	}
-	return m.ipMaps.Save(entry)
+	return m.ipMaps.SaveAddress(entry)
 }
 
 func (m *IPLeaseManager) Release(entry *IPMap) error {

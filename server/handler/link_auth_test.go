@@ -5,11 +5,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
@@ -45,19 +47,14 @@ func TestMain(m *testing.M) {
 	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
 
-	testSources = &auth.Sources{
-		Users:        &dbdata.AuthUsers{},
-		Groups:       &dbdata.AuthGroups{},
-		Providers:    &dbdata.AuthProviders{},
-		Certificates: &dbdata.AuthCertificates{},
-	}
-	testAuthSvc = auth.NewService(testSources)
+	testSources = &auth.Sources{}
+	testAuthSvc = nil
 	testSessions = session.NewSessionManager(nil)
 	testAuthSession = NewAuthSessionManager()
 	testLocks = auth.NewLockManager()
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(nil))
-	testWebvpn = webvpn.NewManager(testTokens, dbdata.NewUserStore(nil))
-	testSvc = service.New(testAuthSvc, nil, testSessions, testTokens, testWebvpn.Users(), testWebvpn.Session())
+	testTokens = nil
+	testWebvpn = nil
+	testSvc = nil
 	testServices = Services{
 		AuthSvc:      testAuthSvc,
 		AuditLog:     service.NewAuditLog(),
@@ -81,9 +78,59 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestLinkAuth_AuthCert(t *testing.T) {
+func setupHandlerFixtures(t *testing.T) {
+	t.Helper()
 	base.Test()
 	dbtest.SetupDB(t)
+	db := dbtest.DB()
+	testSources = dbdata.NewAuthSources(db)
+	testAuthSvc = auth.NewService(testSources)
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
+	userRecords := dbdata.NewUserStore(db)
+	groupRecords := dbdata.NewGroupStore(db)
+	settingRecords := dbdata.NewSettingStore(db)
+	policyRecords := dbdata.NewPolicyStore(db)
+	webVpnRecords := dbdata.NewWebVpnStore(db)
+	testWebvpn = webvpn.NewManager(testTokens, userRecords)
+	testWebvpn.SetAppRecords(webVpnRecords)
+	testSvc = service.New(testAuthSvc, service.Stores{
+		Groups: groupRecords, Users: userRecords, WebVpn: webVpnRecords,
+		Settings: settingRecords, Policies: policyRecords,
+	}, testSessions, testTokens, testWebvpn.Users(), testWebvpn.Session())
+	testServices.AuthSvc = testAuthSvc
+	testServices.Tokens = testTokens
+	testServices.Webvpn = testWebvpn
+	testServices.Service = testSvc
+	testServices.Users = userRecords
+	testServices.Settings = settingRecords
+	testServices.Providers = dbdata.NewProviderStore(db)
+	testServices.Certs = dbdata.NewCertStore(db)
+	testPortal.certs = testServices.Certs
+	testPortal.forgotLimiter = &portalForgotLimiter{next: make(map[string]time.Time)}
+	testPortal.resetTokens = &portalResetTokenStore{used: make(map[string]int64)}
+	testLinkAuth.users = testServices.Users
+	testLinkAuth.settings = testServices.Settings
+	testSSO.providerStore = testServices.Providers
+	testPortal.users = testServices.Users
+	testPortal.settings = testServices.Settings
+	testSSO.authSvc = testAuthSvc
+	testSSO.svc = testSvc
+	testWebAuth.authSvc = testAuthSvc
+	testWebAuth.svc = testSvc
+	testWebAuth.webvpn = testWebvpn
+	testLinkAuth.tokens = testTokens
+	testLinkAuth.authSvc = testAuthSvc
+	testLinkAuth.svc = testSvc
+	testPortal.svc = testSvc
+	testPortal.tokens = testTokens
+	testPortal.authSvc = testAuthSvc
+	testPortal.webvpn = testWebvpn
+	testSSO.SetSSOLoginDone(testPortal.FinishSSOLogin)
+	require.NotNil(t, testSSO.providerStore)
+}
+
+func TestLinkAuth_AuthCert(t *testing.T) {
+	setupHandlerFixtures(t)
 
 	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="auth-reply"><auth><username>test</username><password>test</password></auth><group-select>default</group-select></config-auth>`
 

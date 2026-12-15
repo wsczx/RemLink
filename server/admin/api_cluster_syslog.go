@@ -2,24 +2,19 @@ package admin
 
 import (
 	"context"
-	"crypto/tls"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/cluster"
 	"github.com/wsczx/remlink/dbdata"
 )
 
 var clusterWSUpgrader = websocket.Upgrader{
 	ReadBufferSize: 1024, WriteBufferSize: 4096,
 	CheckOrigin: func(r *http.Request) bool { return adminSameOrigin(r) },
-}
-
-func clusterTLSConfig() *tls.Config {
-	return &tls.Config{InsecureSkipVerify: base.GetCfg().ClusterTLSInsecure}
 }
 
 var clusterWSDialer = websocket.Dialer{
@@ -50,7 +45,7 @@ func (a *Api) ClusterSyslogHistory(w http.ResponseWriter, r *http.Request) {
 		a.SyslogHistoryList(w, r)
 		return
 	}
-	node, err := dbdata.ClusterNodes.Get("node_id", nodeID)
+	node, err := a.ClusterNodeStore.Get("node_id", nodeID)
 	if err != nil || node == nil || strings.TrimSpace(node.AdminAddr) == "" {
 		RespError(w, RespParamErr, "目标节点不可达")
 		return
@@ -71,7 +66,7 @@ func (a *Api) ClusterSyslogHistory(w http.ResponseWriter, r *http.Request) {
 	resp, err := (&http.Client{
 		Timeout: 10 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: clusterTLSConfig(),
+			TLSClientConfig: cluster.TLSConfig(),
 		},
 	}).Do(req)
 	if err != nil {
@@ -103,7 +98,7 @@ func (a *Api) ClusterNodeOptions(w http.ResponseWriter, r *http.Request) {
 		RespSuccess(w, map[string]any{"datas": []map[string]any{}})
 		return
 	}
-	nodes, err := dbdata.ClusterNodes.Alive(time.Now().Add(-15 * time.Second).Unix())
+	nodes, err := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
 	if err != nil {
 		nodes = []dbdata.ClusterNode{}
 	}
@@ -138,7 +133,7 @@ func (a *Api) ClusterSyslogWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "集群模式未启用", http.StatusServiceUnavailable)
 		return
 	}
-	node, err := dbdata.ClusterNodes.Get("node_id", nodeID)
+	node, err := a.ClusterNodeStore.Get("node_id", nodeID)
 	if err != nil || node == nil || strings.TrimSpace(node.AdminAddr) == "" {
 		http.Error(w, "目标节点不可达", http.StatusBadRequest)
 		return
@@ -157,7 +152,7 @@ func (a *Api) ClusterSyslogWS(w http.ResponseWriter, r *http.Request) {
 	header := http.Header{}
 	header.Set("X-Cluster-Token", a.Cluster.DatabaseID())
 	dialer := clusterWSDialer
-	dialer.TLSClientConfig = clusterTLSConfig()
+	dialer.TLSClientConfig = cluster.TLSConfig()
 	remoteConn, _, err := dialer.Dial(remoteURL, header)
 	if err != nil {
 		_ = clientConn.WriteMessage(websocket.CloseMessage,

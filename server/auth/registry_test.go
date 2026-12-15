@@ -11,7 +11,7 @@ import (
 
 // 临时注册 mock 认证器，返回清理函数
 func testRegister(name string, a Authenticator) func() {
-	Registry.Register(name, func() Authenticator { return a })
+	registerTestAuthenticator(name, func() Authenticator { return a })
 	return func() {
 		unregister(name)
 	}

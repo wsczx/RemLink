@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+func TLSConfig() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: base.GetCfg().ClusterTLSInsecure}
+}
+
 const operationExecutePath = "/cluster/rpc/execute"
 
 type OperationRequest struct {
@@ -37,7 +41,7 @@ func NewOperationClient(token string) *OperationClient {
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: base.GetCfg().ClusterTLSInsecure},
+				TLSClientConfig: TLSConfig(),
 			},
 		},
 	}

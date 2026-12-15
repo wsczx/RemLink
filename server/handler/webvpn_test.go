@@ -55,7 +55,7 @@ func TestWebVpnPreflightRejectsUnsafeOrigins(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Forwarded-Proto", "https")
 		w := httptest.NewRecorder()
-		webVpnHandlePreflight(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), w, r, &dbdata.WebVpnApp{})
+		webVpnHandlePreflight(testWebvpn, w, r, &dbdata.WebVpnApp{})
 		assert.Equal(t, http.StatusForbidden, w.Code, "Origin=%s", origin)
 	}
 }
@@ -67,7 +67,7 @@ func TestWebVpnPreflightAllowsConfiguredOrigin(t *testing.T) {
 	r.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	r.Header.Set("Access-Control-Request-Headers", "sess-auth-token, content-type")
 	w := httptest.NewRecorder()
-	webVpnHandlePreflight(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), w, r, &dbdata.WebVpnApp{AllowCrossSite: true, CorsAllowedOrigins: []string{"https://app2.wv.example.com"}})
+	webVpnHandlePreflight(testWebvpn, w, r, &dbdata.WebVpnApp{AllowCrossSite: true, CorsAllowedOrigins: []string{"https://app2.wv.example.com"}})
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Equal(t, "https://app2.wv.example.com", w.Header().Get("Access-Control-Allow-Origin"))
 	assert.Equal(t, "true", w.Header().Get("Access-Control-Allow-Credentials"))
@@ -81,7 +81,7 @@ func TestWebVpnWithCORSRejectsUnsafeOrigins(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-Forwarded-Proto", "https")
 		resp := &http.Response{Header: make(http.Header)}
-		callback := withCORS(webvpn.NewManager(testTokens, dbdata.NewUserStore(nil)), nil, r, &dbdata.WebVpnApp{})
+		callback := withCORS(testWebvpn, nil, r, &dbdata.WebVpnApp{})
 		if callback != nil {
 			require.NoError(t, callback(resp))
 		}
@@ -95,7 +95,7 @@ var backendSeen struct {
 }
 
 func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
-	dbtest.SetupDB(t)
+	setupHandlerFixtures(t)
 
 	backend = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		backendSeen.Lock()

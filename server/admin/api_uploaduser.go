@@ -52,7 +52,7 @@ func (a *Api) UserUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	os.Remove(fileName)
-	dbdata.AdminLogs.AdminLog("用户管理", header.Filename, "批量导入了用户", r.RemoteAddr)
+	a.AdminLogs.AdminLog("用户管理", header.Filename, "批量导入了用户", r.RemoteAddr)
 	RespSuccess(w, "批量添加成功")
 }
 
@@ -77,7 +77,7 @@ func (a *Api) uploadUser(file string) error {
 		return fmt.Errorf("批量添加失败，表格格式不正确")
 	}
 	groupSet := make(map[string]struct{})
-	for _, v := range dbdata.Groups.GetGroupNames() {
+	for _, v := range a.Groups.GetGroupNames() {
 		groupSet[v] = struct{}{}
 	}
 	for index, row := range rows {
@@ -122,7 +122,7 @@ func (a *Api) uploadUser(file string) error {
 			// CreatedAt:  createdAt,
 			// UpdatedAt:  updatedAt,
 		}
-		if err := dbdata.Users.InsertBatch(user); err != nil {
+		if err := a.Users.InsertBatch(user); err != nil {
 			return fmt.Errorf("请检查第%d行数据是否导入有重复用户", index)
 		}
 		user.PinCode = row[4]

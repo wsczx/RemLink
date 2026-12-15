@@ -58,7 +58,7 @@ func (p *PortalService) Me(w http.ResponseWriter, r *http.Request) {
 func (p *PortalService) LoginConfig(w http.ResponseWriter, r *http.Request) {
 	brand := dbdata.SettingPortalBrand{}
 	// 豁免：品牌配置缺失时用零值
-	_ = dbdata.Settings.Get(&brand)
+	_ = p.settings.Get(&brand)
 	portalOK(w, map[string]any{
 		"title":             brand.Title,
 		"logo":              brand.Logo,

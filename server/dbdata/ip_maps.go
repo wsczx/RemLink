@@ -10,10 +10,10 @@ import (
 type SessionIPMaps struct{ db *DB }
 
 func (s SessionIPMaps) maps() *IpMapStore {
-	if s.db != nil {
-		return NewIpMapStore(s.db)
+	if s.db == nil {
+		panic("dbdata ip source unbound")
 	}
-	return IpMaps
+	return NewIpMapStore(s.db)
 }
 
 func (s SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {
@@ -49,21 +49,22 @@ func (s SessionIPMaps) ByUser(username, group string, limit int) ([]session.IPMa
 	return dst, nil
 }
 
-func (s SessionIPMaps) Save(m *session.IPMap) error {
+func (s SessionIPMaps) SaveAddress(m *session.IPMap) error {
 	row := &IpMap{
 		Id: m.Id, IpAddr: m.IpAddr, IpAddr6: m.IpAddr6, MacAddr: m.MacAddr,
 		Group: m.Group, UniqueMac: m.UniqueMac, Username: m.Username,
-		Nickname: m.Nickname, Keep: m.Keep, KeepTime: m.KeepTime,
-		Note: m.Note, LastLogin: m.LastLogin,
-		LeaseUntil: m.LeaseUntil, Status: m.Status, UpdatedAt: m.UpdatedAt,
-		NodeID: m.NodeID,
+		Keep: m.Keep, KeepTime: m.KeepTime, Note: m.Note,
+		LastLogin: m.LastLogin, UpdatedAt: time.Now(),
 	}
 	if row.Id == 0 {
+		row.Status = "expired"
+		row.LeaseUntil = time.Time{}
+		row.NodeID = ""
 		return s.maps().Insert(row)
 	}
 	_, err := s.maps().database().Engine().ID(row.Id).Cols(
 		"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
-		"keep", "keep_time", "note", "last_login", "node_id", "lease_until", "status", "updated_at",
+		"keep", "keep_time", "note", "last_login", "updated_at",
 	).Update(row)
 	return err
 }

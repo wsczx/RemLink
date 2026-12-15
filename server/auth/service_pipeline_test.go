@@ -70,7 +70,7 @@ func (a *inputAuth) Challenge() *ChallengeInfo {
 // 挂起时返回挑战 token，供后续断点恢复
 func TestServiceAuthenticate_PendingReturnsToken(t *testing.T) {
 	var order []string
-	Registry.Register("test_pending_group", func() Authenticator {
+	registerTestAuthenticator("test_pending_group", func() Authenticator {
 		return &orderAuth{name: "test_pending_group", stepName: "otp", order: &order, pending: true}
 	})
 
@@ -87,11 +87,11 @@ func TestServiceAuthenticate_PendingReturnsToken(t *testing.T) {
 // 断点恢复：从挂起步骤继续，已通过步骤不重复执行
 func TestServiceResume_ContinuesFromBreakpoint(t *testing.T) {
 	var order []string
-	Registry.Register("step_a", func() Authenticator { return &orderAuth{name: "step_a", order: &order} })
-	Registry.Register("step_b", func() Authenticator {
+	registerTestAuthenticator("step_a", func() Authenticator { return &orderAuth{name: "step_a", order: &order} })
+	registerTestAuthenticator("step_b", func() Authenticator {
 		return &orderAuth{name: "step_b", stepName: "otp", order: &order, pending: true}
 	})
-	Registry.Register("step_c", func() Authenticator { return &orderAuth{name: "step_c", order: &order} })
+	registerTestAuthenticator("step_c", func() Authenticator { return &orderAuth{name: "step_c", order: &order} })
 
 	svc := NewService(testServiceSources(
 		map[string]LoginUser{},
@@ -111,7 +111,7 @@ func TestServiceResume_ContinuesFromBreakpoint(t *testing.T) {
 // 挑战码错误时管道原地踏步
 func TestServiceResume_ChallengeRetry(t *testing.T) {
 	var order []string
-	Registry.Register("retry_a", func() Authenticator {
+	registerTestAuthenticator("retry_a", func() Authenticator {
 		return &orderAuth{name: "retry_a", stepName: "otp", expect: "123456", order: &order, pending: true}
 	})
 
@@ -132,7 +132,7 @@ func TestServiceResume_ChallengeRetry(t *testing.T) {
 // 验证码按挂起步骤投递：OTP 步骤收到动态码
 func TestServiceResume_CodeRoutedByChallengeStep(t *testing.T) {
 	var otpCode string
-	Registry.Register("route_otp", func() Authenticator {
+	registerTestAuthenticator("route_otp", func() Authenticator {
 		return &inputAuth{name: "otp", code: &otpCode}
 	})
 
@@ -152,7 +152,7 @@ func TestServiceResume_CodeRoutedByChallengeStep(t *testing.T) {
 // 通用验证码写入全部位置（门户单一输入框）
 func TestServiceResume_UniversalCode(t *testing.T) {
 	var otpCode string
-	Registry.Register("uni_otp", func() Authenticator {
+	registerTestAuthenticator("uni_otp", func() Authenticator {
 		return &inputAuth{name: "otp", code: &otpCode}
 	})
 
@@ -170,7 +170,7 @@ func TestServiceResume_UniversalCode(t *testing.T) {
 // 恢复时用户被禁用 → 管道失败
 func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 	var order []string
-	Registry.Register("test_disable_group", func() Authenticator {
+	registerTestAuthenticator("test_disable_group", func() Authenticator {
 		return &orderAuth{name: "test_disable_group", stepName: "otp", order: &order, pending: true}
 	})
 
@@ -195,7 +195,7 @@ func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 // 恢复阶段不接受请求体重置身份，防止把已验证的第二因素转移给他人
 func TestServiceResume_IgnoresInputUsername(t *testing.T) {
 	var order []string
-	Registry.Register("identity_group", func() Authenticator {
+	registerTestAuthenticator("identity_group", func() Authenticator {
 		return &orderAuth{name: "identity_group", stepName: "otp", order: &order, pending: true}
 	})
 	svc := NewService(testServiceSources(
@@ -215,7 +215,7 @@ func TestServiceResume_IgnoresInputUsername(t *testing.T) {
 // 同一 token 的并发恢复必须串行，身份不被交叉污染
 func TestServiceResume_ConcurrentSameToken(t *testing.T) {
 	var order []string
-	Registry.Register("concurrent_group", func() Authenticator {
+	registerTestAuthenticator("concurrent_group", func() Authenticator {
 		return &orderAuth{name: "concurrent_group", stepName: "otp", order: &order, pending: true}
 	})
 	svc := NewService(testServiceSources(

@@ -24,6 +24,9 @@ type PortalService struct {
 	authSvc       *auth.Service
 	svc           *service.Service
 	audit         *service.AuditLog
+	users         *dbdata.UserStore
+	settings      *dbdata.SettingStore
+	certs         *dbdata.CertStore
 }
 
 type portalForgotLimiter struct {
@@ -49,6 +52,9 @@ func NewPortalService(services Services) *PortalService {
 		authSvc:       services.AuthSvc,
 		svc:           services.Service,
 		audit:         services.AuditLog,
+		users:         services.Users,
+		settings:      services.Settings,
+		certs:         services.Certs,
 	}
 }
 
@@ -62,7 +68,7 @@ func (p *PortalService) initResetTokens() {
 	p.resetTokens.mu.Unlock()
 
 	data := dbdata.SettingPortalResetTokens{}
-	if err := dbdata.Settings.Get(&data); err == nil && data.Tokens != nil {
+	if err := p.settings.Get(&data); err == nil && data.Tokens != nil {
 		p.resetTokens.mu.Lock()
 		now := time.Now().Unix()
 		for jti, ts := range data.Tokens {
@@ -103,7 +109,7 @@ func (p *PortalService) checkAndMarkToken(jti string) bool {
 		}
 	}
 	p.resetTokens.used = clean
-	if err := dbdata.Settings.Save(&dbdata.SettingPortalResetTokens{Tokens: clean}); err != nil {
+	if err := p.settings.Save(&dbdata.SettingPortalResetTokens{Tokens: clean}); err != nil {
 		base.Error("用户门户保存重置token状态失败:", err)
 	}
 	return false

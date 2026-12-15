@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 )
 
@@ -42,7 +43,19 @@ func TestRespError(t *testing.T) {
 func TestListHandlersWriteSingleJSON(t *testing.T) {
 	dbtest.SetupDB(t)
 
-	api := &Api{}
+	db := dbtest.DB()
+	api := &Api{
+		Users:               dbdata.NewUserStore(db),
+		Groups:              dbdata.NewGroupStore(db),
+		Policies:            dbdata.NewPolicyStore(db),
+		Settings:            dbdata.NewSettingStore(db),
+		Providers:           dbdata.NewProviderStore(db),
+		Certs:               dbdata.NewCertStore(db),
+		IpMaps:              dbdata.NewIpMapStore(db),
+		ClusterNodeStore:    dbdata.NewClusterNodeStore(db),
+		ClusterSessionStore: dbdata.NewClusterSessionStore(db),
+		ClusterLockStore:    dbdata.NewClusterLockStore(db),
+	}
 	cases := []struct {
 		name    string
 		handler http.HandlerFunc

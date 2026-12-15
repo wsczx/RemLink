@@ -263,8 +263,17 @@ func (s *ClusterCommandStore) Claim(commandID string) (bool, *ClusterCommand, er
 		return false, row, err
 	}
 	now := time.Now().Unix()
-	if row.ExpiresAt > 0 && now > row.ExpiresAt && row.Status != "done" && row.Status != "failed" {
-		if err := s.UpdateStatus(row.Id, "failed", "操作超时"); err != nil {
+	expired := row.ExpiresAt > 0 && now > row.ExpiresAt
+	if expired && row.Status == "pending" {
+		if err := s.Reject(commandID, "操作超时"); err != nil {
+			return false, row, err
+		}
+		row.Status = "failed"
+		row.Error = "操作超时"
+		return false, row, nil
+	}
+	if expired && (row.Status == "accepted" || row.Status == "executing") {
+		if err := s.Fail(commandID, "操作超时"); err != nil {
 			return false, row, err
 		}
 		row.Status = "failed"
@@ -290,42 +299,60 @@ func (s *ClusterCommandStore) Claim(commandID string) (bool, *ClusterCommand, er
 	return true, row, nil
 }
 
+func (s *ClusterCommandStore) Start(commandID string) error {
+	_, err := s.database().Engine().
+		Where("command_id = ? AND status = ?", commandID, "accepted").
+		Cols("status").
+		Update(&ClusterCommand{Status: "executing"})
+	return err
+}
+
+func (s *ClusterCommandStore) Recover(nodeID string) error {
+	var rows []ClusterCommand
+	if err := s.database().Engine().Where("node_id = ? AND status = ?", nodeID, "executing").Find(&rows); err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	for i := range rows {
+		row := &rows[i]
+		status, errText := "done", ""
+		if row.ExpiresAt > 0 && now > row.ExpiresAt {
+			status, errText = "failed", "操作超时"
+		} else if row.CommandType != "restart_node" && row.CommandType != "upgrade_node" {
+			status, errText = "failed", "进程重启导致操作中断"
+		}
+		if _, err := s.database().Engine().ID(row.Id).Cols("status", "error", "finished_at").
+			Update(&ClusterCommand{Status: status, Error: errText, FinishedAt: now}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ClusterCommandStore) Complete(commandID string) error {
+	now := time.Now().Unix()
+	_, err := s.database().Engine().
+		Where("command_id = ? AND status IN ('accepted', 'executing')", commandID).
+		Cols("status", "finished_at").
+		Update(&ClusterCommand{Status: "done", FinishedAt: now})
+	return err
+}
+
 func (s *ClusterCommandStore) Fail(commandID, errText string) error {
-	row, err := s.GetByID(commandID)
-	if err != nil {
-		return err
-	}
-	if row == nil || row.Id == 0 || row.Status != "pending" {
-		return nil
-	}
-	return s.UpdateStatus(row.Id, "failed", errText)
+	now := time.Now().Unix()
+	_, err := s.database().Engine().
+		Where("command_id = ? AND status IN ('accepted', 'executing')", commandID).
+		Cols("status", "error", "finished_at").
+		Update(&ClusterCommand{Status: "failed", Error: errText, FinishedAt: now})
+	return err
 }
 
-func (s *ClusterCommandStore) UpdateStatusByID(commandID, status string, errText string) error {
-	row, err := s.GetByID(commandID)
-	if err != nil {
-		return err
-	}
-	if row == nil || row.Id == 0 {
-		return errors.New("操作记录不存在: " + commandID)
-	}
-	return s.UpdateStatus(row.Id, status, errText)
-}
-
-func (s *ClusterCommandStore) UpdateStatus(id int64, status string, errText string) error {
-	v, err := s.Get("id", id)
-	if err != nil || v == nil || v.Id == 0 {
-		return err
-	}
-	v.Status = status
-	v.Error = errText
-	if status == "accepted" {
-		v.AcceptedAt = time.Now().Unix()
-	}
-	if status == "done" || status == "failed" {
-		v.FinishedAt = time.Now().Unix()
-	}
-	_, err = s.database().Engine().ID(v.Id).Cols("status", "error", "accepted_at", "finished_at").Update(v)
+func (s *ClusterCommandStore) Reject(commandID, errText string) error {
+	now := time.Now().Unix()
+	_, err := s.database().Engine().
+		Where("command_id = ? AND status IN ('pending', 'accepted')", commandID).
+		Cols("status", "error", "finished_at").
+		Update(&ClusterCommand{Status: "failed", Error: errText, FinishedAt: now})
 	return err
 }
 

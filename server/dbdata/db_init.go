@@ -52,6 +52,7 @@ func ResetTestDB() {
 func SetTestDB(s *DB) {
 	db.Store(s)
 	bindGlobalStores(s)
+	SetBackups(NewBackupManager(s))
 	storeBound.Store(true)
 }
 
@@ -115,7 +116,7 @@ func TableModels() []any {
 	}
 }
 
-func initDb() error {
+func connectDatabase() (*DB, error) {
 	var err error
 	var engine *xorm.Engine
 	dbType := base.GetCfg().DbType
@@ -135,18 +136,18 @@ func initDb() error {
 
 		sqlDB, dErr := newRetrySqliteDB(dbSource)
 		if dErr != nil {
-			return dErr
+			return nil, dErr
 		}
 		dialect, dErr := dialects.OpenDialect(dbType, dbSource)
 		if dErr != nil {
-			return dErr
+			return nil, dErr
 		}
 		engine, err = xorm.NewEngineWithDialectAndDB(dbType, dbSource, dialect, core.FromDB(sqlDB))
 	} else {
 		engine, err = xorm.NewEngine(dbType, dbSource)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	engine.DatabaseTZ = time.Local
@@ -156,12 +157,10 @@ func initDb() error {
 		engine.ShowSQL(true)
 	}
 
-	SetDB(NewDB(engine))
-
 	if err = engine.Sync2(TableModels()...); err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	return NewDB(engine), nil
 }
 
 func initData() error {

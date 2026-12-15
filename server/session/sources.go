@@ -82,7 +82,7 @@ type IPMaps interface {
 	ByIP(ip string, dest *IPMap) error
 	ByMAC(mac, group string) (*IPMap, error)
 	ByUser(username, group string, limit int) ([]IPMap, error)
-	Save(m *IPMap) error
+	SaveAddress(m *IPMap) error
 	Delete(id int) error
 }
 

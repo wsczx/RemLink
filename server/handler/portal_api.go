@@ -91,7 +91,7 @@ func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := gotp.RandomSecret(32)
-	if err := dbdata.Users.ResetOTP(user.Username, secret); err != nil {
+	if err := p.users.ResetOTP(user.Username, secret); err != nil {
 		base.Error("用户门户重置 OTP 失败:", err)
 		portalError(w, "重置失败")
 		return
@@ -168,7 +168,7 @@ func (p *PortalService) CertList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	certs, err := dbdata.Certs.GetClientCertsByUsername(user.Username)
+	certs, err := p.certs.GetClientCertsByUsername(user.Username)
 	if err != nil {
 		portalError(w, "获取证书列表失败")
 		return
@@ -247,7 +247,7 @@ func (p *PortalService) DownloadCert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 安全校验：确保证书属于当前用户
-	cert, err := dbdata.Certs.GetClientCert(user.Username, req.Groupname)
+	cert, err := p.certs.GetClientCert(user.Username, req.Groupname)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			portalError(w, "未找到该证书")
@@ -266,7 +266,7 @@ func (p *PortalService) DownloadCert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 生成 P12
-	p12Data, err := dbdata.Certs.GenerateClientP12FromDB(user.Username, req.Groupname, req.Password)
+	p12Data, err := p.certs.GenerateClientP12FromDB(user.Username, req.Groupname, req.Password)
 	if err != nil {
 		portalError(w, fmt.Sprintf("证书下载失败: %v", err))
 		return

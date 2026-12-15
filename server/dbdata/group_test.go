@@ -247,7 +247,7 @@ func TestCheckCidrOverlap(t *testing.T) {
 	}
 
 	setGlobal("10.8.0.0/24", "")
-	g := &Group{Name: "g1"}
+	g := &Group{db: getDB(), Name: "g1"}
 	mustOverlap("10.8.0.128/25", g, false)
 
 	mustOK("192.168.100.0/24", g, false)
@@ -257,7 +257,7 @@ func TestCheckCidrOverlap(t *testing.T) {
 
 	setGlobal("10.8.0.0/24", "")
 	ast.NoError(getDB().Insert(&Group{Name: "g2", ClientCidr: "172.16.0.0/24"}))
-	other := &Group{Id: 0, Name: "g3"}
+	other := &Group{db: getDB(), Id: 0, Name: "g3"}
 	mustOverlap("172.16.0.128/25", other, false)
 	mustOK("172.17.0.0/24", other, false)
 
@@ -268,7 +268,7 @@ func TestCheckCidrOverlap(t *testing.T) {
 	mustOK("172.18.0.0/24", self, false)
 
 	setGlobal("10.8.0.0/24", "fd00:1::/32")
-	g6 := &Group{Name: "g6"}
+	g6 := &Group{db: getDB(), Name: "g6"}
 	mustOverlap("fd00:1:0:1::/48", g6, true)
 	mustOverlap("::1/128", g6, true)
 	mustOK("fd00:2::/48", g6, true)
@@ -289,24 +289,24 @@ func TestCheckCidrOverlapMasterDev(t *testing.T) {
 	}
 
 	setGlobal("10.8.0.0/24", "", "lo")
-	g := &Group{Name: "g_lo"}
+	g := &Group{db: getDB(), Name: "g_lo"}
 	_, ipNet, err := net.ParseCIDR("127.1.2.0/24")
 	ast.NoError(err)
 	ast.Error(g.checkCidrOverlap(ipNet, false), "MasterDev=lo 应拦截与母网卡物理段重叠")
 
 	setGlobal("10.8.0.0/24", "", "")
-	g2 := &Group{Name: "g_empty"}
+	g2 := &Group{db: getDB(), Name: "g_empty"}
 	_, ipNet2, err := net.ParseCIDR("127.1.2.0/24")
 	ast.NoError(err)
 	ast.NoError(g2.checkCidrOverlap(ipNet2, false), "MasterDev 为空时不应拦截母网卡段")
 
 	setGlobal("10.8.0.0/24", "fd00:1::/32", "lo")
-	gv6 := &Group{Name: "g_v6"}
+	gv6 := &Group{db: getDB(), Name: "g_v6"}
 	_, v6Net, err := net.ParseCIDR("fd00:2::/48")
 	ast.NoError(err)
 	ast.NoError(gv6.checkCidrOverlap(v6Net, true), "v6 组网段不应误判")
 
-	gv4 := &Group{Name: "g_v4"}
+	gv4 := &Group{db: getDB(), Name: "g_v4"}
 	_, v4Net, err := net.ParseCIDR("192.168.200.0/24")
 	ast.NoError(err)
 	ast.NoError(gv4.checkCidrOverlap(v4Net, false), "v4 组网段不与 lo/v6 池重叠不应拦")

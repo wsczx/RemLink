@@ -15,16 +15,23 @@ import (
 )
 
 type ClusterActions struct {
-	mu         sync.Mutex
-	restarting bool
-	sessions   *session.SessionManager
-	upgrader   *base.Upgrader
-	nodeID     string
-	manager    *cluster.Manager
+	mu           sync.Mutex
+	restarting   bool
+	sessions     *session.SessionManager
+	upgrader     *base.Upgrader
+	nodeID       string
+	manager      *cluster.Manager
+	clusterNodes *dbdata.ClusterNodeStore
 }
 
-func NewClusterActions(sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager) *ClusterActions {
-	return &ClusterActions{sessions: sessions, upgrader: upgrader, nodeID: nodeID, manager: manager}
+func NewClusterActions(sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodeStore) *ClusterActions {
+	if nodes == nil {
+		panic("cluster node store unbound")
+	}
+	return &ClusterActions{
+		sessions: sessions, upgrader: upgrader, nodeID: nodeID,
+		manager: manager, clusterNodes: nodes,
+	}
 }
 
 func (a *ClusterActions) RestartNode(context.Context) error {
@@ -96,7 +103,7 @@ func (a *ClusterActions) UpdateNode(newNodeID, name, adminAddr string) error {
 			a.manager.Suspend()
 			defer a.manager.Resume()
 		}
-		if err := dbdata.ClusterNodes.Rename(oldID, newNodeID); err != nil {
+		if err := a.clusterNodes.Rename(oldID, newNodeID); err != nil {
 			return err
 		}
 		a.nodeID = newNodeID
@@ -120,7 +127,7 @@ func (a *ClusterActions) UpdateNode(newNodeID, name, adminAddr string) error {
 	if a.manager != nil {
 		a.manager.SetNodeInfo(info)
 	}
-	return dbdata.ClusterNodes.UpdateInfo(info.NodeID, info.Name, info.AdminAddr)
+	return a.clusterNodes.UpdateInfo(info.NodeID, info.Name, info.AdminAddr)
 }
 
 func cleanupTunnelInterfaces() {

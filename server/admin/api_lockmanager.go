@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 查询锁定信息
@@ -14,7 +13,7 @@ func (a *Api) GetLocksInfo(w http.ResponseWriter, r *http.Request) {
 	for _, info := range infos {
 		names = append(names, info.Username)
 	}
-	nickMap := dbdata.Users.NicknameMap(names)
+	nickMap := a.Users.NicknameMap(names)
 	for i := range infos {
 		infos[i].Nickname = nickMap[infos[i].Username]
 	}
@@ -50,6 +49,6 @@ func (a *Api) UnlockUser(w http.ResponseWriter, r *http.Request) {
 		lm.UnlockIP(req.IP)
 	}
 
-	dbdata.AdminLogs.AdminLog("用户管理", req.Username, "解锁了用户/IP:"+req.Description, r.RemoteAddr)
+	a.AdminLogs.AdminLog("用户管理", req.Username, "解锁了用户/IP:"+req.Description, r.RemoteAddr)
 	RespSuccess(w, "解锁成功！")
 }
