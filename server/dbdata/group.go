@@ -97,6 +97,46 @@ func GetGroupNamesNormal() []string {
 	return names
 }
 
+// GetGroupNamesForUser 返回指定用户名实际关联、且启用且对客户端可见的组名。
+//
+// 用途：OpenConnect 原生客户端在 init（组选择）阶段就会拿到组列表，
+// 不像 WebAuth 网页那样能「先输用户名、再按归属过滤组」。
+// 客户端可在 init XML 的 <auth><username> 里带上用户名，
+// 服务端据此只返回该账号实际授权的组，避免用户从全部组里手工挑一个。
+//
+// 返回语义：
+//   - 用户存在且有可见组 → 返回其所属组名（顺序与 GetGroupNamesNormal 一致）
+//   - 用户不存在 / 用户名为空 / 无所属可见组 → 返回 nil
+//
+// 调用方语义（见 handler/link_auth.go handleInit）：ToConnect 客户端的 init
+// 分支把空返回值视为「无效账号」并报错，不再退回全部组 —— 否则任意账号都能
+// 看到全部节点，泄露节点信息（对齐 WebAuth 流程 Identify 的「用户不存在或已停用」）。
+// OpenConnect/AnyConnect 等第三方客户端不走该分支，组列表行为不受影响。
+func GetGroupNamesForUser(username string) []string {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil
+	}
+	var user User
+	if err := One("Username", username, &user); err != nil {
+		return nil
+	}
+	if len(user.Groups) == 0 {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(user.Groups))
+	for _, g := range user.Groups {
+		allowed[g] = struct{}{}
+	}
+	var names []string
+	for _, n := range GetGroupNamesNormal() {
+		if _, ok := allowed[n]; ok {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
 // 返回所有启用状态的用户组
 func GetAllGroups() ([]Group, error) {
 	var groups []Group

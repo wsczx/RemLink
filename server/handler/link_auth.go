@@ -257,12 +257,44 @@ func handleInit(w http.ResponseWriter, r *http.Request, cr *ClientRequest, errMs
 		return
 	}
 
+	// ToConnect 客户端按用户名过滤可选组（纯新增分支，不影响其它客户端）
+	//
+	// 背景：RemLink 兼容 OpenConnect 原生客户端，而原生客户端在 init（组选择）阶段
+	// 无法携带用户名，只能先拿到全部组再逐组轮试。若在此处对所有 openconnect 客户端
+	// 都做过滤，会改变它们既有的组列表行为，因此只认 ToConnect 客户端。
+	//
+	// 识别方式：客户端 UA 形如 "OpenConnect ToConnect Windows_amd64 vX.Y.Z"
+	// （已统一转小写），其中 "toconnect" 是客户端专为服务端识别而拼入的标识。
+	// 原生 OpenConnect 客户端 UA 为 "OpenConnect v9.21 ..."，不含 "toconnect"，
+	// 不会进入此分支，认证逻辑保持原样。
+	//
+	// 命中条件：UA 含 toconnect 且 init 报文已带 <auth><username>。
+	//   - 命中 1 个组 → 表单只放这一个组，客户端可直接自动提交
+	//   - 命中多个 → 仍按用户实际归属列出，避免选到不属于自己的组
+	//   - 查不到用户（用户名错/为空）→ 明确报错并返回空组列表
+	//     （不再退回全部启用组：否则无效账号也能看到全部节点，泄露节点信息；
+	//      此行为对齐 WebAuth 流程 Identify 步骤的「用户不存在或已停用」校验）
+	// AnyConnect / WebAuth 网页流程的组过滤由 EnableWebAuthGroupFilter 单独控制。
+	groups := dbdata.GetGroupNamesNormal()
+	if cr.Auth.Username != "" && strings.Contains(cr.UserAgent, "toconnect") {
+		if filtered := dbdata.GetGroupNamesForUser(cr.Auth.Username); len(filtered) > 0 {
+			groups = filtered
+			base.Trace("ToConnect 按用户过滤可选组: user=", cr.Auth.Username, " groups=", filtered)
+		} else {
+			base.Trace("ToConnect 账号无可用组，拒绝并返回错误: user=", cr.Auth.Username)
+			data := RequestData{Group: cr.GroupSelect, Error: "用户不存在或已停用"}
+			w.WriteHeader(http.StatusOK)
+			tplRequest(tpl_request, w, data)
+			return
+		}
+	}
+
 	// SSO 组：返回 SAML 模板让客户端弹扫码窗口
 	if ssoType := authsrv.GetSSOType(cr.GroupSelect); ssoType != "" {
 		browserMode := samlBrowserMode(r, ssoType, cr.GroupSelect)
 		data := RequestData{
 			Group:       cr.GroupSelect,
-			Groups:      dbdata.GetGroupNamesNormal(),
+			Groups:      groups,
 			ServerAddr:  getServerAddr(r),
 			BrowserMode: browserMode,
 			SsoType:     ssoType,
@@ -272,7 +304,7 @@ func handleInit(w http.ResponseWriter, r *http.Request, cr *ClientRequest, errMs
 		return
 	}
 
-	data := RequestData{Group: cr.GroupSelect, Groups: dbdata.GetGroupNamesNormal(), Error: errMsg}
+	data := RequestData{Group: cr.GroupSelect, Groups: groups, Error: errMsg}
 	w.WriteHeader(http.StatusOK)
 	tplRequest(tpl_request, w, data)
 }
