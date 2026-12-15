@@ -119,11 +119,10 @@ func (a *Api) GroupDel(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "Id错误")
 		return
 	}
-	if err := dbdata.Groups.Delete(id); err != nil {
+	if err := a.Service.DeleteGroup(g); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.Service.DeleteGroup(g)
 	dbdata.AdminLogs.AdminLog("用户组管理", g.Name, "删除了用户组", r.RemoteAddr)
 	RespSuccess(w, nil)
 }

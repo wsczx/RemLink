@@ -26,7 +26,7 @@ type UpgradeState struct {
 
 // 读取用户配置的更新源（github / gitee）
 func getUpgradeSource() string {
-	return dbdata.Config().UpgradeSource
+	return base.GetCfg().UpgradeSource
 }
 
 // 检查是否有新版本

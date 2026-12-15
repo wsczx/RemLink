@@ -74,16 +74,16 @@ func (s SessionIPMaps) ClaimIP(ip, nodeID, mac, group, username string, uniqueMa
 	return s.maps().ClaimIP(ip, nodeID, mac, group, username, uniqueMac, expires)
 }
 
-func (s SessionIPMaps) RenewOwned(id int, nodeID string, expires time.Time) (bool, error) {
-	return s.maps().RenewOwned(id, nodeID, expires)
-}
-
-func (s SessionIPMaps) ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
-	return s.maps().ClaimExpired(id, nodeID, mac, group, username, expires)
+func (s SessionIPMaps) TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+	return s.maps().TakeOver(id, nodeID, mac, group, username, expires)
 }
 
 func (s SessionIPMaps) ReleaseLease(id int, nodeID string) (bool, error) {
 	return s.maps().ReleaseLease(id, nodeID)
+}
+
+func (s SessionIPMaps) ReleaseAddress(id int, nodeID, ip string) (bool, error) {
+	return s.maps().ReleaseAddress(id, nodeID, ip)
 }
 
 func assignIPMap(dest *session.IPMap, src *IpMap) {

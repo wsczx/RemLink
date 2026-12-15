@@ -80,7 +80,7 @@ func (st *SecretStore) EnableEncryption() (map[string]int, error) {
 			}
 			return stats, err
 		}
-		if err := Settings.Save(target); err != nil {
+		if err := Settings.save(target); err != nil {
 			return stats, err
 		}
 		stats[utils.StructName(target)] = 1

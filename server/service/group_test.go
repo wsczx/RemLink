@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/stretchr/testify/require"
 	"net"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestDeleteGroup_RemovesGroupFromUsers(t *testing.T) {
 	u := &dbdata.User{Username: "svc-del-user", Status: 1, Groups: []string{"svc-del-group"}}
 	ast.NoError(dbdata.Users.SetUser(u))
 
-	testSvc.DeleteGroup(g)
+	require.NoError(t, testSvc.DeleteGroup(g))
 
 	var savedUser dbdata.User
 	assert.NoError(t, dbdata.Users.GetByUsername("svc-del-user", &savedUser))

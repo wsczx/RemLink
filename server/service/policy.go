@@ -128,3 +128,30 @@ func linkAclEqual(a, b []dbdata.GroupLinkAcl) bool {
 	}
 	return true
 }
+
+// 删除策略并关闭引用策略的在线会话
+func (s *Service) DeletePolicy(id int) error {
+	if err := s.policies.Delete(id); err != nil {
+		return err
+	}
+	s.invalidatePolicySessions(id)
+	return nil
+}
+
+// 将用户组移出指定策略
+func (s *Service) ClearGroupPolicy(ids []int, policyID int) (int, error) {
+	count, err := s.groups.ClearPolicy(ids, policyID)
+	if err == nil && count > 0 {
+		s.invalidatePolicySessions(policyID)
+	}
+	return count, err
+}
+
+// 将用户移出指定策略
+func (s *Service) ClearUserPolicy(ids []int, policyID int) (int, error) {
+	count, err := s.users.ClearPolicy(ids, policyID)
+	if err == nil && count > 0 {
+		s.invalidatePolicySessions(policyID)
+	}
+	return count, err
+}

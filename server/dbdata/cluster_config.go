@@ -64,10 +64,6 @@ func (s *ClusterConfigStore) SetApplied(revision int64, hash string) {
 	s.stateMu.Unlock()
 }
 
-func Config() base.ServerConfig {
-	return *base.GetCfg()
-}
-
 func (s *ClusterConfigStore) Merged() base.ServerConfig {
 	row, err := s.Get()
 	if err != nil || row == nil {
@@ -276,7 +272,7 @@ func saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		return ConfigSaveResult{}, err
 	}
 	hash := ConfigHash(&cfg)
-	rev, err := ConfigRevisions.Add(req.Name, req.NodeID, hash)
+	rev, err := ConfigRevisions.Append(req.Name, req.NodeID, hash)
 	if err != nil {
 		return ConfigSaveResult{}, err
 	}
@@ -384,7 +380,7 @@ func keepLocalConfigFields(target *base.ServerConfig, local base.ServerConfig) {
 	}
 }
 
-func (s *ClusterConfigStore) SyncEncoding(cfg base.ServerConfig) error {
+func (s *ClusterConfigStore) syncEncoding(cfg base.ServerConfig) error {
 	row, err := ClusterConfigs.Get()
 	if err != nil || row == nil {
 		return err

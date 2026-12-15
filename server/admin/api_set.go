@@ -204,7 +204,7 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.Name == "node_id" || req.Name == "node_name" || req.Name == "node_admin_addr" {
-		RespError(w, RespParamErr, "节点信息请在集群管理页面修改")
+		RespError(w, RespParamErr, "节点身份请在节点本机 node.json 或集群管理页面修改")
 		return
 	}
 	if err := validClusterModeDB(req.Name, req.Data, base.GetCfg().DbType); err != nil {

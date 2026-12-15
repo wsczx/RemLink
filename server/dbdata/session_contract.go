@@ -14,14 +14,21 @@ func (s SessionUsers) users() *UserStore {
 	return Users
 }
 
+var sessionUserColumns = []string{"username", "nickname", "mtu", "traffic_used", "groups", "status"}
+
+func sessionUser(u *User) session.SessionUser {
+	return session.SessionUser{
+		Nickname: u.Nickname, Mtu: u.Mtu, TrafficUsed: u.TrafficUsed,
+		Groups: u.Groups, Status: u.Status,
+	}
+}
+
 func (s SessionUsers) Get(name string) (session.SessionUser, error) {
 	u := &User{}
 	if err := s.users().GetByUsername(name, u); err != nil {
 		return session.SessionUser{}, err
 	}
-	return session.SessionUser{
-		Nickname: u.Nickname, Mtu: u.Mtu, TrafficUsed: u.TrafficUsed, Groups: u.Groups, Status: u.Status,
-	}, nil
+	return sessionUser(u), nil
 }
 
 func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, error) {
@@ -43,15 +50,12 @@ func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, e
 	}
 	var users []User
 	if err := s.users().database().Engine().In("username", unique).
-		Cols("username", "nickname", "mtu", "traffic_used", "groups", "status").
+		Cols(sessionUserColumns...).
 		Find(&users); err != nil {
 		return out, err
 	}
 	for _, u := range users {
-		out[u.Username] = session.SessionUser{
-			Nickname: u.Nickname, Mtu: u.Mtu, TrafficUsed: u.TrafficUsed,
-			Groups: u.Groups, Status: u.Status,
-		}
+		out[u.Username] = sessionUser(&u)
 	}
 	return out, nil
 }

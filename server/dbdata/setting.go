@@ -154,8 +154,8 @@ type SettingPortalResetTokens struct {
 }
 
 func (st *SettingStore) SessAdd(sess *xorm.Session, data any) error {
-	if utils.StructName(data) == "SettingServerConfig" {
-		return errors.New("全局配置只能通过 SaveConfig 写入")
+	if err := checkSettingWrite(data); err != nil {
+		return err
 	}
 	return st.sessAdd(sess, data)
 }
@@ -173,8 +173,8 @@ func (st *SettingStore) sessAdd(sess *xorm.Session, data any) error {
 
 // 已存在的配置保留原值，避免初始化重跑覆盖管理员配置
 func (st *SettingStore) SessAddIfAbsent(sess *xorm.Session, data any) error {
-	if utils.StructName(data) == "SettingServerConfig" {
-		return errors.New("全局配置只能通过 SaveConfig 写入")
+	if err := checkSettingWrite(data); err != nil {
+		return err
 	}
 	return st.sessAddIfAbsent(sess, data)
 }
@@ -193,8 +193,8 @@ func (st *SettingStore) sessAddIfAbsent(sess *xorm.Session, data any) error {
 	return err
 }
 func (st *SettingStore) SessUpsert(sess *xorm.Session, data any) error {
-	if utils.StructName(data) == "SettingServerConfig" {
-		return errors.New("全局配置只能通过 SaveConfig 写入")
+	if err := checkSettingWrite(data); err != nil {
+		return err
 	}
 	return st.sessUpsert(sess, data)
 }
@@ -218,10 +218,20 @@ func (st *SettingStore) sessUpsert(sess *xorm.Session, data any) error {
 	return err
 }
 func (st *SettingStore) Save(data any) error {
-	if utils.StructName(data) == "SettingServerConfig" {
-		return errors.New("全局配置只能通过 SaveConfig 写入")
+	if err := checkSettingWrite(data); err != nil {
+		return err
 	}
 	return st.save(data)
+}
+
+func checkSettingWrite(data any) error {
+	switch utils.StructName(data) {
+	case "SettingServerConfig":
+		return errors.New("全局配置只能通过 SaveConfig 写入")
+	case "SettingTLSCert", "SettingTLSCertWild", "SettingClientCA":
+		return errors.New("证书配置只能通过专用方法写入")
+	}
+	return nil
 }
 
 func (st *SettingStore) save(data any) error {
@@ -291,7 +301,7 @@ func (st *SettingStore) SaveTLSCert(certContent, keyContent string) error {
 		CertContent:    certContent,
 		CertKeyContent: security.EncryptedString(keyContent),
 	}
-	return st.Save(&tls)
+	return st.save(&tls)
 }
 
 // 保存 WebVPN 泛域名证书
@@ -300,14 +310,14 @@ func (st *SettingStore) SaveTLSCertWild(certContent, keyContent string) error {
 		CertContent:    certContent,
 		CertKeyContent: security.EncryptedString(keyContent),
 	}
-	return st.Save(&tls)
+	return st.save(&tls)
 }
 func (st *SettingStore) SaveClientCA(certContent, keyContent string) error {
 	ca := SettingClientCA{
 		CertContent: certContent,
 		KeyContent:  security.EncryptedString(keyContent),
 	}
-	if err := st.Save(&ca); err != nil {
+	if err := st.save(&ca); err != nil {
 		return err
 	}
 	resetClientCA()

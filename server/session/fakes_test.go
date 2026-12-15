@@ -2,6 +2,7 @@ package session
 
 import (
 	"sync"
+	"time"
 
 	"github.com/wsczx/remlink/pkg/utils"
 )
@@ -133,6 +134,77 @@ func (m *memIPMaps) Save(row *IPMap) error {
 	}
 	m.rows[row.Id] = *row
 	return nil
+}
+
+func (m *memIPMaps) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.rows {
+		if row.IpAddr == ip || row.IpAddr6 == ip {
+			return false, nil
+		}
+	}
+	m.next++
+	row := IPMap{
+		Id: m.next, IpAddr: ip, NodeID: nodeID, MacAddr: mac, Group: group,
+		Username: username, UniqueMac: uniqueMac, Status: "active", LeaseUntil: expires,
+	}
+	m.rows[row.Id] = row
+	return true, nil
+}
+
+func (m *memIPMaps) TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.rows[id]
+	if !ok || (row.NodeID != "" && row.NodeID != "local" && row.NodeID != nodeID) {
+		return false, nil
+	}
+	for _, other := range m.rows {
+		if other.Id == id || other.MacAddr != mac || other.Group != group {
+			continue
+		}
+		if other.Keep || (other.Status == "active" && !other.LeaseUntil.After(time.Now())) {
+			return false, nil
+		}
+		delete(m.rows, other.Id)
+	}
+	row.NodeID = nodeID
+	row.MacAddr = mac
+	row.Group = group
+	row.Username = username
+	row.LastLogin = time.Now()
+	row.Status = "active"
+	row.LeaseUntil = expires
+	m.rows[id] = row
+	return true, nil
+}
+
+func (m *memIPMaps) ReleaseAddress(id int, nodeID, ip string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.rows[id]
+	if !ok || row.NodeID != nodeID || ip == "" || row.IpAddr6 != ip {
+		return false, nil
+	}
+	row.IpAddr6 = ""
+	row.Status = "expired"
+	row.LeaseUntil = time.Now()
+	m.rows[id] = row
+	return true, nil
+}
+
+func (m *memIPMaps) ReleaseLease(id int, nodeID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.rows[id]
+	if !ok || row.NodeID != nodeID {
+		return false, nil
+	}
+	row.Status = "expired"
+	row.LeaseUntil = time.Now()
+	m.rows[id] = row
+	return true, nil
 }
 
 func (m *memIPMaps) Delete(id int) error {

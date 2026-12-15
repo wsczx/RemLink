@@ -6,7 +6,6 @@ var testOnce sync.Once
 
 func Start() error {
 	BuildInfo()
-	config = NewConfig()
 	cli = NewCommand()
 	cli.Parse()
 	loaded, fields, err := loadConfig(cli)
@@ -26,7 +25,6 @@ func Test() {
 	testOnce.Do(func() {
 		BuildInfo()
 		CLI()
-		Cfg()
 		Log().Init(GetCfg())
 		HostInfo()
 	})

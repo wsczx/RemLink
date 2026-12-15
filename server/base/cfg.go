@@ -13,19 +13,12 @@ type Config struct {
 	explicitFields map[string]bool
 }
 
-var config *Config
+var config = NewConfig()
 
 func NewConfig() *Config {
 	m := &Config{}
 	m.config.Store(&ServerConfig{})
 	return m
-}
-
-func Cfg() *Config {
-	if config == nil {
-		config = NewConfig()
-	}
-	return config
 }
 
 func (m *Config) Get() *ServerConfig { return m.config.Load() }
@@ -53,7 +46,7 @@ func (m *Config) Set(fn func(cfg *ServerConfig)) {
 	m.update(func(c *ServerConfig) error { fn(c); return nil })
 }
 
-func (m *Config) SetField(name string, data any) (restart bool, err error) {
+func (m *Config) setField(name string, data any) (restart bool, err error) {
 	field, found := m.FieldByName(name)
 	if !found {
 		return false, fmt.Errorf("未知配置项: %s", name)
@@ -110,33 +103,30 @@ func (m *Config) IsSensitive(name string) bool {
 
 func (m *Config) SetForTest(cfg *ServerConfig) { m.config.Store(cfg) }
 
-func GetCfg() *ServerConfig       { return Cfg().Get() }
-func IsExplicit(name string) bool { return Cfg().IsExplicit(name) }
+func GetCfg() *ServerConfig       { return config.Get() }
+func IsExplicit(name string) bool { return config.IsExplicit(name) }
 
-func UpdateCfg(fn func(cfg *ServerConfig)) { Cfg().Set(fn) }
+// 只修改本进程运行态配置，不写数据库
+func UpdateCfg(fn func(cfg *ServerConfig)) { config.Set(fn) }
 
-func CompleteConfig(cfg *ServerConfig) { Cfg().Complete(cfg) }
+func CompleteConfig(cfg *ServerConfig) { config.Complete(cfg) }
 
-func ResetAdminPassword() string { return Cfg().ResetAdminPassword() }
+func ResetAdminPassword() string { return config.ResetAdminPassword() }
 
-func DisableAdminOtp() { Cfg().DisableAdminOtp() }
+func DisableAdminOtp() { config.DisableAdminOtp() }
 
-func EnableFakeDNS() { Cfg().EnableFakeDNS() }
+func EnableFakeDNS() { config.EnableFakeDNS() }
 
-func GetConfigMeta() []map[string]any                 { return Cfg().SettingFields() }
+func GetConfigMeta() []map[string]any                 { return config.SettingFields() }
 func ConfigMetaFor(cfg ServerConfig) []map[string]any { return ConfigFields(&cfg) }
 
-func SetConfigField(name string, data any) (restart bool, err error) {
-	return Cfg().SetField(name, data)
-}
+func IsFieldSensitive(name string) bool { return config.IsSensitive(name) }
 
-func IsFieldSensitive(name string) bool { return Cfg().IsSensitive(name) }
-
-func LoadPersistedConfig(persistedConfig ServerConfig) { Cfg().LoadPersisted(persistedConfig) }
+func LoadPersistedConfig(persistedConfig ServerConfig) { config.LoadPersisted(persistedConfig) }
 func LoadPersistedClusterConfig(persistedConfig ServerConfig, nodeScoped map[string]bool) {
-	Cfg().LoadPersistedCluster(persistedConfig, nodeScoped)
+	config.LoadPersistedCluster(persistedConfig, nodeScoped)
 }
 
-func GetSystemWarnings() []SystemWarning { return Cfg().Warnings() }
+func GetSystemWarnings() []SystemWarning { return config.Warnings() }
 
-func SetCfgForTest(cfg *ServerConfig) { Cfg().SetForTest(cfg) }
+func SetCfgForTest(cfg *ServerConfig) { config.SetForTest(cfg) }

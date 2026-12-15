@@ -1,6 +1,7 @@
 package dbdata
 
 import (
+	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
 
@@ -62,7 +63,7 @@ func TestClaimExpiredLegacyRow(t *testing.T) {
 	ast.NoError(IpMaps.Insert(row))
 	ast.Positive(row.Id)
 
-	ok, err := IpMaps.ClaimExpired(row.Id, "node-a", "04:7c:16:b8:fa:12", "test", "new-user", time.Now().Add(time.Hour))
+	ok, err := IpMaps.TakeOver(row.Id, "node-a", "04:7c:16:b8:fa:12", "test", "new-user", time.Now().Add(time.Hour))
 	ast.NoError(err)
 	ast.True(ok)
 
@@ -74,7 +75,7 @@ func TestClaimExpiredLegacyRow(t *testing.T) {
 	ast.Equal("active", got.Status)
 }
 
-func TestRenewOwnedLegacyEmptyNode(t *testing.T) {
+func TestTakeOverLegacyEmptyNode(t *testing.T) {
 	ast := assert.New(t)
 	preIpData(t)
 	defer closeIpdata()
@@ -85,12 +86,12 @@ func TestRenewOwnedLegacyEmptyNode(t *testing.T) {
 	}
 	ast.NoError(IpMaps.Insert(row))
 
-	ok, err := IpMaps.RenewOwned(row.Id, "node-a", time.Now().Add(time.Hour))
+	ok, err := IpMaps.TakeOver(row.Id, "node-a", "04:7c:16:b8:fa:21", "test", "test", time.Now().Add(time.Hour))
 	ast.NoError(err)
 	ast.True(ok)
 }
 
-func TestClaimExpiredSkipsActiveMacGroupConflict(t *testing.T) {
+func TestTakeOverSkipsActiveMacGroupConflict(t *testing.T) {
 	ast := assert.New(t)
 	preIpData(t)
 	defer closeIpdata()
@@ -106,7 +107,7 @@ func TestClaimExpiredSkipsActiveMacGroupConflict(t *testing.T) {
 		Username: "active", LastLogin: time.Now(), LeaseUntil: time.Now().Add(time.Hour), Status: "active",
 	}))
 
-	ok, err := IpMaps.ClaimExpired(target.Id, "node-a", "04:7c:16:b8:fa:31", "", "new", time.Now().Add(time.Hour))
+	ok, err := IpMaps.TakeOver(target.Id, "node-a", "04:7c:16:b8:fa:31", "", "new", time.Now().Add(time.Hour))
 	ast.NoError(err)
 	ast.False(ok)
 
@@ -115,7 +116,7 @@ func TestClaimExpiredSkipsActiveMacGroupConflict(t *testing.T) {
 	ast.Equal("active", active.Status)
 }
 
-func TestClaimExpiredRemovesExpiredMacGroupConflict(t *testing.T) {
+func TestTakeOverRemovesExpiredMacGroupConflict(t *testing.T) {
 	ast := assert.New(t)
 	preIpData(t)
 	defer closeIpdata()
@@ -131,7 +132,7 @@ func TestClaimExpiredRemovesExpiredMacGroupConflict(t *testing.T) {
 		Username: "old", LastLogin: time.Now().Add(-time.Hour), LeaseUntil: time.Now().Add(-time.Hour), Status: "expired",
 	}))
 
-	ok, err := IpMaps.ClaimExpired(target.Id, "node-a", "04:7c:16:b8:fa:41", "", "new", time.Now().Add(time.Hour))
+	ok, err := IpMaps.TakeOver(target.Id, "node-a", "04:7c:16:b8:fa:41", "", "new", time.Now().Add(time.Hour))
 	ast.NoError(err)
 	ast.True(ok)
 
@@ -139,4 +140,45 @@ func TestClaimExpiredRemovesExpiredMacGroupConflict(t *testing.T) {
 	ast.Error(err)
 	ast.True(utils.CheckErrNotFound(err))
 	ast.Nil(conflict)
+}
+
+func TestSetIpMapKeepsActiveLeaseFields(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	now := time.Now()
+	row := &IpMap{
+		IpAddr: "10.9.8.7", MacAddr: "02:00:00:00:00:01", Group: "g",
+		NodeID: "node-a", LeaseUntil: now.Add(time.Hour), Status: "active",
+	}
+	require.NoError(t, IpMaps.Insert(row))
+
+	row.Username = "changed"
+	row.IpAddr = "10.9.8.8"
+	err := IpMaps.SetIpMap(row)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "活跃租约")
+
+	var got IpMap
+	require.NoError(t, IpMaps.GetByID(row.Id, &got))
+	assert.Equal(t, "10.9.8.7", got.IpAddr)
+	assert.Equal(t, "node-a", got.NodeID)
+	assert.Equal(t, "active", got.Status)
+	_ = utils.ErrNotFound
+}
+
+func TestIpMapsRenameNode(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	require.NoError(t, IpMaps.Insert(&IpMap{
+		IpAddr: "10.9.8.9", MacAddr: "02:00:00:00:00:02", Group: "g", NodeID: "old-node", Status: "expired",
+	}))
+	sess := getDB().Engine().NewSession()
+	defer sess.Close()
+	require.NoError(t, IpMaps.RenameNode(sess, "old-node", "new-node"))
+
+	var got IpMap
+	require.NoError(t, IpMaps.GetByIP("10.9.8.9", &got))
+	assert.Equal(t, "new-node", got.NodeID)
 }

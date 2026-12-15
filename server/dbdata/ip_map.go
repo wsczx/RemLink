@@ -5,6 +5,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"xorm.io/xorm"
 )
 
 // IP 与 MAC 映射的存储入口
@@ -87,13 +89,31 @@ func (st *IpMapStore) SetIpMap(v *IpMap) error {
 		v.NodeID = old.NodeID
 		v.LeaseUntil = old.LeaseUntil
 		v.Status = old.Status
+		if old.Status == "active" && (v.IpAddr != old.IpAddr || v.IpAddr6 != old.IpAddr6) {
+			return errors.New("活跃租约的 IP 地址不能手工修改")
+		}
 		_, err = st.database().Engine().ID(v.Id).Cols(
 			"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
-			"keep", "keep_time", "note", "last_login", "lease_until", "status", "updated_at",
+			"keep", "keep_time", "note", "last_login", "updated_at",
 		).Update(v)
 		return err
 	}
+	v.Status = "expired"
+	v.LeaseUntil = time.Time{}
+	v.NodeID = ""
 	err = st.database().Insert(v)
+	return err
+}
+
+func (st *IpMapStore) RenameNode(sess *xorm.Session, oldID, newID string) error {
+	oldID = strings.TrimSpace(oldID)
+	newID = strings.TrimSpace(newID)
+	if oldID == "" || newID == "" || oldID == newID {
+		return nil
+	}
+	_, err := sess.Where("node_id = ?", oldID).
+		Cols("node_id").
+		Update(&IpMap{NodeID: newID})
 	return err
 }
 
@@ -145,19 +165,7 @@ func (st *IpMapStore) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac
 	return true, nil
 }
 
-func (st *IpMapStore) RenewOwned(id int, nodeID string, expires time.Time) (bool, error) {
-	row := &IpMap{LeaseUntil: expires, Status: "active", UpdatedAt: time.Now()}
-	res, err := st.database().Engine().
-		Where("id = ? AND status = ? AND node_id IN ('', 'local', ?)", id, "active", nodeID).
-		Cols("lease_until", "status", "updated_at").
-		Update(row)
-	if err != nil {
-		return false, err
-	}
-	return res > 0, nil
-}
-
-func (st *IpMapStore) ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+func (st *IpMapStore) TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
 	now := time.Now()
 	engine := st.database().Engine()
 
@@ -180,9 +188,29 @@ func (st *IpMapStore) ClaimExpired(id int, nodeID, mac, group, username string, 
 		NodeID: nodeID, LeaseUntil: expires, Status: "active", UpdatedAt: now,
 	}
 	res, err := engine.
-		Where("id = ? AND (status = ? OR lease_until < ?)", id, "expired", now).
+		Where("id = ? AND node_id IN ('', 'local', ?)", id, nodeID).
 		Cols("mac_addr", "ip_group", "username", "last_login", "node_id", "lease_until", "status", "updated_at").
 		Update(row)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
+}
+
+func (st *IpMapStore) ReleaseAddress(id int, nodeID, ip string) (bool, error) {
+	now := time.Now()
+	row := &IpMap{Status: "expired", LeaseUntil: now, UpdatedAt: now}
+	if ip != "" {
+		row.IpAddr6 = ""
+	}
+	where, args := "id = ? AND node_id IN ('', 'local', ?)", []any{id, nodeID}
+	cols := []string{"status", "lease_until", "updated_at"}
+	if ip != "" {
+		where += " AND ip_addr6 = ?"
+		args = append(args, ip)
+		cols = append(cols, "ip_addr6")
+	}
+	res, err := st.database().Engine().Where(where, args...).Cols(cols...).Update(row)
 	if err != nil {
 		return false, err
 	}
