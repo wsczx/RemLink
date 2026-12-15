@@ -27,8 +27,7 @@ func parseLinkAuthRequest(w http.ResponseWriter, r *http.Request) (*ClientReques
 	userAgent := strings.ToLower(r.UserAgent())
 	xAggregateAuth := r.Header.Get("X-Aggregate-Auth")
 	xTranscendVersion := r.Header.Get("X-Transcend-Version")
-	if !((strings.Contains(userAgent, "anyconnect") || strings.Contains(userAgent, "openconnect") || strings.Contains(userAgent, "anylink")) &&
-		xAggregateAuth == "1" && xTranscendVersion == "1") {
+	if !(utils.IsSupportedClient(userAgent) && xAggregateAuth == "1" && xTranscendVersion == "1") {
 		w.WriteHeader(http.StatusForbidden)
 		fmt.Fprintf(w, "error request")
 		return nil, "", false

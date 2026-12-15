@@ -180,6 +180,16 @@ func TestParseUserAgent(t *testing.T) {
 			args: args{userAgent: "anylink vpn agent for linux v1.0"},
 			want: res{os_idx: 3, client_idx: 3, ver: "1.0"},
 		},
+		{
+			name: "toconnect desktop",
+			args: args{userAgent: "openconnect toconnect windows_amd64 v1.9.1"},
+			want: res{os_idx: 1, client_idx: 2, ver: "1.9.1"},
+		},
+		{
+			name: "toconnect android",
+			args: args{userAgent: "anyconnect toconnect/1.9.1 android_arm64 openconnect"},
+			want: res{os_idx: 4, client_idx: 2, ver: "1.9.1"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
