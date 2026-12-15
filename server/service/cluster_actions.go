@@ -56,7 +56,7 @@ func (a *ClusterActions) UpgradeNode(context.Context) error {
 	if a.upgrader == nil {
 		return errors.New("升级器未初始化")
 	}
-	info, needUpgrade, err := a.upgrader.Check(upgradeSource())
+	info, needUpgrade, err := a.upgrader.Check(base.GetCfg().UpgradeSource)
 	if err != nil {
 		return err
 	}
@@ -121,10 +121,6 @@ func (a *ClusterActions) UpdateNode(newNodeID, name, adminAddr string) error {
 		a.manager.SetNodeInfo(info)
 	}
 	return dbdata.ClusterNodes.UpdateInfo(info.NodeID, info.Name, info.AdminAddr)
-}
-
-func upgradeSource() string {
-	return dbdata.Config().UpgradeSource
 }
 
 func cleanupTunnelInterfaces() {

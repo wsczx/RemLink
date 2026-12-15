@@ -62,8 +62,11 @@ func groupSessionFieldsChanged(old, v *dbdata.Group) bool {
 		old.OutDev != v.OutDev
 }
 
-// 删除组后的联动清理；g 为删除前查出的组
-func (s *Service) DeleteGroup(g *dbdata.Group) {
+// 删除用户组并执行联动清理；g 为删除前查出的组
+func (s *Service) DeleteGroup(g *dbdata.Group) error {
+	if err := s.groups.Delete(g.Id); err != nil {
+		return err
+	}
 	s.groups.InvalidateCertAuthCache()
 	s.sessions.RemoveGroupNAT(g.ClientCidr, g.ClientCidr6, g.OutDev)
 	affected := usersInGroup(s.users, g.Name)
@@ -73,6 +76,7 @@ func (s *Service) DeleteGroup(g *dbdata.Group) {
 	if err := s.users.RemoveGroupFromUsers(g.Name); err != nil {
 		base.Error(err)
 	}
+	return nil
 }
 
 func usersInGroup(users *dbdata.UserStore, group string) []string {

@@ -32,6 +32,7 @@ func preIpData(t *testing.T) {
 		c.DbType = "sqlite3"
 		c.DbSource = tmpDb
 	})
+	ResetTestDB()
 	initDb()
 }
 

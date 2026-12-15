@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +19,9 @@ type IPLeaseManager struct {
 
 type atomicIPMaps interface {
 	ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error)
-	RenewOwned(id int, nodeID string, expires time.Time) (bool, error)
-	ClaimExpired(id int, nodeID, mac, group, username string, expires time.Time) (bool, error)
+	TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error)
 	ReleaseLease(id int, nodeID string) (bool, error)
+	ReleaseAddress(id int, nodeID, ip string) (bool, error)
 }
 
 func NewIPLeaseManager(ipMaps IPMaps) *IPLeaseManager {
@@ -53,14 +54,10 @@ func (m *IPLeaseManager) Claim(entry *IPMap) (bool, error) {
 	entry.NodeID = nodeID
 	atomicStore, ok := m.ipMaps.(atomicIPMaps)
 	if !ok {
-		return true, m.Save(entry)
+		return false, errors.New("IP 租约存储不支持条件更新")
 	}
 	if entry.Id > 0 {
-		renewed, err := atomicStore.RenewOwned(entry.Id, nodeID, expires)
-		if err != nil || renewed {
-			return renewed, err
-		}
-		return atomicStore.ClaimExpired(entry.Id, nodeID, entry.MacAddr, entry.Group, entry.Username, expires)
+		return atomicStore.TakeOver(entry.Id, nodeID, entry.MacAddr, entry.Group, entry.Username, expires)
 	}
 	return atomicStore.ClaimIP(entry.IpAddr, nodeID, entry.MacAddr, entry.Group, entry.Username, entry.UniqueMac, expires)
 }
@@ -118,12 +115,11 @@ func (m *IPLeaseManager) ByUser(username, group string, limit int) ([]IPMap, err
 	return m.ipMaps.ByUser(username, group, limit)
 }
 
-func (m *IPLeaseManager) Save(entry *IPMap) error {
+// 保存 IP 地址映射字段，不修改租约状态
+func (m *IPLeaseManager) Store(entry *IPMap) error {
 	if m == nil || entry == nil {
 		return nil
 	}
-	entry.Status = "active"
-	entry.LeaseUntil = time.Now().Add(time.Duration(base.GetCfg().IpLease) * time.Second)
 	return m.ipMaps.Save(entry)
 }
 
@@ -136,11 +132,37 @@ func (m *IPLeaseManager) Release(entry *IPMap) error {
 	m.mu.Unlock()
 	entry.Status = "expired"
 	entry.LeaseUntil = time.Now()
-	if atomicStore, ok := m.ipMaps.(atomicIPMaps); ok && entry.Id > 0 {
-		_, err := atomicStore.ReleaseLease(entry.Id, nodeID)
-		return err
+	atomicStore, ok := m.ipMaps.(atomicIPMaps)
+	if !ok {
+		return errors.New("IP 租约存储不支持条件更新")
 	}
-	return m.ipMaps.Save(entry)
+	if entry.Id <= 0 {
+		return nil
+	}
+	_, err := atomicStore.ReleaseLease(entry.Id, nodeID)
+	return err
+}
+
+// 释放指定的 IPv6 地址，保留同一行的 IPv4 字段
+func (m *IPLeaseManager) ReleaseV6(entry *IPMap, ip string) error {
+	if m == nil || entry == nil || ip == "" {
+		return nil
+	}
+	m.mu.Lock()
+	nodeID := m.nodeID
+	m.mu.Unlock()
+	atomicStore, ok := m.ipMaps.(atomicIPMaps)
+	if !ok {
+		return errors.New("IP 租约存储不支持条件更新")
+	}
+	if entry.Id <= 0 {
+		return nil
+	}
+	entry.Status = "expired"
+	entry.LeaseUntil = time.Now()
+	_, err := atomicStore.ReleaseAddress(entry.Id, nodeID, ip)
+	entry.IpAddr6 = ""
+	return err
 }
 
 func leaseExpired(entry *IPMap, now time.Time) bool {

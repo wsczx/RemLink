@@ -21,8 +21,6 @@ type ClusterNode struct {
 	ConfigVersion int64  `json:"config_version" xorm:"BigInt"`
 	ConfigHash    string `json:"config_hash" xorm:"varchar(64)"`
 	DatabaseID    string `json:"db_identity" xorm:"varchar(64) 'db_identity' index"`
-	IdentityMatch bool   `json:"identity_match" xorm:"-"`
-	IsSelf        bool   `json:"is_self" xorm:"-"`
 }
 
 func (ClusterNode) TableName() string { return "cluster_node" }
@@ -134,14 +132,17 @@ func NewClusterLockStore(db *DB) *ClusterLockStore {
 	return &ClusterLockStore{table: &table[ClusterLock]{db: db}}
 }
 
-func (s *ClusterNodeStore) Save(v *ClusterNode) error {
+func (s *ClusterNodeStore) SaveHeartbeat(v *ClusterNode) error {
 	old, err := s.Get("node_id", v.NodeID)
 	if err != nil || old == nil || old.Id == 0 {
 		v.Id = 0
 		return s.Insert(v)
 	}
 	v.Id = old.Id
-	return s.table.Save(v)
+	_, err = s.database().Engine().ID(old.Id).
+		Cols("version", "status", "last_seen", "boot_time", "needs_restart", "config_version", "config_hash", "database_id").
+		Update(v)
+	return err
 }
 
 func (s *ClusterNodeStore) UpdateInfo(nodeID, name, adminAddr string) error {
@@ -328,24 +329,23 @@ func (s *ClusterCommandStore) UpdateStatus(id int64, status string, errText stri
 	return err
 }
 
-func (s *ConfigRevisionStore) Add(name, nodeID, configHash string) (int64, error) {
-	for attempt := 0; attempt < 8; attempt++ {
-		latest, err := s.Latest()
-		if err != nil && !utils.CheckErrNotFound(err) {
-			return 0, err
-		}
-		rev := int64(1)
-		if latest != nil {
-			rev = latest.Revision + 1
-		}
-		row := &ConfigRevision{Revision: rev, Name: name, Hash: configHash, NodeID: nodeID, CreatedAt: time.Now().Unix()}
-		if err := s.Insert(row); err == nil {
-			return rev, nil
-		} else if !isDuplicateRowErr(err) {
-			return 0, err
-		}
+func (s *ConfigRevisionStore) Append(name, nodeID, configHash string) (int64, error) {
+	latest, err := s.Latest()
+	if err != nil && !utils.CheckErrNotFound(err) {
+		return 0, err
 	}
-	return 0, errors.New("配置版本写入冲突")
+	rev := int64(1)
+	if latest != nil {
+		rev = latest.Revision + 1
+	}
+	row := &ConfigRevision{
+		Revision: rev, Name: name, Hash: configHash,
+		NodeID: nodeID, CreatedAt: time.Now().Unix(),
+	}
+	if err := s.Insert(row); err != nil {
+		return 0, err
+	}
+	return rev, nil
 }
 
 func (s *ConfigRevisionStore) Latest() (*ConfigRevision, error) {
@@ -438,13 +438,17 @@ func (s *ClusterNodeStore) Rename(oldID, newID string) error {
 	}
 	tables := []string{
 		"cluster_node", "cluster_session", "cluster_lock", "cluster_command",
-		"config_revision", "stats_online", "stats_network", "stats_cpu", "stats_mem", "ip_map",
+		"config_revision", "stats_online", "stats_network", "stats_cpu", "stats_mem",
 	}
 	for _, table := range tables {
 		if _, err := sess.Exec("UPDATE "+table+" SET node_id = ? WHERE node_id = ?", newID, oldID); err != nil {
 			_ = sess.Rollback()
 			return err
 		}
+	}
+	if err := IpMaps.RenameNode(sess, oldID, newID); err != nil {
+		_ = sess.Rollback()
+		return err
 	}
 	return sess.Commit()
 }

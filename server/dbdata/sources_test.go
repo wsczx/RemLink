@@ -24,7 +24,7 @@ func TestSourcesBindToOwnDB(t *testing.T) {
 	sessionSources := NewSessionSources(db1)
 
 	// 全局切到 db2，已构造的适配器仍应读 db1
-	SetDB(db2)
+	SetTestDB(db2)
 
 	assert.Same(t, db1, authSources.Users.(*AuthUsers).users().database())
 	assert.Same(t, db1, authSources.Groups.(*AuthGroups).groups().database())
@@ -42,7 +42,7 @@ func TestSourcesBindToOwnDB(t *testing.T) {
 	assert.Same(t, db2, fresh.Users.(*AuthUsers).users().database())
 
 	// 恢复全局，避免污染其他用例
-	SetDB(original)
+	SetTestDB(original)
 }
 
 // 接口类型确认（编译期断言）

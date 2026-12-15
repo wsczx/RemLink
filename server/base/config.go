@@ -372,6 +372,7 @@ func ConfigField(name string) (ConfigFieldInfo, bool) {
 	}, true
 }
 
+// 只给单个配置结构体字段赋值，不负责持久化；持久化统一由 dbdata.SaveConfig 完成
 func ApplyConfigField(cfg *ServerConfig, name string, data any) error {
 	field, ok := configFieldByName[name]
 	if !ok {

@@ -159,11 +159,12 @@ func (p *IPPool) Init() error {
 
 	// IPv6 全局地址池（单 Ipv6CIDR 自动分配；gw=网络+1, start=网络+2, end=网段末）
 	if cidr := base.GetCfg().Ipv6CIDR; cidr != "" {
-		// IPv6 要求链路 MTU ≥ 1280，低于则自动上调并告警
-		if m := base.GetCfg().Mtu; m > 0 && m < 1280 {
-			base.Warn("IPv6 要求链路 MTU ≥ 1280，当前 Mtu=", m, " 已自动上调到 1280")
-			base.UpdateCfg(func(cfg *base.ServerConfig) { cfg.Mtu = 1280 })
-		}
+		base.UpdateCfg(func(cfg *base.ServerConfig) {
+			if cfg.Mtu > 0 && cfg.Mtu < 1280 {
+				base.Warn("IPv6 要求链路 MTU ≥ 1280，当前 Mtu=", cfg.Mtu, "，已自动上调")
+				cfg.Mtu = 1280
+			}
+		})
 		if err6 := p.Global.initV6(cidr); err6 != nil {
 			return fmt.Errorf("IPv6 CIDR 配置错误(%s): %w", cidr, err6)
 		}
@@ -257,19 +258,16 @@ func (p *IPPool) loopV6(username, macAddr string, uniqueMac bool, groupPool *ipP
 				base.Error("查询 v6 所属 ip_map 行失败:", e2)
 				return nil
 			}
-			if utils.CheckErrNotFound(e2) {
+			if e2row == nil {
 				// 理论上 v4 先分配，此行已存在；此处防御性新建（IpAddr 留空，仅存 v6）
 				e2row = &IPMap{IpAddr: "", MacAddr: macAddr, UniqueMac: uniqueMac, Username: username, LastLogin: tNow, IpAddr6: ipStr, Group: groupPool.GroupName}
-				if err := p.leases.Save(e2row); err != nil {
-					base.Error("IP池 v6 Add 失败:", err)
-				}
 			} else {
 				e2row.IpAddr6 = ipStr
 				e2row.Username = username
 				e2row.LastLogin = tNow
-				if err := p.leases.Save(e2row); err != nil {
-					base.Error("IP池 v6 Set 失败:", err)
-				}
+			}
+			if err := p.leases.Store(e2row); err != nil {
+				base.Error("IP池 v6 保存失败:", err)
 			}
 			p.leases.Hold(ipStr)
 			allocPool.ipv6Cursor = new(big.Int).Add(cur, big.NewInt(1))
@@ -565,8 +563,7 @@ func (p *IPPool) Release(ip net.IP, ip6 net.IP, macAddr string) {
 		mi6 := &IPMap{}
 		err6 := p.leases.ByIP(ip6.String(), mi6)
 		if err6 == nil {
-			mi6.IpAddr6 = ""
-			if err6 = p.leases.Release(mi6); err6 != nil {
+			if err6 = p.leases.ReleaseV6(mi6, ip6.String()); err6 != nil {
 				base.Error("IP池 ReleaseIp v6 Set 失败:", err6)
 			}
 		}

@@ -106,21 +106,12 @@ func (o *SessionIndexer) apply(ev sessionEvent) {
 		return
 	}
 	if ev.closed {
-		if err := dbdata.ClusterSessions.Close(ev.token); err != nil {
+		if err := o.close(ev.token); err != nil {
 			base.Warn("集群会话关闭索引失败:", err)
 		}
 		return
 	}
-	online := o.findOnline(ev.token)
-	if online == nil {
-		return
-	}
-	row, err := o.sessionRow(ev.token, online, time.Now().Unix())
-	if err != nil {
-		base.Warn("集群会话快照序列化失败:", err)
-		return
-	}
-	if err := dbdata.ClusterSessions.Upsert(row); err != nil {
+	if err := o.upsert(ev.token); err != nil {
 		base.Warn("集群会话索引写入失败:", err)
 		o.requeue(ev)
 	}
@@ -149,6 +140,26 @@ func (o *SessionIndexer) sessionRow(token string, online *session.Online, now in
 		LastSeenAt:  now,
 		Payload:     string(payload),
 	}, nil
+}
+
+func (o *SessionIndexer) upsert(token string) error {
+	online := o.findOnline(token)
+	if online == nil {
+		return nil
+	}
+	return o.upsertAt(token, online, time.Now().Unix())
+}
+
+func (o *SessionIndexer) upsertAt(token string, online *session.Online, now int64) error {
+	row, err := o.sessionRow(token, online, now)
+	if err != nil {
+		return err
+	}
+	return dbdata.ClusterSessions.Upsert(row)
+}
+
+func (o *SessionIndexer) close(token string) error {
+	return dbdata.ClusterSessions.Close(token)
 }
 
 func (o *SessionIndexer) requeue(ev sessionEvent) {
@@ -180,12 +191,7 @@ func (o *SessionIndexer) syncOnline() {
 			continue
 		}
 		tokens = append(tokens, rows[i].Token)
-		row, err := o.sessionRow(rows[i].Token, &rows[i], now)
-		if err != nil {
-			base.Warn("集群会话快照序列化失败:", err)
-			continue
-		}
-		if err := dbdata.ClusterSessions.Upsert(row); err != nil {
+		if err := o.upsertAt(rows[i].Token, &rows[i], now); err != nil {
 			base.Warn("集群会话索引同步失败:", err)
 		}
 	}

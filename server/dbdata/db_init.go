@@ -17,21 +17,42 @@ import (
 )
 
 var (
-	db     atomic.Pointer[DB]
-	initMu sync.Mutex
+	db         atomic.Pointer[DB]
+	storeBound atomic.Bool
+	initMu     sync.Mutex
 )
 
 func getDB() *DB {
 	return db.Load()
 }
 
-// 注入持久化
+// 初始化期绑定持久化，运行期重复调用不重绑
 func SetDB(s *DB) {
+	if s == nil || s.engine == nil {
+		return
+	}
 	if db.Load() == s {
+		return
+	}
+	if storeBound.Load() {
 		return
 	}
 	db.Store(s)
 	bindGlobalStores(s)
+	storeBound.Store(true)
+}
+
+// 测试专用：清除初始化绑定标记，允许下一个用例重新走初始化流程
+func ResetTestDB() {
+	db.Store(nil)
+	storeBound.Store(false)
+}
+
+// 测试专用：允许切换全局 DB 以验证 Store 注入边界
+func SetTestDB(s *DB) {
+	db.Store(s)
+	bindGlobalStores(s)
+	storeBound.Store(true)
 }
 
 func bindGlobalStores(s *DB) {

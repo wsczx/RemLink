@@ -411,7 +411,7 @@ func (im *Importer) Restore(filename string) error {
 
 	if cfgCopy != nil {
 		if cfgCopy.ClusterMode {
-			_ = ClusterConfigs.SyncEncoding(*cfgCopy)
+			_ = ClusterConfigs.syncEncoding(*cfgCopy)
 		}
 		base.LoadPersistedConfig(*cfgCopy)
 		resetClientCA()

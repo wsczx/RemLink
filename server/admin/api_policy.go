@@ -121,7 +121,7 @@ func (a *Api) PolicyDel(w http.ResponseWriter, r *http.Request) {
 	p := &dbdata.Policy{}
 	dbdata.Policies.FindByID(id, p)
 
-	if err := dbdata.Policies.Delete(id); err != nil {
+	if err := a.Service.DeletePolicy(id); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -275,7 +275,7 @@ func (a *Api) PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 仅清除当前确实引用本策略的组，避免误清引用其他策略的组
-	successCount, err := dbdata.Groups.ClearPolicy(req.GroupIds, req.PolicyId)
+	successCount, err := a.Service.ClearGroupPolicy(req.GroupIds, req.PolicyId)
 	if err != nil {
 		RespError(w, RespInternalErr, err.Error())
 		return
@@ -310,7 +310,7 @@ func (a *Api) PolicyRemoveFromUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 仅清除当前确实引用本策略的用户，避免误清引用其他策略的用户
-	successCount, err := dbdata.Users.ClearPolicy(req.UserIds, req.PolicyId)
+	successCount, err := a.Service.ClearUserPolicy(req.UserIds, req.PolicyId)
 	if err != nil {
 		RespError(w, RespInternalErr, err.Error())
 		return

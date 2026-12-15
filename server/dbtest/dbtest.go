@@ -60,10 +60,12 @@ func SetupDB(t *testing.T) {
 	if dbType != "sqlite3" {
 		resetDialectDB(t, dbType, dbSource)
 	}
+	dbdata.ResetTestDB()
 	db, err := dbdata.Open()
 	if err != nil {
 		t.Fatalf("初始化测试数据库失败: %v", err)
 	}
+	dbdata.SetTestDB(db)
 	testDB = db
 	dbdata.WebVpn.RevokeReset()
 	notify.SetLoader(dbdata.NotifyLoader{})

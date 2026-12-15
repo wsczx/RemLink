@@ -114,7 +114,7 @@ func TestUpdateCfg(t *testing.T) {
 func TestSetConfigField(t *testing.T) {
 	SetCfgForTest(&ServerConfig{MaxClient: 10})
 
-	restart, err := SetConfigField("max_client", 99)
+	restart, err := config.setField("max_client", 99)
 	if err != nil {
 		t.Fatalf("SetConfigField failed: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSetConfigField(t *testing.T) {
 func TestSetConfigFieldFloat64(t *testing.T) {
 	SetCfgForTest(&ServerConfig{NoCompressLimit: 0})
 
-	_, err := SetConfigField("no_compress_limit", float64(1048576))
+	_, err := config.setField("no_compress_limit", float64(1048576))
 	if err != nil {
 		t.Fatalf("SetConfigField failed: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSetConfigFieldFloat64(t *testing.T) {
 func TestSetConfigFieldBool(t *testing.T) {
 	SetCfgForTest(&ServerConfig{Compression: false})
 
-	_, err := SetConfigField("compression", true)
+	_, err := config.setField("compression", true)
 	if err != nil {
 		t.Fatalf("SetConfigField failed: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestSetConfigFieldBool(t *testing.T) {
 func TestSetConfigFieldString(t *testing.T) {
 	SetCfgForTest(&ServerConfig{LogLevel: "info"})
 
-	_, err := SetConfigField("log_level", "debug")
+	_, err := config.setField("log_level", "debug")
 	if err != nil {
 		t.Fatalf("SetConfigField failed: %v", err)
 	}
@@ -165,17 +165,17 @@ func TestSetConfigFieldString(t *testing.T) {
 }
 
 func TestSetConfigFieldUnknown(t *testing.T) {
-	_, err := SetConfigField("nonexistent_field", 123)
+	_, err := config.setField("nonexistent_field", 123)
 	if err == nil {
 		t.Error("expected error for unknown field")
 	}
 }
 
 func TestSetConfigFieldRejectsHiddenAndReadonly(t *testing.T) {
-	if _, err := SetConfigField("admin_pass", "secret"); err == nil {
+	if _, err := config.setField("admin_pass", "secret"); err == nil {
 		t.Error("expected error for hidden field")
 	}
-	if _, err := SetConfigField("db_type", "mysql"); err == nil {
+	if _, err := config.setField("db_type", "mysql"); err == nil {
 		t.Error("expected error for readonly field")
 	}
 }

@@ -172,11 +172,8 @@ func (m *Manager) heartbeat(ctx context.Context) {
 		if m.draining.Load() {
 			status = "draining"
 		}
-		info := m.NodeInfo()
 		node := &dbdata.ClusterNode{
 			NodeID:        m.NodeID(),
-			Name:          info.Name,
-			AdminAddr:     info.AdminAddr,
 			Version:       base.Version(),
 			Status:        status,
 			LastSeen:      time.Now().Unix(),
@@ -186,7 +183,7 @@ func (m *Manager) heartbeat(ctx context.Context) {
 			ConfigHash:    m.indexer.ConfigHash(),
 		}
 		node.DatabaseID = m.DatabaseID()
-		if err := dbdata.ClusterNodes.Save(node); err != nil {
+		if err := dbdata.ClusterNodes.SaveHeartbeat(node); err != nil {
 			base.Warn("集群节点心跳失败:", err)
 		}
 		cutoff := time.Now().Add(-3 * interval).Unix()
@@ -219,14 +216,24 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 	}
 	req.NodeID = m.NodeID()
 
-	payload := string(req.Payload)
-	if payload == "" {
-		payload = "{}"
+	existing, err := dbdata.ClusterCommands.GetByID(req.RequestID)
+	if err != nil || existing == nil || existing.Id == 0 {
+		return errors.New("操作记录不存在")
 	}
-	_, _, err := dbdata.ClusterCommands.Create(req.RequestID, m.NodeID(), req.Action, payload, 5*time.Minute)
-	if err != nil {
-		return err
+	if !strings.EqualFold(existing.NodeID, m.NodeID()) {
+		return errors.New("操作记录目标节点不匹配")
 	}
+	if req.Action != "" && !strings.EqualFold(req.Action, existing.CommandType) {
+		return errors.New("操作类型与记录不一致")
+	}
+	if len(req.Payload) > 0 && string(req.Payload) != existing.Payload {
+		return errors.New("操作内容与记录不一致")
+	}
+	recordPayload := existing.Payload
+	if recordPayload == "" {
+		recordPayload = "{}"
+	}
+
 	claimed, existing, err := dbdata.ClusterCommands.Claim(req.RequestID)
 	if err != nil {
 		return err
@@ -244,12 +251,12 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 
 	// 重启/升级会替换进程，成功后没有机会回写状态
 	// 先写 done；动作实际失败时再由 err 分支改成 failed
-	execAction := req.Action == "restart_node" || req.Action == "upgrade_node"
+	execAction := existing.CommandType == "restart_node" || existing.CommandType == "upgrade_node"
 	if execAction {
 		_ = dbdata.ClusterCommands.UpdateStatusByID(req.RequestID, "done", "")
 	}
 
-	err = m.executeOperationPayload(ctx, req.Action, req.Payload)
+	err = m.executeOperationPayload(ctx, existing.CommandType, []byte(recordPayload))
 	if err != nil {
 		_ = dbdata.ClusterCommands.UpdateStatusByID(req.RequestID, "failed", err.Error())
 		return err

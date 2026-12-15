@@ -24,6 +24,7 @@ func setupUserAuthTest(t *testing.T) {
 		c.DbType = "sqlite3"
 		c.DbSource = tmpDb
 	})
+	ResetTestDB()
 	initDb()
 	t.Cleanup(func() { getDB().Engine().Close() })
 }
