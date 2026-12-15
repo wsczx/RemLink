@@ -24,6 +24,7 @@ type NodeActions interface {
 type Manager struct {
 	nodeIDMu      sync.RWMutex
 	nodeID        string
+	bootTime      int64
 	sessions      *session.SessionManager
 	indexer       *SessionIndexer
 	locks         *auth.LockManager
@@ -42,7 +43,7 @@ func NewManager(nodeID string, sessions *session.SessionManager) *Manager {
 	if strings.TrimSpace(nodeID) == "" {
 		nodeID = "local"
 	}
-	m := &Manager{nodeID: nodeID, sessions: sessions}
+	m := &Manager{nodeID: nodeID, sessions: sessions, bootTime: time.Now().Unix()}
 	m.indexer = NewSessionIndexer(nodeID, sessions)
 	return m
 }
@@ -172,10 +173,6 @@ func (m *Manager) heartbeat(ctx context.Context) {
 			status = "draining"
 		}
 		info := m.NodeInfo()
-		bootTime := time.Now().Unix()
-		if old, err := dbdata.ClusterNodes.Get("node_id", m.NodeID()); err == nil && old != nil && old.BootTime > 0 {
-			bootTime = old.BootTime
-		}
 		node := &dbdata.ClusterNode{
 			NodeID:        m.NodeID(),
 			Name:          info.Name,
@@ -183,7 +180,7 @@ func (m *Manager) heartbeat(ctx context.Context) {
 			Version:       base.Version(),
 			Status:        status,
 			LastSeen:      time.Now().Unix(),
-			BootTime:      bootTime,
+			BootTime:      m.bootTime,
 			NeedsRestart:  m.configBehind(),
 			ConfigVersion: m.indexer.ConfigRevision(),
 			ConfigHash:    m.indexer.ConfigHash(),

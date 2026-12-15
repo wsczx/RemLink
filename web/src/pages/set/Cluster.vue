@@ -247,17 +247,25 @@ export default {
     },
     load(silent) {
       if (!silent) this.loading = true;
-      Promise.all([
-        axios.get("/cluster/status"),
-        axios.get("/cluster/nodes"),
-        axios.get("/cluster/overview"),
-        axios.get("/cluster/commands"),
-      ]).then(([statusResp, nodesResp, overviewResp, commandsResp]) => {
+      axios.get("/cluster/status").then(statusResp => {
         this.status = statusResp.data.data || {};
-        this.nodes = (nodesResp.data.data && nodesResp.data.data.datas) || [];
-        this.overview = overviewResp.data.data || {};
-        this.commands = (commandsResp.data.data && commandsResp.data.data.datas) || [];
-        this.updatedAt = this.nowLabel();
+        if (!this.status.enabled) {
+          this.nodes = [];
+          this.overview = {};
+          this.commands = [];
+          this.updatedAt = this.nowLabel();
+          return null;
+        }
+        return Promise.all([
+          axios.get("/cluster/nodes"),
+          axios.get("/cluster/overview"),
+          axios.get("/cluster/commands"),
+        ]).then(([nodesResp, overviewResp, commandsResp]) => {
+          this.nodes = (nodesResp.data.data && nodesResp.data.data.datas) || [];
+          this.overview = overviewResp.data.data || {};
+          this.commands = (commandsResp.data.data && commandsResp.data.data.datas) || [];
+          this.updatedAt = this.nowLabel();
+        });
       }).catch(() => {
         if (!silent) this.$message.error("集群状态加载失败");
       }).finally(() => {
