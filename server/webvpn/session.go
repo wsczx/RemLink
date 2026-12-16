@@ -146,10 +146,12 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 				} else {
 					token, err := m.Issue(w, r, user, 0)
 					if err == nil {
-						// JWT 本身不可变；兑换成功后吊销其 jti，防止复制的 grant 重放
-						m.tokens.RevokeToken(grantValue)
-						m.ClearGrantCookie(w, r)
-						return token, user, true
+						// 仅首次吊销成功才签发会话
+						if m.tokens.RevokeToken(grantValue) {
+							m.ClearGrantCookie(w, r)
+							return token, user, true
+						}
+						// 并发：吊销已发生，丢弃本次签发的 token
 					}
 				}
 			}
