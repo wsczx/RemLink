@@ -2,6 +2,7 @@ package webvpn
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,12 @@ func TestPathAllowedRejectsDotSegment(t *testing.T) {
 	ast.False(pathAllowed("/api/./admin", "/api"), "含 . 的路径必须拒绝")
 	ast.False(pathAllowed("/../etc", "/"), "根前缀同样必须拒绝 ..")
 	ast.False(pathAllowed("/..", "/api"), "越出根目录必须拒绝")
+
+	for _, raw := range []string{"/api/%2e%2e/admin", "/api/%2E%2E%2fadmin", "/api/%5cadmin"} {
+		u, err := url.Parse(raw)
+		ast.NoError(err)
+		ast.False(pathAllowed(u.Path, "/api"), "编码后的遍历路径必须拒绝: "+raw)
+	}
 
 	ast.True(pathAllowed("/api", "/api"))
 	ast.True(pathAllowed("/api/", "/api"), "尾部斜杠应放行")
