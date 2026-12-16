@@ -3,13 +3,13 @@ package dbdata
 import "github.com/wsczx/remlink/session"
 
 // 会话审计投递
-type SessionAudit struct{ logs *UserActLogProcess }
+type SessionAudit struct{ logs *UserActLogs }
 
-func newSessionAudit(stores *Stores) *SessionAudit {
-	if stores == nil {
-		return &SessionAudit{logs: UserActLogIns}
+func newSessionAudit(db *DB) *SessionAudit {
+	if db == nil {
+		return &SessionAudit{}
 	}
-	return &SessionAudit{logs: stores.UserActLogs}
+	return &SessionAudit{logs: db.UserActLogs}
 }
 
 func (s SessionAudit) Emit(log session.ActLog, userAgent string) {

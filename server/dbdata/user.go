@@ -13,19 +13,19 @@ import (
 )
 
 // 用户与设备映射的存储入口
-type UserStore struct{ *table[User] }
+type Users struct{ *table[User] }
 
 // 按条件分页查询
-func (st *UserStore) FindPage(page, pageSize int, where string, args ...any) ([]User, int, error) {
+func (st *Users) FindPage(page, pageSize int, where string, args ...any) ([]User, int, error) {
 	var dest []User
 	var count int
 	var err error
 	if where != "" {
-		count = st.database().CountWhere(&User{}, where, args...)
-		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+		count = st.engine().CountWhere(&User{}, where, args...)
+		err = st.engine().FindWhere(&dest, pageSize, page, where, args...)
 	} else {
-		count = st.database().Count(&User{})
-		err = st.database().Find(&dest, pageSize, page)
+		count = st.engine().Count(&User{})
+		err = st.engine().Find(&dest, pageSize, page)
 	}
 	if dest == nil {
 		dest = []User{}
@@ -33,12 +33,9 @@ func (st *UserStore) FindPage(page, pageSize int, where string, args ...any) ([]
 	return dest, count, err
 }
 
-// 用户与设备映射的存储入口实例，由 SetDB 注入持久化实现
-var Users *UserStore
-
 // 创建绑定指定 DB 的存储入口
-func NewUserStore(db *DB) *UserStore {
-	return &UserStore{table: &table[User]{db: db}}
+func NewUsers(db *DB) *Users {
+	return &Users{table: &table[User]{db: db}}
 }
 
 func (u *User) IsExpired() bool {
@@ -83,7 +80,7 @@ func (u *User) ToAuthInfo() *auth.UserInfo {
 	}
 }
 
-func (st *UserStore) SetUser(v *User) error {
+func (st *Users) SetUser(v *User) error {
 	var err error
 	if v.Username == "" || len(v.Groups) == 0 {
 		return errors.New("用户名或组错误")
@@ -101,7 +98,7 @@ func (st *UserStore) SetUser(v *User) error {
 	}
 
 	ng := []string{}
-	groups := Groups.GetGroupNames()
+	groups := st.db.Groups.GetGroupNames()
 	for _, g := range v.Groups {
 		if slices.Contains(groups, g) {
 			ng = append(ng, g)
@@ -114,7 +111,7 @@ func (st *UserStore) SetUser(v *User) error {
 
 	if v.PolicyId > 0 {
 		var policy Policy
-		if err := st.database().Get("Id", v.PolicyId, &policy); err != nil {
+		if err := st.engine().Get("Id", v.PolicyId, &policy); err != nil {
 			return errors.New("引用的策略不存在")
 		}
 		if policy.Status != 1 {
@@ -124,7 +121,7 @@ func (st *UserStore) SetUser(v *User) error {
 
 	// 检查用户名是否重复
 	var exist User
-	err = st.database().Get("Username", v.Username, &exist)
+	err = st.engine().Get("Username", v.Username, &exist)
 	if err == nil {
 		if v.Id == 0 || exist.Id != v.Id {
 			return errors.New("用户名已存在")
@@ -132,7 +129,7 @@ func (st *UserStore) SetUser(v *User) error {
 	}
 
 	var old User
-	isUpdate := v.Id > 0 && st.database().Get("Id", v.Id, &old) == nil
+	isUpdate := v.Id > 0 && st.engine().Get("Id", v.Id, &old) == nil
 
 	if isUpdate {
 		v.TrafficUsed = old.TrafficUsed
@@ -145,18 +142,18 @@ func (st *UserStore) SetUser(v *User) error {
 
 	v.UpdatedAt = time.Now()
 	if v.Id > 0 {
-		err = st.database().Save(v)
+		err = st.engine().Save(v)
 	} else {
-		err = st.database().Insert(v)
+		err = st.engine().Insert(v)
 	}
 
 	return err
 }
 
 // 从所有用户的组列表中移除已删除的组
-func (st *UserStore) RemoveGroupFromUsers(groupName string) error {
+func (st *Users) RemoveGroupFromUsers(groupName string) error {
 	var users []User
-	if err := st.database().Find(&users, 0, 0); err != nil {
+	if err := st.engine().Find(&users, 0, 0); err != nil {
 		return err
 	}
 	for i := range users {
@@ -166,7 +163,7 @@ func (st *UserStore) RemoveGroupFromUsers(groupName string) error {
 		if idx := slices.Index(users[i].Groups, groupName); idx >= 0 {
 			users[i].Groups = slices.Delete(users[i].Groups, idx, idx+1)
 		}
-		if err := st.database().Save(&users[i]); err != nil {
+		if err := st.engine().Save(&users[i]); err != nil {
 			return err
 		}
 	}
@@ -174,7 +171,7 @@ func (st *UserStore) RemoveGroupFromUsers(groupName string) error {
 }
 
 // 返回所有"Groups 字段包含 groups 中任一组名"的用户
-func (st *UserStore) InGroups(groups []string) ([]User, error) {
+func (st *Users) InGroups(groups []string) ([]User, error) {
 	if len(groups) == 0 {
 		return nil, nil
 	}
@@ -183,7 +180,7 @@ func (st *UserStore) InGroups(groups []string) ([]User, error) {
 		want[g] = true
 	}
 	var allUsers []User
-	if err := st.database().Find(&allUsers, 0, 0); err != nil {
+	if err := st.engine().Find(&allUsers, 0, 0); err != nil {
 		return nil, err
 	}
 	var matched []User
@@ -210,10 +207,10 @@ type UserStats struct {
 // 在不分页、不全量加载对象的前提下，对当前筛选条件做聚合统计
 // 用 SQL 的 COUNT + CASE WHEN 在数据库侧完成统计，避免把全表用户载入内存
 // 外部用户 = 所有非本地用户类型（ldap/radius/wxwork/dingtalk/feishu/external 均算外部）
-func (st *UserStore) StatsWhere(where string, args ...any) (UserStats, error) {
+func (st *Users) StatsWhere(where string, args ...any) (UserStats, error) {
 	var s UserStats
-	t := QuoteIdent("type")
-	u := QuoteIdent("user")
+	t := st.engine().QuoteIdent("type")
+	u := st.engine().QuoteIdent("user")
 	sql := fmt.Sprintf(`SELECT
 		COUNT(*) AS total,
 		SUM(CASE WHEN %s = 'local' THEN 1 ELSE 0 END) AS local,
@@ -225,24 +222,24 @@ func (st *UserStore) StatsWhere(where string, args ...any) (UserStats, error) {
 	if where != "" {
 		sql += " WHERE " + where
 	}
-	if _, err := st.database().Engine().SQL(sql, args...).Get(&s); err != nil {
+	if _, err := st.sql().SQL(sql, args...).Get(&s); err != nil {
 		return s, err
 	}
 	return s, nil
 }
 
 // 返回引用了指定策略的用户数量
-func (st *UserStore) CountByPolicy(policyId int) int {
-	return st.database().CountWhere(&User{}, "policy_id=?", policyId)
+func (st *Users) CountByPolicy(policyId int) int {
+	return st.engine().CountWhere(&User{}, "policy_id=?", policyId)
 }
 
 // 按 ID 加载用户
-func (st *UserStore) FindByID(id int, dest *User) error {
-	return st.database().Get("Id", id, dest)
+func (st *Users) FindByID(id int, dest *User) error {
+	return st.engine().Get("Id", id, dest)
 }
 
 // 按 ID 加载用户，返回指针
-func (st *UserStore) GetByID(id int) (*User, error) {
+func (st *Users) GetByID(id int) (*User, error) {
 	var u User
 	if err := st.FindByID(id, &u); err != nil {
 		return nil, err
@@ -251,27 +248,27 @@ func (st *UserStore) GetByID(id int) (*User, error) {
 }
 
 // 按用户名加载用户
-func (st *UserStore) GetByUsername(name string, dest *User) error {
-	return st.database().Get("Username", name, dest)
+func (st *Users) GetByUsername(name string, dest *User) error {
+	return st.engine().Get("Username", name, dest)
 }
 
 // 按手机号加载用户
-func (st *UserStore) GetByPhone(phone string, dest *User) error {
-	return st.database().Get("Phone", phone, dest)
+func (st *Users) GetByPhone(phone string, dest *User) error {
+	return st.engine().Get("Phone", phone, dest)
 }
 
 // 返回全量用户列表
-func (st *UserStore) FindAll(dest *[]User) error {
-	return st.database().Find(dest, 0, 0)
+func (st *Users) FindAll(dest *[]User) error {
+	return st.engine().Find(dest, 0, 0)
 }
 
 // 返回用户总行数
-func (st *UserStore) Count() int {
-	return st.database().Count(&User{})
+func (st *Users) Count() int {
+	return st.engine().Count(&User{})
 }
 
 // 批量把用户改挂到指定策略
-func (st *UserStore) SetPolicy(ids []int, policyID int) (int, error) {
+func (st *Users) SetPolicy(ids []int, policyID int) (int, error) {
 	count := 0
 	for _, id := range ids {
 		u, err := st.GetByID(id)
@@ -288,7 +285,7 @@ func (st *UserStore) SetPolicy(ids []int, policyID int) (int, error) {
 }
 
 // 批量把当前引用指定策略的用户移出该策略
-func (st *UserStore) ClearPolicy(ids []int, policyID int) (int, error) {
+func (st *Users) ClearPolicy(ids []int, policyID int) (int, error) {
 	count := 0
 	for _, id := range ids {
 		u, err := st.GetByID(id)
@@ -304,55 +301,55 @@ func (st *UserStore) ClearPolicy(ids []int, policyID int) (int, error) {
 	return count, nil
 }
 
-func (st *UserStore) ResetUserTraffic(username string) error {
-	_, err := st.engine().Where("username=?", username).
-		Cols("traffic_used", "traffic_reset_at").
-		Update(&User{})
+func (st *Users) ResetUserTraffic(username string) error {
+	_, err := st.UpdateColumns("username=?", []string{"traffic_used", "traffic_reset_at"}, &User{}, username)
 	return err
 }
-func (st *UserStore) ByIDs(ids []int) ([]User, error) {
-	var users []User
-	if err := st.engine().In("id", ids).Find(&users); err != nil {
+func (st *Users) ByIDs(ids []int) ([]User, error) {
+	users, err := st.FindIn("id", ids)
+	if err != nil {
 		return nil, err
 	}
 	return users, nil
 }
 
 // 批量插入用户记录
-func (st *UserStore) InsertBatch(v any) error {
-	_, err := st.engine().Insert(v)
-	return err
+func (st *Users) InsertBatch(v any) error {
+	return st.engine().InsertBatch(v)
+}
+
+// 插入单条用户记录
+func (st *Users) Insert(u *User) error {
+	return st.engine().Insert(u)
+}
+
+// 保存用户记录（新增或更新）
+func (st *Users) Save(u *User) error {
+	return st.engine().Save(u)
 }
 
 // 按主键删除记录
-func (st *UserStore) Delete(id int) error {
-	_, err := st.engine().ID(id).Delete(&User{})
-	return err
+func (st *Users) Delete(id int) error {
+	return st.engine().Delete(&User{Id: id})
 }
 
-func (st *UserStore) DeleteUsers(ids []int) (int64, error) {
-	return st.engine().In("id", ids).Delete(&User{})
+func (st *Users) DeleteUsers(ids []int) (int64, error) {
+	return st.engine().DeleteWhere(&User{}, "id IN (?)", ids)
 }
 
 // 更新密码并清除强制改密标记
-func (st *UserStore) UpdatePassword(username, hashed string) error {
-	_, err := st.engine().Where("username = ?", username).
-		Cols("pin_code", "change_pwd").
-		Update(&User{PinCode: hashed, ForcePwd: false})
+func (st *Users) UpdatePassword(username, hashed string) error {
+	_, err := st.UpdateColumns("username = ?", []string{"pin_code", "change_pwd"}, &User{PinCode: hashed, ForcePwd: false}, username)
 	return err
 }
 
 // 重置二次验证密钥并启用二次验证
-func (st *UserStore) ResetOTP(username, secret string) error {
-	_, err := st.engine().Where("username = ?", username).
-		Cols("otp_secret", "disable_otp").
-		Update(&User{OtpSecret: secret, DisableOtp: false})
+func (st *Users) ResetOTP(username, secret string) error {
+	_, err := st.UpdateColumns("username = ?", []string{"otp_secret", "disable_otp"}, &User{OtpSecret: secret, DisableOtp: false}, username)
 	return err
 }
 
-func (st *UserStore) SetForcePwd(username string, force bool) error {
-	_, err := st.engine().Where("username = ?", username).
-		Cols("change_pwd").
-		Update(&User{ForcePwd: force})
+func (st *Users) SetForcePwd(username string, force bool) error {
+	_, err := st.UpdateColumns("username = ?", []string{"change_pwd"}, &User{ForcePwd: force}, username)
 	return err
 }

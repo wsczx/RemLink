@@ -14,9 +14,7 @@ import (
 func (a *Api) SetAuditList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
-	var datas []dbdata.AccessAudit
-	session := a.Audits.GetAuditSession(r.Form)
-	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
+	datas, count, err := a.DB.Audits.Search(r.Form, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -30,7 +28,7 @@ func (a *Api) SetAuditList(w http.ResponseWriter, r *http.Request) {
 	for _, d := range datas {
 		names = append(names, d.Username)
 	}
-	nickMap := a.Users.NicknameMap(names)
+	nickMap := a.DB.Users.NicknameMap(names)
 	for i := range datas {
 		datas[i].Nickname = nickMap[datas[i].Username]
 	}
@@ -60,10 +58,8 @@ type accessAuditExportRow struct {
 
 func (a *Api) SetAuditExport(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	var datas []dbdata.AccessAudit
 	maxNum := 1000000
-	session := a.Audits.GetAuditSession(r.Form)
-	count, err := dbdata.FindAndCount(session, &datas, maxNum, 0)
+	datas, count, err := a.DB.Audits.Search(r.Form, maxNum, 0)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -76,7 +72,7 @@ func (a *Api) SetAuditExport(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "你导出的数据量超过100万条，请调整搜索条件，再导出")
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", "审计日志导出", "导出了访问审计日志("+r.FormValue("search")+")", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "审计日志导出", "导出了访问审计日志("+r.FormValue("search")+")", r.RemoteAddr)
 	rows := make([]accessAuditExportRow, 0, len(datas))
 	for _, audit := range datas {
 		rows = append(rows, accessAuditExportRow{
@@ -129,9 +125,7 @@ func auditAccessProtocolName(protocol, accessProto uint8) string {
 func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
-	var datas []dbdata.UserActLog
-	session := a.UserActLogs.GetSession(r.Form)
-	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
+	datas, count, err := a.DB.UserActLogs.Search(r.Form, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -145,7 +139,7 @@ func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 	for _, d := range datas {
 		names = append(names, d.Username)
 	}
-	nickMap := a.Users.NicknameMap(names)
+	nickMap := a.DB.Users.NicknameMap(names)
 	for i := range datas {
 		datas[i].Nickname = nickMap[datas[i].Username]
 	}
@@ -154,9 +148,9 @@ func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 		"count":     count,
 		"page_size": dbdata.PageSize,
 		"datas":     datas,
-		"statusOps": a.UserActLogs.GetStatusOpsWithTag(),
-		"osOps":     a.UserActLogs.OsOps,
-		"clientOps": a.UserActLogs.ClientOps,
+		"statusOps": a.DB.UserActLogs.GetStatusOpsWithTag(),
+		"osOps":     a.DB.UserActLogs.OsOps,
+		"clientOps": a.DB.UserActLogs.ClientOps,
 	}
 
 	RespSuccess(w, data)
@@ -166,9 +160,7 @@ func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 func (a *Api) AdminOpLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
-	var datas []dbdata.AdminOpLog
-	session := a.AdminLogs.GetAdminOpLogSession(r.Form)
-	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
+	datas, count, err := a.DB.AdminLogs.Search(r.Form, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
