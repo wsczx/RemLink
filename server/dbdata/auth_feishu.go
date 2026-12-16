@@ -21,7 +21,7 @@ func (a *AuthFeishu) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("获取飞书 access_token 失败: %w", err)
 	}
 
-	needOTP := Groups.HasAuthType(g.AuthProfile, "otp")
+	needOTP := a.db.Groups.HasAuthType(g.AuthProfile, "otp")
 	blocked := a.ParseBlockedUserIDs()
 	isBlocked := func(id string) bool { return a.CheckUserID(id, blocked) != nil }
 
@@ -98,26 +98,26 @@ func (a *AuthFeishu) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("飞书拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
-	return syncExternalUsers(a.db, g, "feishu", "飞书", remote, needOTP, isBlocked, false)
+	return syncUsers(a.db.Users, g, "feishu", "飞书", remote, needOTP, isBlocked, false)
 }
 
 // 从组的 AuthProfile 中获取飞书认证配置
-func (st *GroupStore) GetAuthFeishu(groupName string) (*AuthFeishu, error) {
+func (st *Groups) GetAuthFeishu(groupName string) (*AuthFeishu, error) {
 	groupData := &Group{}
-	if err := st.database().Get("Name", groupName, groupData); err != nil {
+	if err := st.engine().Get("Name", groupName, groupData); err != nil {
 		return nil, fmt.Errorf("用户组错误: %w", err)
 	}
 	return st.ResolveFeishuConfig(groupData)
 }
 
 // 从 Group 的 AuthProfile 解析飞书配置
-func (st *GroupStore) ResolveFeishuConfig(g *Group) (*AuthFeishu, error) {
-	cfg, err := resolveProviderConfigMap(g, "feishu", "飞书")
+func (st *Groups) ResolveFeishuConfig(g *Group) (*AuthFeishu, error) {
+	cfg, err := resolveProviderConfig(st.db, g, "feishu", "飞书")
 	if err != nil {
 		return nil, err
 	}
 
-	result := &AuthFeishu{db: st.database()}
+	result := &AuthFeishu{db: st.db}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.FeishuConfig); err != nil {
 		return nil, err
 	}
@@ -128,11 +128,11 @@ func (st *GroupStore) ResolveFeishuConfig(g *Group) (*AuthFeishu, error) {
 }
 
 // 同步所有飞书认证源用户（按各飞书认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncFeishuUsers() []string {
-	return syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *Groups) SyncFeishuUsers() []string {
+	return syncSourceUsers(st.db, syncSource{
 		authType: "feishu",
 		name:     "飞书",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
+		resolve: func(g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveFeishuConfig(g)
 			if err != nil {
 				return false, nil, err

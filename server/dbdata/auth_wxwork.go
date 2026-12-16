@@ -20,7 +20,7 @@ func (a *AuthWXwork) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("获取企微 access_token 失败: %w", err)
 	}
 
-	needOTP := Groups.HasAuthType(g.AuthProfile, "otp")
+	needOTP := a.db.Groups.HasAuthType(g.AuthProfile, "otp")
 	blocked := a.ParseBlockedUserIDs()
 	isBlocked := func(id string) bool { return a.CheckUserID(id, blocked) }
 
@@ -69,26 +69,26 @@ func (a *AuthWXwork) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("企微拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
-	return syncExternalUsers(a.db, g, "wxwork", "企微", remote, needOTP, isBlocked, false)
+	return syncUsers(a.db.Users, g, "wxwork", "企微", remote, needOTP, isBlocked, false)
 }
 
 // 从组的 AuthProfile 中获取企微认证配置
-func (st *GroupStore) GetAuthWework(groupName string) (*AuthWXwork, error) {
+func (st *Groups) GetAuthWework(groupName string) (*AuthWXwork, error) {
 	groupData := &Group{}
-	if err := st.database().Get("Name", groupName, groupData); err != nil {
+	if err := st.engine().Get("Name", groupName, groupData); err != nil {
 		return nil, fmt.Errorf("用户组错误: %w", err)
 	}
 	return st.ResolveWxworkConfig(groupData)
 }
 
 // 从 Group 的 AuthProfile 解析企微配置
-func (st *GroupStore) ResolveWxworkConfig(g *Group) (*AuthWXwork, error) {
-	cfg, err := resolveProviderConfigMap(g, "wxwork", "企微")
+func (st *Groups) ResolveWxworkConfig(g *Group) (*AuthWXwork, error) {
+	cfg, err := resolveProviderConfig(st.db, g, "wxwork", "企微")
 	if err != nil {
 		return nil, err
 	}
 
-	result := &AuthWXwork{db: st.database()}
+	result := &AuthWXwork{db: st.db}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.WXWorkConfig); err != nil {
 		return nil, err
 	}
@@ -99,11 +99,11 @@ func (st *GroupStore) ResolveWxworkConfig(g *Group) (*AuthWXwork, error) {
 }
 
 // 同步所有企业微信认证源用户（按各企微认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncWXworkUsers() []string {
-	return syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *Groups) SyncWXworkUsers() []string {
+	return syncSourceUsers(st.db, syncSource{
 		authType: "wxwork",
 		name:     "企微",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
+		resolve: func(g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveWxworkConfig(g)
 			if err != nil {
 				return false, nil, err
