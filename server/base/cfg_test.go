@@ -3,6 +3,7 @@ package base
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -244,6 +245,26 @@ func TestConfigMetasCoverServerConfig(t *testing.T) {
 		if _, ok := configMetas[name]; !ok {
 			t.Errorf("configMetas missing field %q", name)
 		}
+	}
+}
+
+func TestValidateJwtSecret(t *testing.T) {
+	orig := GetCfg()
+	defer SetCfgForTest(orig)
+
+	SetCfgForTest(&ServerConfig{JwtSecret: "secret"})
+	if err := ValidateJwtSecret(); err == nil {
+		t.Error("short jwt secret should be rejected")
+	}
+
+	SetCfgForTest(&ServerConfig{JwtSecret: strings.Repeat("a", 40)})
+	if err := ValidateJwtSecret(); err == nil {
+		t.Error("low entropy jwt secret should be rejected")
+	}
+
+	SetCfgForTest(&ServerConfig{JwtSecret: "Kq7!vT9#mZ2@rP5%sW8&nB3^dF6*hL1?"})
+	if err := ValidateJwtSecret(); err != nil {
+		t.Errorf("strong jwt secret should be accepted: %v", err)
 	}
 }
 

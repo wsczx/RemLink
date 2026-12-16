@@ -44,8 +44,7 @@ func TestSessionIndexerIgnoresAddedWithoutOnlineSession(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	o := NewSessionIndexer("node-a", session.NewSessionManager(nil), dbdata.NewClusterSessionStore(dbtest.DB()))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	o.Start(ctx)
 
 	o.Added("token-a")
@@ -74,8 +73,7 @@ func TestManagerStartDisabledDoesNothing(t *testing.T) {
 	cfg.ClusterMode = false
 	base.SetCfgForTest(&cfg)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	m := NewManager("node-local", session.NewSessionManager(nil), clusterTestStores())
 	require.NoError(t, m.Start(ctx))
 	defer m.Stop()
