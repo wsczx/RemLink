@@ -228,6 +228,7 @@ func (a *App) Start(ctx context.Context) error {
 		Policies:    policyStore,
 		Settings:    settingStore,
 		StatsInfo:   a.stores.StatsInfo,
+		UsersCache:  webvpn.Users(),
 	})
 	if err != nil {
 		return rollback(err)

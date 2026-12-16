@@ -13,10 +13,10 @@ type AuthDingtalk struct {
 }
 
 // 从钉钉同步用户到本地数据库
-func (a *AuthDingtalk) SaveUsers(g *Group) error {
+func (a *AuthDingtalk) SaveUsers(g *Group) ([]string, error) {
 	contactToken, err := a.GetContactToken()
 	if err != nil {
-		return fmt.Errorf("获取钉钉通讯录令牌失败: %w", err)
+		return nil, fmt.Errorf("获取钉钉通讯录令牌失败: %w", err)
 	}
 
 	needOTP := Groups.HasAuthType(g.AuthProfile, "otp")
@@ -41,7 +41,7 @@ func (a *AuthDingtalk) SaveUsers(g *Group) error {
 		base.Warn("钉钉未配置允许部门，同步权限范围内全部用户")
 		users, err := a.GetAllUsers(contactToken)
 		if err != nil {
-			return fmt.Errorf("获取钉钉全部用户失败: %w", err)
+			return nil, fmt.Errorf("获取钉钉全部用户失败: %w", err)
 		}
 		for _, u := range users {
 			if _, exists := remote[u.UserId]; !exists {
@@ -67,7 +67,7 @@ func (a *AuthDingtalk) SaveUsers(g *Group) error {
 		}
 	}
 	if len(remote) == 0 {
-		return fmt.Errorf("钉钉拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
+		return nil, fmt.Errorf("钉钉拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
 	return syncExternalUsers(a.db, g, "dingtalk", "钉钉", remote, needOTP, isBlocked, false)
@@ -100,11 +100,11 @@ func (st *GroupStore) ResolveDingtalkConfig(g *Group) (*AuthDingtalk, error) {
 }
 
 // 同步所有钉钉认证源用户（按各钉钉认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncDingtalkUsers() {
-	syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *GroupStore) SyncDingtalkUsers() []string {
+	return syncExternalUsersBySource(st.database(), extSyncSource{
 		authType: "dingtalk",
 		name:     "钉钉",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) error, error) {
+		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveDingtalkConfig(g)
 			if err != nil {
 				return false, nil, err

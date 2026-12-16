@@ -588,7 +588,7 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 		} else {
 			authLdap.EnableOtp = true
 			go func() {
-				if err := authLdap.SaveUsers(g); err != nil {
+				if _, err := authLdap.SaveUsers(g); err != nil {
 					base.Error("LDAP用户同步失败:", g.Name, err)
 				} else {
 					base.Info("LDAP用户同步成功:", g.Name)
@@ -603,7 +603,7 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 			base.Error("解析企微配置失败:", err)
 		} else {
 			go func() {
-				if err := authWx.SaveUsers(g); err != nil {
+				if _, err := authWx.SaveUsers(g); err != nil {
 					base.Error("企微用户同步失败:", g.Name, err)
 				} else {
 					base.Info("企微用户同步成功:", g.Name)
@@ -618,7 +618,7 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 			base.Error("解析飞书配置失败:", err)
 		} else {
 			go func() {
-				if err := authFs.SaveUsers(g); err != nil {
+				if _, err := authFs.SaveUsers(g); err != nil {
 					base.Error("飞书用户同步失败:", g.Name, err)
 				} else {
 					base.Info("飞书用户同步成功:", g.Name)
@@ -633,7 +633,7 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 			base.Error("解析钉钉配置失败:", err)
 		} else {
 			go func() {
-				if err := authDt.SaveUsers(g); err != nil {
+				if _, err := authDt.SaveUsers(g); err != nil {
 					base.Error("钉钉用户同步失败:", g.Name, err)
 				} else {
 					base.Info("钉钉用户同步成功:", g.Name)

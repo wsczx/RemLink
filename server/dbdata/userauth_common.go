@@ -1,7 +1,9 @@
 package dbdata
 
 import (
+	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 
 	"github.com/wsczx/remlink/pkg/utils"
@@ -26,115 +28,176 @@ type RemoteUser struct {
 // 拉取为空的检查由各源自行完成（各源判据不同）
 func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 	remote map[string]RemoteUser, needOTP bool,
-	isBlocked func(string) bool, fillEmptyOnly bool) error {
+	isBlocked func(string) bool, fillEmptyOnly bool) ([]string, error) {
 
-	syncedUsers := make(map[string]bool)
+	synced := make(map[string]struct{}, len(remote))
+	changed := make([]string, 0)
+	var errs []error
 	var added, updated, skipped int
+
 	for _, ru := range remote {
-		syncedUsers[ru.ID] = true
+		synced[ru.ID] = struct{}{}
+
 		if isBlocked != nil && isBlocked(ru.ID) {
 			base.Debug(sourceName, "同步跳过拒绝用户:", ru.ID)
 			skipped++
 			continue
 		}
 
-		newUser := &User{
-			Type:       userType,
-			Username:   ru.ID,
-			Nickname:   ru.Name,
-			Phone:      ru.Phone,
-			Email:      ru.Email,
-			Groups:     []string{g.Name},
-			DisableOtp: !needOTP,
-			OtpSecret:  gotp.RandomSecret(32),
-			SendEmail:  false,
-			Status:     1,
-		}
-
 		u := &User{}
-		if err := db.Get("username", ru.ID, u); err != nil {
-			if utils.CheckErrNotFound(err) {
-				if err := db.Insert(newUser); err != nil {
-					base.Error("新增"+sourceName+"用户失败", ru.ID, err)
-					continue
-				}
-				added++
+		err := db.Get("username", ru.ID, u)
+
+		if err != nil {
+			if !utils.CheckErrNotFound(err) {
+				errs = append(errs, fmt.Errorf("查询用户 %s: %w", ru.ID, err))
 				continue
 			}
-			base.Error("查询用户失败", ru.ID, err)
+
+			u = &User{
+				Type:       userType,
+				Username:   ru.ID,
+				Nickname:   ru.Name,
+				Phone:      ru.Phone,
+				Email:      ru.Email,
+				Groups:     []string{g.Name},
+				DisableOtp: !needOTP,
+				OtpSecret:  gotp.RandomSecret(32),
+				Status:     1,
+			}
+
+			if err := db.Insert(u); err != nil {
+				errs = append(errs, fmt.Errorf("新增用户 %s: %w", ru.ID, err))
+				continue
+			}
+
+			changed = append(changed, ru.ID)
+			added++
 			continue
 		}
+
 		if u.Type != userType {
 			base.Warn("已存在本地同名用户:", ru.ID)
 			skipped++
 			continue
 		}
-		// 更新现有用户字段
-		u.Nickname = ru.Name
-		u.DisableOtp = !needOTP
-		if u.OtpSecret == "" {
-			u.OtpSecret = gotp.RandomSecret(32)
+
+		// 只在实际发生变化时保存
+		modified := false
+
+		if u.Nickname != ru.Name {
+			u.Nickname = ru.Name
+			modified = true
 		}
+
+		if u.DisableOtp != !needOTP {
+			u.DisableOtp = !needOTP
+			modified = true
+		}
+
+		if needOTP && u.OtpSecret == "" {
+			u.OtpSecret = gotp.RandomSecret(32)
+			modified = true
+		}
+
 		if fillEmptyOnly {
-			if u.Email == "" {
+			if u.Email == "" && ru.Email != "" {
 				u.Email = ru.Email
+				modified = true
 			}
-			if u.Phone == "" {
+			if u.Phone == "" && ru.Phone != "" {
 				u.Phone = ru.Phone
+				modified = true
 			}
 		} else {
-			if ru.Email != "" {
+			if ru.Email != "" && u.Email != ru.Email {
 				u.Email = ru.Email
+				modified = true
 			}
-			if ru.Phone != "" {
+			if ru.Phone != "" && u.Phone != ru.Phone {
 				u.Phone = ru.Phone
+				modified = true
 			}
 		}
+
 		if !slices.Contains(u.Groups, g.Name) {
 			u.Groups = append(u.Groups, g.Name)
+			modified = true
 		}
-		if err := db.Save(u); err != nil {
-			base.Error("更新"+sourceName+"用户失败", u.Username, err)
-		} else {
-			updated++
-		}
-	}
-	base.Info(sourceName+"用户同步完成，组:", g.Name, " 新增:", added, " 更新:", updated, " 跳过:", skipped)
 
-	return cleanupAbsentExternalUsers(db, g, userType, sourceName, syncedUsers, isBlocked)
+		if !modified {
+			continue
+		}
+
+		if err := db.Save(u); err != nil {
+			errs = append(errs, fmt.Errorf("更新用户 %s: %w", ru.ID, err))
+			continue
+		}
+
+		changed = append(changed, ru.ID)
+		updated++
+	}
+
+	base.Info(sourceName+"用户同步完成，组:", g.Name,
+		" 新增:", added, " 更新:", updated, " 跳过:", skipped)
+
+	removed, err := cleanupAbsentExternalUsers(
+		db, g, userType, sourceName, synced, isBlocked,
+	)
+	if err != nil {
+		errs = append(errs, err)
+	}
+
+	return append(changed, removed...), errors.Join(errs...)
 }
 
 // 清理失联用户：从组中移除；无其他组时删除
-func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string, syncedUsers map[string]bool, isBlocked func(string) bool) error {
-	var localUsers []User
-	if err := db.FindWhere(&localUsers, 0, 0, "type = ?", userType); err != nil {
-		base.Error("查询本地"+sourceName+"用户失败:", err)
-		return fmt.Errorf("查询本地%s用户失败: %w", sourceName, err)
+func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string,
+	synced map[string]struct{}, isBlocked func(string) bool) ([]string, error) {
+
+	var users []User
+	changed := make([]string, 0)
+	var errs []error
+
+	if err := db.FindWhere(&users, 0, 0, "type = ?", userType); err != nil {
+		return nil, fmt.Errorf("查询本地%s用户失败: %w", sourceName, err)
 	}
-	for _, localUser := range localUsers {
-		if !slices.Contains(localUser.Groups, g.Name) {
+
+	for i := range users {
+		u := &users[i]
+
+		groupIndex := slices.Index(u.Groups, g.Name)
+		if groupIndex < 0 {
 			continue
 		}
-		if !syncedUsers[localUser.Username] || (isBlocked != nil && isBlocked(localUser.Username)) {
-			if i := slices.Index(localUser.Groups, g.Name); i >= 0 {
-				localUser.Groups = slices.Delete(localUser.Groups, i, i+1)
-			}
-			if len(localUser.Groups) == 0 {
-				if err := db.Delete(&localUser); err != nil {
-					base.Error("删除本地"+sourceName+"用户失败:", localUser.Username, err)
-				} else {
-					base.Info("成功删除本地"+sourceName+"用户:", localUser.Username)
-				}
-			} else {
-				if err := db.Save(&localUser); err != nil {
-					base.Error("更新用户组失败:", localUser.Username, err)
-				} else {
-					base.Info("成功从组 '"+g.Name+"' 移除用户:", localUser.Username)
-				}
-			}
+
+		_, exists := synced[u.Username]
+		blocked := isBlocked != nil && isBlocked(u.Username)
+
+		if exists && !blocked {
+			continue
 		}
+
+		u.Groups = slices.Delete(u.Groups, groupIndex, groupIndex+1)
+
+		if len(u.Groups) == 0 {
+			if err := db.Delete(u); err != nil {
+				errs = append(errs, fmt.Errorf("删除用户 %s: %w", u.Username, err))
+				continue
+			}
+			base.Info("成功删除本地"+sourceName+"用户:", u.Username)
+		} else {
+			if err := db.Save(u); err != nil {
+				errs = append(errs, fmt.Errorf("移除用户组 %s (%s): %w",
+					u.Username, g.Name, err))
+				continue
+			}
+			base.Info("成功从组 '"+g.Name+"' 移除用户:", u.Username)
+		}
+
+		changed = append(changed, u.Username)
 	}
-	return nil
+
+	return changed, errors.Join(errs...)
 }
 
 // 从组的 AuthProfile 中解析指定认证步骤的 Provider 配置
@@ -142,57 +205,83 @@ func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string, s
 func resolveProviderConfigMap(g *Group, stepType, name string) (map[string]any, error) {
 	profile, err := auth.ParseAuthProfile(g.AuthProfile)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("解析认证配置: %w", err)
 	}
+
 	for _, step := range profile.Step {
-		if step.Type == stepType {
-			if step.Provider == "" {
-				return nil, fmt.Errorf("%s步骤未设置 Provider", name)
-			}
-			resolved, err := Providers.ResolveConfig(step.Provider, stepType)
-			if err != nil {
-				return nil, fmt.Errorf("解析%s Provider %q: %w", name, step.Provider, err)
-			}
-			return resolved, nil
+		if step.Type != stepType {
+			continue
 		}
+		if step.Provider == "" {
+			return nil, fmt.Errorf("%s步骤未设置 Provider", name)
+		}
+
+		config, err := Providers.ResolveConfig(step.Provider, stepType)
+		if err != nil {
+			return nil, fmt.Errorf("解析%s Provider %q: %w", name, step.Provider, err)
+		}
+		return config, nil
 	}
+
 	return nil, fmt.Errorf("认证配置中未找到%s步骤", name)
 }
 
 // 外部认证源的同步入口描述（驱动 syncExternalUsersBySource）
 type extSyncSource struct {
-	authType string // 认证步骤类型
-	name     string // 中文源名（日志用）
-	// 解析配置，返回 (是否启用同步, 同步执行函数)
-	resolve func(db *DB, g *Group) (enabled bool, save func(*Group) error, err error)
+	authType string
+	name     string
+	resolve  func(db *DB, g *Group) (enabled bool, save func(*Group) ([]string, error), err error)
 }
 
-// 遍历所有组，对配置了该认证源且开启 sync_users 的组
-// 异步执行用户同步（四源共用）
-func syncExternalUsersBySource(db *DB, src extSyncSource) {
+func runExternalSync(db *DB, src extSyncSource, g *Group) (names []string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("同步 panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+
+	enabled, save, err := src.resolve(db, g)
+	if err != nil {
+		return nil, fmt.Errorf("解析配置: %w", err)
+	}
+	if !enabled {
+		return nil, nil
+	}
+	if save == nil {
+		return nil, fmt.Errorf("同步函数为空")
+	}
+
+	return save(g)
+}
+
+// 遍历所有组，对配置了该认证源且开启 sync_users 的组执行用户同步
+func syncExternalUsersBySource(db *DB, src extSyncSource) (changed []string) {
 	groups, err := Groups.GetAllGroups()
 	if err != nil {
 		base.Error("获取所有组失败:", err)
-		return
+		return nil
 	}
-	for _, g := range groups {
+
+	for i := range groups {
+		g := &groups[i]
+
 		if !Groups.HasAuthType(g.AuthProfile, src.authType) {
 			continue
 		}
-		enabled, save, err := src.resolve(db, &g)
+
+		names, err := runExternalSync(db, src, g)
 		if err != nil {
-			base.Error("解析"+src.name+"配置失败:", g.Name, err)
+			base.Error(src.name+"用户同步失败:", g.Name, err)
 			continue
 		}
-		if !enabled {
+
+		if len(names) == 0 {
 			continue
 		}
-		base.SafeGo(func() {
-			if err := save(&g); err != nil {
-				base.Error(src.name+"用户同步失败", g.Name, err)
-				return
-			}
-			base.Info(src.name+"用户组同步成功:", g.Name)
-		})
+
+		changed = append(changed, names...)
+		base.Info(src.name+"用户组同步成功:", g.Name)
 	}
+
+	return changed
 }

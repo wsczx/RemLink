@@ -14,16 +14,16 @@ type AuthLdap struct {
 }
 
 // 从 LDAP 同步用户到本地数据库
-func (a *AuthLdap) SaveUsers(g *Group) error {
+func (a *AuthLdap) SaveUsers(g *Group) ([]string, error) {
 	l, err := a.Connect()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer l.Close()
 
 	access, err := a.NewLDAPAccess(l)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	sr, err := a.SearchUsers(l, "", []string{
@@ -31,10 +31,10 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 		"userAccountControl", "accountExpires", "shadowExpire", a.SearchAttr,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(sr.Entries) == 0 {
-		return fmt.Errorf("LDAP 搜索到的用户列表为空（可能连接失败、base DN 配置错误或搜索权限不足），组: %s", g.Name)
+		return nil, fmt.Errorf("LDAP 搜索到的用户列表为空（可能连接失败、base DN 配置错误或搜索权限不足），组: %s", g.Name)
 	}
 
 	ldapPhone := func(entry *ldap.Entry) string {
@@ -65,7 +65,7 @@ func (a *AuthLdap) SaveUsers(g *Group) error {
 	}
 
 	if len(remote) == 0 {
-		return fmt.Errorf("LDAP 用户全部被筛选规则过滤，组: %s（请检查部门/组/用户配置）", g.Name)
+		return nil, fmt.Errorf("LDAP 用户全部被筛选规则过滤，组: %s（请检查部门/组/用户配置）", g.Name)
 	}
 	return syncExternalUsers(a.db, g, "ldap", "LDAP", remote, needOTP, nil, true)
 }
@@ -86,11 +86,11 @@ func (st *GroupStore) ResolveLdapConfig(g *Group) (*AuthLdap, error) {
 }
 
 // 同步所有 LDAP 认证源用户（按各 LDAP 认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncLdapUsers() {
-	syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *GroupStore) SyncLdapUsers() []string {
+	return syncExternalUsersBySource(st.database(), extSyncSource{
 		authType: "ldap",
 		name:     "LDAP",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) error, error) {
+		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveLdapConfig(g)
 			if err != nil {
 				return false, nil, err
