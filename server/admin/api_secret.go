@@ -10,7 +10,7 @@ import (
 // 返回加密状态
 func (a *Api) SecretStatus(w http.ResponseWriter, r *http.Request) {
 	enabled := security.IsEnabled()
-	dbEncrypted := a.Secrets.HasEncryptedData()
+	dbEncrypted := a.DB.Secrets.HasEncryptedData()
 	RespSuccess(w, map[string]any{
 		"enabled":      enabled,
 		"db_encrypted": dbEncrypted,
@@ -33,12 +33,12 @@ func (a *Api) SecretEnable(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, fmt.Errorf("生成密钥失败: %w", err))
 		return
 	}
-	stats, err := a.Secrets.EnableEncryption()
+	stats, err := a.DB.Secrets.EnableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("安全设置", "加密", "启用了敏感字段加密", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "加密", "启用了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"stats":    stats,
 		"key_path": security.KeyFilePath(),
@@ -66,16 +66,16 @@ func (a *Api) SecretUpload(w http.ResponseWriter, r *http.Request) {
 	restartMux.Lock()
 	defer restartMux.Unlock()
 
-	if err := a.Secrets.ImportEncryptionKey(req.Key); err != nil {
+	if err := a.DB.Secrets.ImportEncryptionKey(req.Key); err != nil {
 		RespError(w, RespInternalErr, fmt.Errorf("导入密钥失败: %w", err))
 		return
 	}
-	stats, err := a.Secrets.EnableEncryption()
+	stats, err := a.DB.Secrets.EnableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("安全设置", "加密", "上传密钥并启用了敏感字段加密", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "加密", "上传密钥并启用了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, stats)
 }
 
@@ -89,12 +89,12 @@ func (a *Api) SecretDisable(w http.ResponseWriter, r *http.Request) {
 	restartMux.Lock()
 	defer restartMux.Unlock()
 
-	stats, warnings, err := a.Secrets.DisableEncryption()
+	stats, warnings, err := a.DB.Secrets.DisableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("安全设置", "加密", "关闭了敏感字段加密", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "加密", "关闭了敏感字段加密", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"stats":    stats,
 		"warnings": warnings,

@@ -29,13 +29,13 @@ type ssoProvider struct {
 type SSOLoginDone func(w http.ResponseWriter, r *http.Request, pending *AuthSession, ssoType, username string) bool
 
 type SSOHandler struct {
-	providers     map[string]ssoProvider
+	ssoProviders  map[string]ssoProvider
 	callbacks     map[string]func(groupName string) (ssoCallback, error)
 	authSessions  *AuthSessionManager
 	loginFinisher SSOLoginDone
 	authSvc       *auth.Service
 	svc           *service.Service
-	providerStore *dbdata.ProviderStore
+	providers     *dbdata.Providers
 }
 
 func (h *SSOHandler) SetSSOLoginDone(f SSOLoginDone) {
@@ -44,7 +44,7 @@ func (h *SSOHandler) SetSSOLoginDone(f SSOLoginDone) {
 
 func NewSSOHandler(services Services) *SSOHandler {
 	return &SSOHandler{
-		providers: map[string]ssoProvider{
+		ssoProviders: map[string]ssoProvider{
 			"wxwork": {
 				callbackPath: "WXAuth",
 				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
@@ -99,10 +99,10 @@ func NewSSOHandler(services Services) *SSOHandler {
 				return &dingtalkSSOCallback{cfg: &cfg.DingtalkConfig}, nil
 			},
 		},
-		authSessions:  services.AuthSessions,
-		authSvc:       services.AuthSvc,
-		svc:           services.Service,
-		providerStore: services.Providers,
+		authSessions: services.AuthSessionManager,
+		authSvc:      services.AuthService,
+		svc:          services.Service,
+		providers:    services.DB.Providers,
 	}
 }
 
@@ -116,7 +116,7 @@ func ssoProviders() map[string]ssoProvider {
 }
 
 func (h *SSOHandler) BuildAuthURL(ssoType, groupName, redirectURI, state string) (string, error) {
-	p, ok := h.providers[ssoType]
+	p, ok := h.ssoProviders[ssoType]
 	if !ok {
 		return "", fmt.Errorf("不支持的 SSO 类型: %s", ssoType)
 	}
@@ -199,7 +199,7 @@ func (h *SSOHandler) finishSAMLOAuth(w http.ResponseWriter, r *http.Request, sta
 // 生成 SSO state、创建 pending 会话并跳转至厂商授权页
 // 回调路径前缀从 SSOHandler.providers 表按 ssoType 取得
 func (h *SSOHandler) Start(w http.ResponseWriter, r *http.Request, tgname, ssoType, redirect string) {
-	p, ok := h.providers[ssoType]
+	p, ok := h.ssoProviders[ssoType]
 	if !ok {
 		SAMLError(w, fmt.Errorf("不支持的 SSO 类型: %s", ssoType))
 		return

@@ -177,8 +177,7 @@ func (m *FakeDNSManager) EnsureChains() {
 		}
 	}
 	m.mu.RLock()
-	mappings := make(map[string]string, len(m.ipToRealIP))
-	maps.Copy(mappings, m.ipToRealIP)
+	mappings := maps.Clone(m.ipToRealIP)
 	m.mu.RUnlock()
 	for fakeIP, realIP := range mappings {
 		if err := m.fw.AddNatRule(fakeIP, realIP); err != nil {

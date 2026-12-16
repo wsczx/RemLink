@@ -45,7 +45,7 @@ func (a *Api) ClusterSyslogHistory(w http.ResponseWriter, r *http.Request) {
 		a.SyslogHistoryList(w, r)
 		return
 	}
-	node, err := a.ClusterNodeStore.Get("node_id", nodeID)
+	node, err := a.DB.ClusterNodes.Get("node_id", nodeID)
 	if err != nil || node == nil || strings.TrimSpace(node.AdminAddr) == "" {
 		RespError(w, RespParamErr, "目标节点不可达")
 		return
@@ -98,7 +98,7 @@ func (a *Api) ClusterNodeOptions(w http.ResponseWriter, r *http.Request) {
 		RespSuccess(w, map[string]any{"datas": []map[string]any{}})
 		return
 	}
-	nodes, err := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
+	nodes, err := a.DB.ClusterNodes.Alive(time.Now().Add(-15 * time.Second).Unix())
 	if err != nil {
 		nodes = []dbdata.ClusterNode{}
 	}
@@ -133,7 +133,7 @@ func (a *Api) ClusterSyslogWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "集群模式未启用", http.StatusServiceUnavailable)
 		return
 	}
-	node, err := a.ClusterNodeStore.Get("node_id", nodeID)
+	node, err := a.DB.ClusterNodes.Get("node_id", nodeID)
 	if err != nil || node == nil || strings.TrimSpace(node.AdminAddr) == "" {
 		http.Error(w, "目标节点不可达", http.StatusBadRequest)
 		return

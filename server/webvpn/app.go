@@ -18,8 +18,8 @@ type AppRecords interface {
 
 type AppStore struct{ records AppRecords }
 
-func NewAppStore() *AppStore {
-	return &AppStore{records: dbdata.WebVpn}
+func NewAppStore(records AppRecords) *AppStore {
+	return &AppStore{records: records}
 }
 
 // 注入应用数据来源

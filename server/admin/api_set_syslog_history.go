@@ -194,7 +194,7 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 	// 仅在首次打开某日日志时记一条审计，避免瀑布流滚动逐页刷审计
 	if page == 1 || lastPage {
 		detail := "级别=" + level + ", 关键字=" + keyword + ", 命中=" + strconv.Itoa(total)
-		a.AdminLogs.AdminLog("系统设置", "查看历史系统日志:"+date, detail, r.RemoteAddr)
+		a.DB.AdminLogs.AdminLog("系统设置", "查看历史系统日志:"+date, detail, r.RemoteAddr)
 	}
 
 	responsePage := page

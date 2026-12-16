@@ -173,9 +173,7 @@ func cloneAclRules(src []AclRule) []AclRule {
 	for i, v := range src {
 		dst[i] = v
 		if v.Ports != nil {
-			ports := make(map[uint16]int8, len(v.Ports))
-			maps.Copy(ports, v.Ports)
-			dst[i].Ports = ports
+			dst[i].Ports = maps.Clone(v.Ports)
 		}
 		if v.IpNet != nil {
 			ipNet := *v.IpNet

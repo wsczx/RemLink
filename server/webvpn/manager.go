@@ -16,15 +16,14 @@ type WebVPNManager struct {
 	audit   *AuditBatcher
 }
 
-func NewManager(tokens *jwt.TokenManager, users *dbdata.UserStore, records *dbdata.WebVpnStore) *WebVPNManager {
+func NewManager(tokens *jwt.TokenManager, users *dbdata.Users, records *dbdata.WebVpn) *WebVPNManager {
 	resolver := NewUserResolver(users)
 	m := &WebVPNManager{
-		apps:    NewAppStore(),
+		apps:    NewAppStore(records),
 		session: NewAuthSessions(tokens, resolver),
 		users:   resolver,
 		audit:   NewAuditBatcher(records.AddBatchAudit),
 	}
-	m.SetAppRecords(records)
 	return m
 }
 

@@ -23,7 +23,7 @@ func (a *Api) WebVpnAppList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, pageSize := parsePaging(r)
 
-	datas, count, err := a.WebVpn.AppList(pageSize, page, r.FormValue("name"))
+	datas, count, err := a.DB.WebVpn.AppList(pageSize, page, r.FormValue("name"))
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -40,7 +40,7 @@ func (a *Api) WebVpnAppDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var data dbdata.WebVpnApp
-	if err := a.WebVpn.GetApp(id, &data); err != nil {
+	if err := a.DB.WebVpn.GetApp(id, &data); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -75,7 +75,7 @@ func (a *Api) WebVpnAppSet(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("WebVPN应用管理", v.Name, "创建/修改了WebVPN应用", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("WebVPN应用管理", v.Name, "创建/修改了WebVPN应用", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -94,7 +94,7 @@ func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 	id := req.Id
 
 	app := &dbdata.WebVpnApp{}
-	if err := a.WebVpn.GetApp(id, app); err != nil {
+	if err := a.DB.WebVpn.GetApp(id, app); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -104,7 +104,7 @@ func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("WebVPN应用管理", app.Name, "删除了WebVPN应用", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("WebVPN应用管理", app.Name, "删除了WebVPN应用", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -125,7 +125,7 @@ func (a *Api) WebVpnAuditList(w http.ResponseWriter, r *http.Request) {
 		search.Date = []string{d, end}
 	}
 
-	datas, count, err := a.WebVpn.AuditList(pageSize, page, search)
+	datas, count, err := a.DB.WebVpn.AuditList(pageSize, page, search)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -149,7 +149,7 @@ func (a *Api) WebVpnSessionKick(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("WebVPN应用管理", req.Username, "踢出了该用户的所有WebVPN会话", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("WebVPN应用管理", req.Username, "踢出了该用户的所有WebVPN会话", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -170,7 +170,7 @@ func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var datas []dbdata.WebVpnAudit
-	count, err := a.WebVpn.AuditExportCount(search)
+	count, err := a.DB.WebVpn.AuditExportCount(search)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -183,12 +183,12 @@ func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "你导出的数据量超过100万条，请调整搜索条件，再导出")
 		return
 	}
-	datas, err = a.WebVpn.AuditExportList(search)
+	datas, err = a.DB.WebVpn.AuditExportList(search)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("WebVPN应用管理", "审计日志", "导出了WebVPN访问审计日志", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("WebVPN应用管理", "审计日志", "导出了WebVPN访问审计日志", r.RemoteAddr)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=webvpn_audit.csv")
 	gocsv.Marshal(datas, w)

@@ -140,8 +140,8 @@ func (h *SSOHandler) SAMLTest(w http.ResponseWriter, r *http.Request) {
 
 // 根据请求路径匹配启用的 wxwork 认证源的验证文件
 func (h *SSOHandler) WxworkVerifyFileByPath(path string) (string, bool) {
-	for _, name := range h.providerStore.NamesByType("wxwork") {
-		cfg, err := h.providerStore.ResolveConfig(name, "wxwork")
+	for _, name := range h.providers.NamesByType("wxwork") {
+		cfg, err := h.providers.ResolveConfig(name, "wxwork")
 		if err != nil {
 			continue
 		}

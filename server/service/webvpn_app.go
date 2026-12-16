@@ -7,11 +7,11 @@ func (s *Service) SaveWebVpnApp(app *dbdata.WebVpnApp) error {
 	var old dbdata.WebVpnApp
 	oldUsers, oldGroups := app.Users, app.Groups
 	if app.Id > 0 {
-		if err := s.webvpn.GetApp(app.Id, &old); err == nil {
+		if err := s.webVPNManager.GetApp(app.Id, &old); err == nil {
 			oldUsers, oldGroups = old.Users, old.Groups
 		}
 	}
-	if err := s.webvpn.SetApp(app); err != nil {
+	if err := s.webVPNManager.SetApp(app); err != nil {
 		return err
 	}
 	return s.revokeWebVpnAppUsers(oldUsers, oldGroups, app.Users, app.Groups)
@@ -20,10 +20,10 @@ func (s *Service) SaveWebVpnApp(app *dbdata.WebVpnApp) error {
 // 删除 WebVPN 应用并吊销原授权范围内的用户会话
 func (s *Service) DeleteWebVpnApp(id int) error {
 	var old dbdata.WebVpnApp
-	if err := s.webvpn.GetApp(id, &old); err != nil {
+	if err := s.webVPNManager.GetApp(id, &old); err != nil {
 		return err
 	}
-	if err := s.webvpn.DelApp(id); err != nil {
+	if err := s.webVPNManager.DelApp(id); err != nil {
 		return err
 	}
 	return s.revokeWebVpnAppUsers(old.Users, old.Groups, nil, nil)
@@ -55,9 +55,9 @@ func (s *Service) revokeWebVpnAppUsers(oldUsers, oldGroups, newUsers, newGroups 
 		if group == "" || keepGroups[group] {
 			continue
 		}
-		for _, username := range s.webvpn.UsernamesOfGroup(group) {
+		for _, username := range s.webVPNManager.UsernamesOfGroup(group) {
 			add(username)
 		}
 	}
-	return s.tokens.RevokeSubjects(usernames)
+	return s.tokenManager.RevokeSubjects(usernames)
 }

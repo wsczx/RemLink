@@ -27,7 +27,7 @@ func (s *Service) invalidatePolicySessions(policyID int) {
 	if err == nil {
 		for _, g := range groups {
 			if g.PolicyId == policyID {
-				s.sessions.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+				s.sessionManager.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
 			}
 		}
 	}
@@ -35,7 +35,7 @@ func (s *Service) invalidatePolicySessions(policyID int) {
 	if err := s.users.FindAll(&users); err == nil {
 		for _, u := range users {
 			if u.PolicyId == policyID {
-				s.sessions.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+				s.sessionManager.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
 			}
 		}
 	}
@@ -49,7 +49,7 @@ func (s *Service) ApplyGroupPolicy(ids []int, policyID int) (int, error) {
 	}
 	for _, id := range ids {
 		if g, err := s.groups.GetByID(id); err == nil {
-			s.sessions.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+			s.sessionManager.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
 		}
 	}
 	return count, nil
@@ -66,7 +66,7 @@ func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
 		return count, err
 	}
 	for _, u := range users {
-		s.sessions.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+		s.sessionManager.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
 	}
 	return count, nil
 }

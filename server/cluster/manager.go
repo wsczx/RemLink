@@ -26,11 +26,11 @@ type Manager struct {
 	nodeID          string
 	bootTime        int64
 	sessions        *session.SessionManager
-	clusterNodes    *dbdata.ClusterNodeStore
-	clusterCommands *dbdata.ClusterCommandStore
-	clusterLocks    *dbdata.ClusterLockStore
-	clusterConfigs  *dbdata.ClusterConfigStore
-	identities      *dbdata.ClusterIdentityStore
+	clusterNodes    *dbdata.ClusterNodes
+	clusterCommands *dbdata.ClusterCommands
+	clusterLocks    *dbdata.ClusterLocks
+	clusterConfigs  *dbdata.ClusterConfigs
+	identities      *dbdata.ClusterIdentities
 	indexer         *SessionIndexer
 	locks           *auth.LockManager
 	actions         NodeActions
@@ -45,33 +45,33 @@ type Manager struct {
 }
 
 type Tables struct {
-	Nodes      *dbdata.ClusterNodeStore
-	Commands   *dbdata.ClusterCommandStore
-	Locks      *dbdata.ClusterLockStore
-	Sessions   *dbdata.ClusterSessionStore
-	Configs    *dbdata.ClusterConfigStore
-	Identities *dbdata.ClusterIdentityStore
+	Nodes      *dbdata.ClusterNodes
+	Commands   *dbdata.ClusterCommands
+	Locks      *dbdata.ClusterLocks
+	Sessions   *dbdata.ClusterSessions
+	Configs    *dbdata.ClusterConfigs
+	Identities *dbdata.ClusterIdentities
 }
 
-func NewManager(nodeID string, sessions *session.SessionManager, stores Tables) *Manager {
+func NewManager(nodeID string, sessions *session.SessionManager, tables Tables) *Manager {
 	if strings.TrimSpace(nodeID) == "" {
 		nodeID = "local"
 	}
-	if stores.Nodes == nil || stores.Commands == nil || stores.Locks == nil || stores.Sessions == nil ||
-		stores.Configs == nil || stores.Identities == nil {
-		panic("cluster stores unbound")
+	if tables.Nodes == nil || tables.Commands == nil || tables.Locks == nil || tables.Sessions == nil ||
+		tables.Configs == nil || tables.Identities == nil {
+		panic("cluster tables unbound")
 	}
 	m := &Manager{
 		nodeID:          nodeID,
 		sessions:        sessions,
-		clusterNodes:    stores.Nodes,
-		clusterCommands: stores.Commands,
-		clusterLocks:    stores.Locks,
-		clusterConfigs:  stores.Configs,
-		identities:      stores.Identities,
+		clusterNodes:    tables.Nodes,
+		clusterCommands: tables.Commands,
+		clusterLocks:    tables.Locks,
+		clusterConfigs:  tables.Configs,
+		identities:      tables.Identities,
 		bootTime:        time.Now().Unix(),
 	}
-	m.indexer = NewSessionIndexer(nodeID, sessions, stores.Sessions)
+	m.indexer = NewSessionIndexer(nodeID, sessions, tables.Sessions)
 	return m
 }
 

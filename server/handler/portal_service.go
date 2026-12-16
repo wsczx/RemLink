@@ -24,9 +24,9 @@ type PortalService struct {
 	authSvc       *auth.Service
 	svc           *service.Service
 	audit         *service.AuditLog
-	users         *dbdata.UserStore
-	settings      *dbdata.SettingStore
-	certs         *dbdata.CertStore
+	users         *dbdata.Users
+	settings      *dbdata.Settings
+	certs         *dbdata.Certs
 }
 
 type portalForgotLimiter struct {
@@ -42,19 +42,19 @@ type portalResetTokenStore struct {
 
 func NewPortalService(services Services) *PortalService {
 	return &PortalService{
-		tokens:        services.Tokens,
+		tokens:        services.TokenManager,
 		forgotLimiter: &portalForgotLimiter{next: make(map[string]time.Time)},
 		resetTokens:   &portalResetTokenStore{used: make(map[string]int64)},
-		sessions:      services.Sessions,
-		authSessions:  services.AuthSessions,
-		locks:         services.Locks,
-		webvpn:        services.Webvpn,
-		authSvc:       services.AuthSvc,
+		sessions:      services.SessionManager,
+		authSessions:  services.AuthSessionManager,
+		locks:         services.LockManager,
+		webvpn:        services.WebVPNManager,
+		authSvc:       services.AuthService,
 		svc:           services.Service,
 		audit:         services.AuditLog,
-		users:         services.Users,
-		settings:      services.Settings,
-		certs:         services.Certs,
+		users:         services.DB.Users,
+		settings:      services.DB.Settings,
+		certs:         services.DB.Certs,
 	}
 }
 

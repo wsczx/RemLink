@@ -29,33 +29,14 @@ var UiData embed.FS
 func SetUIData(fs embed.FS) { UiData = fs }
 
 type Api struct {
-	LocalSyslogWS       http.Handler
-	Tokens              *jwt.TokenManager
-	Sessions            *session.SessionManager
-	Locks               *auth.LockManager
-	Service             *service.Service
-	Upgrader            *base.Upgrader
-	Cluster             *cluster.Manager
-	Settings            *dbdata.SettingStore
-	Users               *dbdata.UserStore
-	Groups              *dbdata.GroupStore
-	Policies            *dbdata.PolicyStore
-	IpMaps              *dbdata.IpMapStore
-	Providers           *dbdata.ProviderStore
-	ClusterCommandStore *dbdata.ClusterCommandStore
-	ClusterNodeStore    *dbdata.ClusterNodeStore
-	ClusterSessionStore *dbdata.ClusterSessionStore
-	ClusterLockStore    *dbdata.ClusterLockStore
-	ClusterConfigs      *dbdata.ClusterConfigStore
-	ConfigRevisions     *dbdata.ConfigRevisionStore
-	AdminLogs           *dbdata.AdminOpLogStore
-	UserActLogs         *dbdata.UserActLogProcess
-	Audits              *dbdata.AccessAuditStore
-	Certs               *dbdata.CertStore
-	Secrets             *dbdata.SecretStore
-	StatsInfo           *dbdata.StatsInfo
-	WebVpn              *dbdata.WebVpnStore
-	Backups             *dbdata.BackupManager
+	DB             *dbdata.DB
+	LocalSyslogWS  http.Handler
+	TokenManager   *jwt.TokenManager
+	SessionManager *session.SessionManager
+	LockManager    *auth.LockManager
+	Service        *service.Service
+	Upgrader       *base.Upgrader
+	Cluster        *cluster.Manager
 }
 
 func initRoute(ws http.Handler, api *Api) *mux.Router {
@@ -88,13 +69,13 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r.HandleFunc("/portal/api/login-config", api.AdminPortalLoginConfig).Methods(http.MethodGet).Name("login_config")
 	r.HandleFunc("/set/change_password", api.ChangeAdminPassword).Methods(http.MethodPost)
 	r.HandleFunc("/cluster/status", api.ClusterStatus).Methods(http.MethodGet).Name("cluster_status")
-	r.HandleFunc("/cluster/nodes", api.ClusterNodes).Methods(http.MethodGet).Name("cluster_nodes")
+	r.HandleFunc("/cluster/nodes", api.ClusterNodesHandler).Methods(http.MethodGet).Name("cluster_nodes")
 	r.HandleFunc("/cluster/overview", api.ClusterOverview).Methods(http.MethodGet).Name("cluster_overview")
 	r.HandleFunc("/cluster/session/kick", api.ClusterSessionKick).Methods(http.MethodPost).Name("cluster_session_kick")
 	r.HandleFunc("/cluster/syslog/history", api.ClusterSyslogHistory).Methods(http.MethodGet).Name("cluster_syslog_history")
 	r.HandleFunc("/cluster/syslog/ws", api.ClusterSyslogWS).Methods(http.MethodGet).Name("cluster_syslog_ws")
-	r.HandleFunc("/cluster/sessions", api.ClusterSessions).Methods(http.MethodGet).Name("cluster_sessions")
-	r.HandleFunc("/cluster/locks", api.ClusterLocks).Methods(http.MethodGet).Name("cluster_locks")
+	r.HandleFunc("/cluster/sessions", api.ClusterSessionsHandler).Methods(http.MethodGet).Name("cluster_sessions")
+	r.HandleFunc("/cluster/locks", api.ClusterLocksHandler).Methods(http.MethodGet).Name("cluster_locks")
 	r.HandleFunc("/cluster/stats", api.ClusterStats).Methods(http.MethodGet).Name("cluster_stats")
 	r.HandleFunc("/cluster/nodes/options", api.ClusterNodeOptions).Methods(http.MethodGet).Name("cluster_nodes_options")
 	r.HandleFunc("/cluster/user/kick", api.ClusterUserKick).Methods(http.MethodPost).Name("cluster_user_kick")
@@ -103,7 +84,7 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r.HandleFunc("/cluster/config/revision", api.ClusterConfigRevision).Methods(http.MethodGet).Name("cluster_config_revision")
 	r.HandleFunc("/cluster/session/reline", api.ClusterSessionReline).Methods(http.MethodPost).Name("cluster_session_reline")
 	r.HandleFunc("/cluster/unlock", api.ClusterUnlock).Methods(http.MethodPost).Name("cluster_unlock")
-	r.HandleFunc("/cluster/commands", api.ClusterCommands).Methods(http.MethodGet).Name("cluster_commands")
+	r.HandleFunc("/cluster/commands", api.ClusterCommandsHandler).Methods(http.MethodGet).Name("cluster_commands")
 	r.HandleFunc("/cluster/rpc/execute", api.ClusterRPCExecute).Methods(http.MethodPost).Name("cluster_rpc_execute")
 	r.HandleFunc("/cluster/node/update", api.ClusterNodeUpdate).Methods(http.MethodPost).Name("cluster_node_update")
 	r.HandleFunc("/cluster/restart", api.ClusterRestart).Methods(http.MethodPost).Name("cluster_restart")
@@ -282,7 +263,7 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 }
 
 func StartAdmin(ws http.Handler, api *Api) (*http.Server, error) {
-	if api == nil || api.Sessions == nil || api.Locks == nil || api.Service == nil {
+	if api == nil || api.SessionManager == nil || api.LockManager == nil || api.Service == nil {
 		return nil, errors.New("admin 依赖未注入")
 	}
 	api.LocalSyslogWS = ws
@@ -303,7 +284,7 @@ func StartAdmin(ws http.Handler, api *Api) (*http.Server, error) {
 		MinVersion:   tls.VersionTLS12,
 		CipherSuites: selectedCipherSuites,
 		GetCertificate: func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return api.Certs.GetCertificateBySNI(chi.ServerName)
+			return api.DB.Certs.GetCertificateBySNI(chi.ServerName)
 		},
 	}
 	srv := &http.Server{

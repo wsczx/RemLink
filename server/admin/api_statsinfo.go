@@ -15,15 +15,15 @@ func (a *Api) statsInfoList(w http.ResponseWriter, r *http.Request) {
 	action := r.FormValue("action")
 	scope := r.FormValue("scope")
 	node := strings.TrimSpace(r.FormValue("node"))
-	if !a.StatsInfo.ValidAction(action) {
+	if !a.DB.Stats.ValidAction(action) {
 		RespError(w, RespParamErr, errors.New("不存在的图表类别"))
 		return
 	}
-	if !a.StatsInfo.ValidScope(scope) {
+	if !a.DB.Stats.ValidScope(scope) {
 		RespError(w, RespParamErr, errors.New("不存在的日期范围"))
 		return
 	}
-	datas, err := a.StatsInfo.GetData(action, scope, node)
+	datas, err := a.DB.Stats.GetData(action, scope, node)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return

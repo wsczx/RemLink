@@ -13,7 +13,7 @@ import (
 
 // 签发门户 JWT 并登记，便于改密/停用/删号时批量吊销
 func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
-	token, err := s.tokens.Issue(map[string]any{
+	token, err := s.tokenManager.Issue(map[string]any{
 		"portal_user_id": user.Id,
 		"portal_user":    user.Username,
 		"portal_type":    user.Type,
@@ -22,7 +22,7 @@ func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s.tokens.Register(user.Username, token)
+	s.tokenManager.Register(user.Username, token)
 	return token, nil
 }
 
@@ -190,7 +190,7 @@ func (s *Service) LoginByWebAuth(username, groupName, clientIP string) (*WebAuth
 	if base.GetCfg().WebVpnDomain == "" || s.webvpnGrants == nil {
 		return result, nil
 	}
-	portalJTI, err := s.tokens.JTI(portalToken)
+	portalJTI, err := s.tokenManager.JTI(portalToken)
 	if err != nil {
 		return result, nil
 	}

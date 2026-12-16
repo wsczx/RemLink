@@ -9,10 +9,10 @@ import (
 
 // 审计写入入口
 type AuditLog struct {
-	logs *dbdata.UserActLogProcess
+	logs *dbdata.UserActLogs
 }
 
-func NewAuditLog(logs *dbdata.UserActLogProcess) *AuditLog { return &AuditLog{logs: logs} }
+func NewAuditLog(logs *dbdata.UserActLogs) *AuditLog { return &AuditLog{logs: logs} }
 
 // 写入认证结果
 func (a *AuditLog) Record(log dbdata.UserActLog, userAgent string, portal ...bool) {

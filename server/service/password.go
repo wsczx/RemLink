@@ -34,7 +34,7 @@ type ResetClaims struct {
 // 签发带 jti 的密码重置令牌；一次性由调用方标记保证
 func (s *Service) IssueResetToken(user *dbdata.User) (string, error) {
 	jti := fmt.Sprintf("%d_%d", user.Id, time.Now().UnixNano())
-	token, err := s.tokens.Issue(map[string]any{
+	token, err := s.tokenManager.Issue(map[string]any{
 		"purpose": ResetTokenPurpose,
 		"user_id": user.Id,
 		"jti":     jti,
@@ -48,7 +48,7 @@ func (s *Service) IssueResetToken(user *dbdata.User) (string, error) {
 // 解析并校验密码重置令牌的用途与声明
 // 令牌本身无效/过期返回 ErrResetTokenExpired；用途不符或缺 jti 返回 ErrResetTokenInvalid
 func (s *Service) ParseResetClaims(token string) (ResetClaims, error) {
-	data, err := s.tokens.Get(token)
+	data, err := s.tokenManager.Get(token)
 	if err != nil {
 		return ResetClaims{}, ErrResetTokenExpired
 	}
@@ -84,7 +84,7 @@ func (s *Service) CommitPassword(username, hashed string) (int, error) {
 	if err := s.users.UpdatePassword(username, hashed); err != nil {
 		return 0, err
 	}
-	return s.tokens.RevokeSubject(username)
+	return s.tokenManager.RevokeSubject(username)
 }
 
 // 校验本地口令
@@ -128,5 +128,5 @@ func (s *Service) ForcePasswordChange(ctx *auth.Context, newPassword string) err
 	if n > 0 {
 		base.Info("强制改密，已吊销", n, "个有效会话:", username)
 	}
-	return s.authSvc.ReloadUser(ctx)
+	return s.authService.ReloadUser(ctx)
 }

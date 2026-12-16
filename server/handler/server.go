@@ -29,16 +29,16 @@ func startTls(services Services) (*http.Server, error) {
 		ln   net.Listener
 	)
 
-	tlscert, _, err := dbdata.ParseCert()
+	tlscert, _, err := dbdata.ParseCert(services.DB.Settings)
 	if err != nil {
 		return nil, fmt.Errorf("证书加载失败: %w", err)
 	}
 	// 主证书设为 default 并登记 SHA1 指纹
 	// IP 直连无 SNI，依赖 default 返回主证书（其 SAN 含本机 IP）；认证 XML 的 server-cert-hash 依赖该指纹
-	services.Certs.LoadCertificate(tlscert)
+	services.DB.Certs.LoadCertificate(tlscert)
 	// WebVPN 泛域名证书追加到 SAN 表，与主证书并存
-	if wildCert, _, werr := dbdata.ParseCertWild(); werr == nil && wildCert != nil {
-		services.Certs.LoadCertificates([]*tls.Certificate{wildCert})
+	if wildCert, _, werr := dbdata.ParseCertWild(services.DB.Settings); werr == nil && wildCert != nil {
+		services.DB.Certs.LoadCertificates([]*tls.Certificate{wildCert})
 	}
 
 	// 仅启用安全的 TLS 密码套件
@@ -54,7 +54,7 @@ func startTls(services Services) (*http.Server, error) {
 		MinVersion:   tls.VersionTLS12,
 		CipherSuites: selectedCipherSuites,
 		GetCertificate: func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return services.Certs.GetCertificateBySNI(chi.ServerName)
+			return services.DB.Certs.GetCertificateBySNI(chi.ServerName)
 		},
 	}
 	// 客户端证书请求，支持热更新
@@ -63,8 +63,8 @@ func startTls(services Services) (*http.Server, error) {
 			return nil, nil // 无 cert 组不请求证书
 		}
 		c := tlsConfig.Clone()
-		c.ClientAuth = tls.RequestClientCert            // 请求客户端证书
-		c.ClientCAs = services.Certs.LoadClientCAPool() // 加载客户端CA证书
+		c.ClientAuth = tls.RequestClientCert               // 请求客户端证书
+		c.ClientCAs = services.DB.Certs.LoadClientCAPool() // 加载客户端CA证书
 		return c, nil
 	}
 	srv := &http.Server{
@@ -141,11 +141,11 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/portal/api/devices/offline", services.Portal.DeviceOffline).Methods(http.MethodPost)
 	// WebVPN 用户侧端点（独立会话：webvpn_session）
 	r.HandleFunc("/webvpn/login-config", WebVpnLoginConfig).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/me", func(w http.ResponseWriter, r *http.Request) { WebVpnMe(services.Webvpn, w, r) }).Methods(http.MethodGet)
+	r.HandleFunc("/webvpn/me", func(w http.ResponseWriter, r *http.Request) { WebVpnMe(services.WebVPNManager, w, r) }).Methods(http.MethodGet)
 	r.HandleFunc("/webvpn/my-apps", func(w http.ResponseWriter, r *http.Request) {
 		services.Portal.webVpnMyApps(w, r)
 	}).Methods(http.MethodGet)
-	r.HandleFunc("/webvpn/logout", func(w http.ResponseWriter, r *http.Request) { WebVpnLogout(services.Webvpn, w, r) }).Methods(http.MethodGet, http.MethodPost)
+	r.HandleFunc("/webvpn/logout", func(w http.ResponseWriter, r *http.Request) { WebVpnLogout(services.WebVPNManager, w, r) }).Methods(http.MethodGet, http.MethodPost)
 	// WebAuth 端点
 	r.HandleFunc("/web-auth/start", services.WebAuth.Start).Methods(http.MethodGet)
 	r.HandleFunc("/web-auth/identify", services.WebAuth.Identify).Methods(http.MethodPost)
@@ -183,7 +183,7 @@ func initRoute(services Services) http.Handler {
 	r.MatcherFunc(func(r *http.Request, rm *mux.RouteMatch) bool {
 		return r.URL.Path == "/"+base.GetCfg().ProfileName+".xml"
 	}).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := services.Settings.GetProfileXML()
+		b, err := services.DB.Settings.GetProfileXML()
 		if err != nil {
 			base.Error(err)
 			http.Error(w, "profile err", http.StatusInternalServerError)

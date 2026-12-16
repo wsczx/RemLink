@@ -140,8 +140,8 @@ func (s *Service) ProjectExternalUser(username, userType string, groups []string
 	if err := s.users.SetUser(user); err != nil {
 		return nil, err
 	}
-	if s.usersCache != nil {
-		s.usersCache.Invalidate(username)
+	if s.userCache != nil {
+		s.userCache.Invalidate(username)
 	}
 	return user, nil
 }
@@ -193,10 +193,10 @@ func (s *Service) ResolveSSOUser(username, ssoType, group string) (*dbdata.User,
 		if err := s.users.SetUser(user); err != nil {
 			return nil, err
 		}
-		if s.usersCache != nil {
-			s.usersCache.Invalidate(username)
+		if s.userCache != nil {
+			s.userCache.Invalidate(username)
 		}
-		if _, err := s.tokens.RevokeSubject(username); err != nil {
+		if _, err := s.tokenManager.RevokeSubject(username); err != nil {
 			return nil, err
 		}
 	}
@@ -205,7 +205,7 @@ func (s *Service) ResolveSSOUser(username, ssoType, group string) (*dbdata.User,
 
 // 从门户令牌解析当前用户，用户事实只来自 DB
 func (s *Service) CurrentPortalUser(token string) (*dbdata.User, bool) {
-	data, err := s.tokens.Get(token)
+	data, err := s.tokenManager.Get(token)
 	if err != nil {
 		return nil, false
 	}

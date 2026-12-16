@@ -32,13 +32,13 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 	adminUser := r.PostFormValue("admin_user")
 	adminPass := r.PostFormValue("admin_pass")
 
-	lm := a.Locks
+	lm := a.LockManager
 
 	// 防暴力破解：检查是否已被锁定
 	if !lm.Check(adminUser, r.RemoteAddr) {
 		RespError(w, RespInternalErr, "登录过于频繁，请稍后再试")
 		base.Error(adminUser, "管理员登录被锁定:", r.RemoteAddr)
-		a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "账号已被锁定，请稍后重试", Client: dbdata.UserAdminClient, IsLockedFail: true}, r.UserAgent())
+		a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "账号已被锁定，请稍后重试", Client: dbdata.UserAdminClient, IsLockedFail: true}, r.UserAgent())
 		return
 	}
 
@@ -47,7 +47,7 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 		lm.Fail(adminUser, r.RemoteAddr)
 		RespError(w, RespUserOrPassErr)
 		base.Error(adminUser, "管理员用户名或密码错误")
-		a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "管理员登录失败", Client: dbdata.UserAdminClient}, r.UserAgent())
+		a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "管理员登录失败", Client: dbdata.UserAdminClient}, r.UserAgent())
 		return
 	}
 
@@ -55,7 +55,7 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 	if base.GetCfg().AdminOtp != "" {
 		// 密码验证成功，仅清除密码阶段的失败计数；OTP 阶段使用独立计数
 		lm.StageSuccess(adminUser, r.RemoteAddr)
-		otpToken, err := a.Tokens.Issue(map[string]any{"otp_user": adminUser}, time.Now().Unix()+300)
+		otpToken, err := a.TokenManager.Issue(map[string]any{"otp_user": adminUser}, time.Now().Unix()+300)
 		if err != nil {
 			RespError(w, RespInternalErr, err)
 			return
@@ -64,13 +64,13 @@ func (a *Api) Login(w http.ResponseWriter, r *http.Request) {
 			"otp_required": true,
 			"otp_token":    otpToken,
 		})
-		a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
+		a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
 		return
 	}
 
 	// 未启用 OTP：直接签发 JWT
 	lm.Success(adminUser, r.RemoteAddr)
-	a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
+	a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
 	a.issueLoginJWT(w, r, adminUser)
 }
 
@@ -90,7 +90,7 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 验证 otp_token
-	data, err := a.Tokens.Get(req.OtpToken)
+	data, err := a.TokenManager.Get(req.OtpToken)
 	if err != nil {
 		RespError(w, RespTokenErr)
 		base.Error("otp_token 验证失败:", err)
@@ -103,11 +103,11 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 检查是否已被锁定
-	lm := a.Locks
+	lm := a.LockManager
 	if !lm.Check(adminUser, r.RemoteAddr) {
 		RespError(w, RespParamErr, "登录过于频繁，请稍后再试")
 		base.Error(adminUser, "管理员 OTP 登录尝试次数超限，已锁定:", r.RemoteAddr)
-		a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "账号已被锁定，请稍后重试", Client: dbdata.UserAdminClient, IsLockedFail: true}, r.UserAgent())
+		a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "账号已被锁定，请稍后重试", Client: dbdata.UserAdminClient, IsLockedFail: true}, r.UserAgent())
 		return
 	}
 
@@ -116,14 +116,14 @@ func (a *Api) LoginOTP(w http.ResponseWriter, r *http.Request) {
 		lm.ChallengeFail(adminUser, r.RemoteAddr)
 		RespError(w, RespParamErr, "OTP 验证码错误")
 		base.Error(adminUser, "管理员 OTP 验证失败")
-		a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "管理员登录失败", Client: dbdata.UserAdminClient}, r.UserAgent())
+		a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthFail, Info: "管理员登录失败", Client: dbdata.UserAdminClient}, r.UserAgent())
 		return
 	}
 
 	// 验证成功，清除锁定计数
 	lm.Success(adminUser, r.RemoteAddr)
-	a.Tokens.RevokeToken(req.OtpToken)
-	a.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
+	a.TokenManager.RevokeToken(req.OtpToken)
+	a.DB.UserActLogs.Add(dbdata.UserActLog{Username: adminUser, RemoteAddr: r.RemoteAddr, Status: dbdata.UserAuthSuccess, Info: "管理员登录成功", Client: dbdata.UserAdminClient}, r.UserAgent())
 	a.issueLoginJWT(w, r, adminUser)
 }
 
@@ -159,7 +159,7 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+	if _, err := a.DB.SaveConfig(dbdata.ConfigSaveRequest{
 		Fields: map[string]any{"admin_pass": hashed, "admin_temp": false},
 		NodeID: base.GetCfg().NodeID, Name: "admin_pass", ApplyRuntime: true, AllowHidden: true,
 	}); err != nil {
@@ -169,7 +169,7 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 	base.Info("管理员密码已修改")
 
 	// 吊销该管理员全部未过期 JWT（含当前会话），攻击者持旧令牌的会话立即失效
-	n, err := a.Tokens.RevokeSubject(base.GetCfg().AdminUser)
+	n, err := a.TokenManager.RevokeSubject(base.GetCfg().AdminUser)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -178,7 +178,7 @@ func (a *Api) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
 		base.Info("管理员改密，已吊销", n, "个有效会话")
 	}
 
-	a.AdminLogs.AdminLog("安全设置", "管理员密码", "修改了管理员登录密码", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "管理员密码", "修改了管理员登录密码", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "密码修改成功"})
 }
 
@@ -230,7 +230,7 @@ func (a *Api) AdminOtpQr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("安全设置", "两步验证", "查看了OTP密钥和二维码", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "两步验证", "查看了OTP密钥和二维码", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"enabled":   true,
 		"secret":    cfg.AdminOtp,
@@ -254,7 +254,7 @@ func (a *Api) AdminOtpGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("安全设置", "两步验证", "生成了新的OTP密钥（预览）", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "两步验证", "生成了新的OTP密钥（预览）", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"secret":    secret,
 		"qr_base64": qrBase64,
@@ -324,7 +324,7 @@ func (a *Api) AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 
 	// 验证通过，先构造新配置快照并持久化
 	cfg = base.GetCfg()
-	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+	if _, err := a.DB.SaveConfig(dbdata.ConfigSaveRequest{
 		Fields: map[string]any{"admin_otp": secret},
 		NodeID: base.GetCfg().NodeID, Name: "admin_otp", ApplyRuntime: true, AllowHidden: true,
 	}); err != nil {
@@ -337,7 +337,7 @@ func (a *Api) AdminOtpConfirm(w http.ResponseWriter, r *http.Request) {
 	if cfg.AdminOtp != "" {
 		action = "重新绑定了两步验证密钥"
 	}
-	a.AdminLogs.AdminLog("安全设置", "两步验证", action, r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "两步验证", action, r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "两步验证已启用"})
 }
 
@@ -373,7 +373,7 @@ func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 	otpPreviewMu.Unlock()
 
 	// 先构造新配置快照并持久化
-	if _, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+	if _, err := a.DB.SaveConfig(dbdata.ConfigSaveRequest{
 		Fields: map[string]any{"admin_otp": ""},
 		NodeID: base.GetCfg().NodeID, Name: "admin_otp", ApplyRuntime: true, AllowHidden: true,
 	}); err != nil {
@@ -382,7 +382,7 @@ func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	base.Info("管理员两步验证已禁用")
 
-	a.AdminLogs.AdminLog("安全设置", "两步验证", "禁用了两步验证", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("安全设置", "两步验证", "禁用了两步验证", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "两步验证已禁用"})
 }
 
@@ -406,7 +406,7 @@ func generateAdminOTPQrBase64(issuer, adminUser, secret string) (string, error) 
 func (a *Api) issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser string) {
 	expiresAt := time.Now().Unix() + jwt.AdminLoginTTL
 	jwtData := map[string]any{"admin_user": adminUser}
-	tokenString, err := a.Tokens.Issue(jwtData, expiresAt)
+	tokenString, err := a.TokenManager.Issue(jwtData, expiresAt)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -418,7 +418,7 @@ func (a *Api) issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser st
 	data["expires_at"] = expiresAt
 	data["admin_temp"] = base.GetCfg().AdminTemp
 
-	a.Tokens.Register(adminUser, tokenString)
+	a.TokenManager.Register(adminUser, tokenString)
 
 	ck := &http.Cookie{
 		Name:     "jwt",
@@ -436,7 +436,7 @@ func (a *Api) issueLoginJWT(w http.ResponseWriter, r *http.Request, adminUser st
 // 验证当前登录态，返回管理员用户名
 func (a *Api) AuthCheck(w http.ResponseWriter, r *http.Request) {
 	jwtToken := getJwt(r)
-	data, err := a.Tokens.Get(jwtToken)
+	data, err := a.TokenManager.Get(jwtToken)
 	if err != nil || base.GetCfg().AdminUser != fmt.Sprint(data["admin_user"]) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -450,7 +450,7 @@ func (a *Api) AuthCheck(w http.ResponseWriter, r *http.Request) {
 func (a *Api) Logout(w http.ResponseWriter, r *http.Request) {
 	// 吊销当前 JWT，避免登出后令牌仍可用于管理后台
 	if cc, err := r.Cookie("jwt"); err == nil && cc.Value != "" {
-		a.Tokens.RevokeToken(cc.Value)
+		a.TokenManager.RevokeToken(cc.Value)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "jwt",
@@ -497,7 +497,7 @@ func (a *Api) authMiddleware(next http.Handler) http.Handler {
 
 		// 进行登陆鉴权
 		jwtToken := getJwt(r)
-		data, err := a.Tokens.Get(jwtToken)
+		data, err := a.TokenManager.Get(jwtToken)
 		if err != nil || base.GetCfg().AdminUser != fmt.Sprint(data["admin_user"]) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

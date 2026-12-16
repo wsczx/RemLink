@@ -33,7 +33,7 @@ func (a *Api) ServeIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	brand := dbdata.SettingPortalBrand{}
 	// 品牌配置缺失时用零值
-	_ = a.Settings.Get(&brand)
+	_ = a.DB.Settings.Get(&brand)
 
 	title := brand.Title
 	if title == "" {

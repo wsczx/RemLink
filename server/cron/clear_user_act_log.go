@@ -14,6 +14,6 @@ func (c *Cron) clearUserActLog() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := c.stores.UserActLogs.ClearUserActLog(getTimeAgo(lifeDay))
+	affected, err := c.tables.UserActLogs.ClearUserActLog(getTimeAgo(lifeDay))
 	base.Info("Cron ClearUserActLog: ", affected, err)
 }

@@ -15,7 +15,7 @@ type userCacheEntry struct {
 
 type UserResolver struct {
 	mu        sync.Mutex
-	users     *dbdata.UserStore
+	users     *dbdata.Users
 	cache     map[string]*userCacheEntry
 	ttl       time.Duration
 	maxSize   int
@@ -23,7 +23,7 @@ type UserResolver struct {
 	lastClean time.Time
 }
 
-func NewUserResolver(users *dbdata.UserStore) *UserResolver {
+func NewUserResolver(users *dbdata.Users) *UserResolver {
 	if users == nil {
 		panic("webvpn user store unbound")
 	}
@@ -36,7 +36,7 @@ func NewUserResolver(users *dbdata.UserStore) *UserResolver {
 	}
 }
 
-// 校验令牌时效后按用户名读取 DB 用户
+// 校验令牌时效后按用户名读取 Engine 用户
 func (r *UserResolver) Resolve(username string, claims map[string]any) *dbdata.User {
 	if username == "" {
 		return nil
