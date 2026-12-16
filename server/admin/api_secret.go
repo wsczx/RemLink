@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/security"
 )
 
 // 返回加密状态
 func (a *Api) SecretStatus(w http.ResponseWriter, r *http.Request) {
 	enabled := security.IsEnabled()
-	dbEncrypted := dbdata.Secrets.HasEncryptedData()
+	dbEncrypted := a.Secrets.HasEncryptedData()
 	RespSuccess(w, map[string]any{
 		"enabled":      enabled,
 		"db_encrypted": dbEncrypted,
@@ -34,7 +33,7 @@ func (a *Api) SecretEnable(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, fmt.Errorf("生成密钥失败: %w", err))
 		return
 	}
-	stats, err := dbdata.Secrets.EnableEncryption()
+	stats, err := a.Secrets.EnableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -67,11 +66,11 @@ func (a *Api) SecretUpload(w http.ResponseWriter, r *http.Request) {
 	restartMux.Lock()
 	defer restartMux.Unlock()
 
-	if err := dbdata.Secrets.ImportEncryptionKey(req.Key); err != nil {
+	if err := a.Secrets.ImportEncryptionKey(req.Key); err != nil {
 		RespError(w, RespInternalErr, fmt.Errorf("导入密钥失败: %w", err))
 		return
 	}
-	stats, err := dbdata.Secrets.EnableEncryption()
+	stats, err := a.Secrets.EnableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -90,7 +89,7 @@ func (a *Api) SecretDisable(w http.ResponseWriter, r *http.Request) {
 	restartMux.Lock()
 	defer restartMux.Unlock()
 
-	stats, warnings, err := dbdata.Secrets.DisableEncryption()
+	stats, warnings, err := a.Secrets.DisableEncryption()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return

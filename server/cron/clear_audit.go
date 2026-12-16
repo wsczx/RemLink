@@ -2,12 +2,11 @@ package cron
 
 import (
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 清除访问审计日志
-func ClearAudit() {
-	lifeDay, timesUp := isClearTime()
+func (c *Cron) clearAudit() {
+	lifeDay, timesUp := c.isClearTime()
 	if !timesUp {
 		return
 	}
@@ -15,6 +14,6 @@ func ClearAudit() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := dbdata.Audits.ClearAccessAudit(getTimeAgo(lifeDay))
+	affected, err := c.stores.Audits.ClearAccessAudit(getTimeAgo(lifeDay))
 	base.Info("Cron ClearAudit: ", affected, err)
 }

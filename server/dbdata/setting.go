@@ -18,7 +18,7 @@ import (
 type SettingStore struct{ *table[Setting] }
 
 // 系统设置的存储入口实例，由 SetDB 注入持久化实现
-var Settings = &SettingStore{}
+var Settings *SettingStore
 
 // 创建绑定指定 DB 的存储入口
 func NewSettingStore(db *DB) *SettingStore {

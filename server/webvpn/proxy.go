@@ -25,7 +25,7 @@ var remLinkSessionCookies = []string{
 }
 
 // 构造应用反向代理
-func NewReverseProxy(app *dbdata.WebVpnApp, originalHost string) (*httputil.ReverseProxy, error) {
+func NewReverseProxy(app *dbdata.WebVpnApp, originalHost string, corsAllowed func(*dbdata.WebVpnApp, string) bool) (*httputil.ReverseProxy, error) {
 	target, err := dbdata.ParseBackendURL(app.Backend)
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func NewReverseProxy(app *dbdata.WebVpnApp, originalHost string) (*httputil.Reve
 		},
 		ErrorHandler: func(ew http.ResponseWriter, req *http.Request, e error) {
 			origin := req.Header.Get("Origin")
-			if origin != "" && dbdata.WebVpn.CorsOriginAllowed(app, origin) {
+			if origin != "" && corsAllowed(app, origin) {
 				ew.Header().Set("Access-Control-Allow-Origin", origin)
 				ew.Header().Set("Access-Control-Allow-Credentials", "true")
 				ew.Header().Set("Vary", "Origin")
@@ -111,11 +111,11 @@ func pathAllowed(path, prefix string) bool {
 	return path == prefix || (prefix == "/" && strings.HasPrefix(path, "/")) || strings.HasPrefix(path, prefix+"/")
 }
 
-func RequestAuthorized(app *dbdata.WebVpnApp, user *dbdata.User, r *http.Request) bool {
+func RequestAuthorized(app *dbdata.WebVpnApp, user *dbdata.User, r *http.Request, userAllowed func(*dbdata.WebVpnApp, *dbdata.User) bool) bool {
 	if app.Status != 1 {
 		return false
 	}
-	if !dbdata.WebVpn.UserAllowed(app, user) {
+	if !userAllowed(app, user) {
 		return false
 	}
 	if len(app.IpAllowList) > 0 {

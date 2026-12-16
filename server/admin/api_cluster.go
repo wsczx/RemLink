@@ -144,7 +144,7 @@ func recentStats(a *Api, action, nodeID string) []any {
 	if a == nil {
 		return nil
 	}
-	rows, err := dbdata.StatsInfoIns.GetData(action, "1h", nodeID)
+	rows, err := a.StatsInfo.GetData(action, "1h", nodeID)
 	if err != nil {
 		return nil
 	}
@@ -207,7 +207,7 @@ func (a *Api) ClusterOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	nodes, _ := a.ClusterNodeStore.Alive(time.Now().Add(-15 * time.Second).Unix())
 	sessions, _ := a.ClusterSessionStore.AllStatus()
-	revision, hash, _ := dbdata.ClusterConfigs.Version()
+	revision, hash, _ := a.ClusterConfigs.Version()
 	RespSuccess(w, map[string]any{
 		"node_count":    len(nodes),
 		"session_count": len(sessions),
@@ -401,7 +401,7 @@ func (a *Api) ClusterNodeResume(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) ClusterConfigRevision(w http.ResponseWriter, r *http.Request) {
-	rev, err := dbdata.ConfigRevisions.Latest()
+	rev, err := a.ConfigRevisions.Latest()
 	if err != nil || rev == nil {
 		RespSuccess(w, map[string]any{"revision": 0})
 		return

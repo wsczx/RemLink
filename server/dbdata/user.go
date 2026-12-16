@@ -34,7 +34,7 @@ func (st *UserStore) FindPage(page, pageSize int, where string, args ...any) ([]
 }
 
 // 用户与设备映射的存储入口实例，由 SetDB 注入持久化实现
-var Users = &UserStore{}
+var Users *UserStore
 
 // 创建绑定指定 DB 的存储入口
 func NewUserStore(db *DB) *UserStore {

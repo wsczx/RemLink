@@ -47,13 +47,14 @@ func TestSessionSourcesContract(t *testing.T) {
 	}
 	require.NoError(t, dbdata.Users.SetUser(u))
 
-	su, err := dbdata.NewSessionSources(dbtest.DB()).Users.(*dbdata.SessionUsers).Get(u.Username)
+	stores := dbtest.NewStores(t)
+	su, err := dbdata.NewSessionSources(stores).Users.(*dbdata.SessionUsers).Get(u.Username)
 	require.NoError(t, err)
 	assert.Equal(t, u.Nickname, su.Nickname)
 	assert.Equal(t, u.Mtu, su.Mtu)
 	assert.Equal(t, u.TrafficUsed, su.TrafficUsed)
 
-	sg, err := dbdata.NewSessionSources(dbtest.DB()).Groups.(*dbdata.SessionGroups).Get(g.Name)
+	sg, err := dbdata.NewSessionSources(stores).Groups.(*dbdata.SessionGroups).Get(g.Name)
 	require.NoError(t, err)
 	assert.Equal(t, g.Id, sg.Id)
 	assert.Equal(t, g.Name, sg.Name)
@@ -63,7 +64,7 @@ func TestSessionSourcesContract(t *testing.T) {
 	require.Len(t, sg.SplitDns, 1)
 	assert.Equal(t, "split.example", sg.SplitDns[0].Val)
 
-	settings, err := dbdata.NewSessionSources(dbtest.DB()).Policies.(*dbdata.SessionPolicies).Get(u.Username, g.Name)
+	settings, err := dbdata.NewSessionSources(stores).Policies.(*dbdata.SessionPolicies).Get(u.Username, g.Name)
 	require.NoError(t, err)
 	require.NotNil(t, settings)
 
@@ -110,7 +111,7 @@ func TestSessionIPMapsSaveAddressKeepsLeaseFields(t *testing.T) {
 	before := &dbdata.IpMap{}
 	require.NoError(t, dbdata.IpMaps.GetByID(row.Id, before))
 
-	maps := dbdata.NewSessionSources(dbtest.DB()).IPMaps.(*dbdata.SessionIPMaps)
+	maps := dbdata.NewSessionSources(dbtest.NewStores(t)).IPMaps.(*dbdata.SessionIPMaps)
 	entry := &session.IPMap{
 		Id: before.Id, IpAddr: before.IpAddr, IpAddr6: before.IpAddr6,
 		MacAddr: before.MacAddr, Group: before.Group, Username: "user-b",

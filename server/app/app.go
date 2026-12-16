@@ -26,6 +26,7 @@ import (
 type App struct {
 	UI       embed.FS
 	db       *dbdata.DB
+	stores   *dbdata.Stores
 	cron     *cron.Cron
 	servers  *handler.Servers
 	services handler.Services
@@ -54,6 +55,8 @@ func (a *App) Init(ver, commit, buildDate string) error {
 // 存储相关的全局绑定集中在此
 func (a *App) bindDb(db *dbdata.DB) {
 	a.db = db
+	a.stores = dbdata.NewStores(db)
+	dbdata.SetStores(a.stores)
 	dbdata.SetDB(db)
 	notify.SetLoader(dbdata.NotifyLoader{})
 	dbdata.SetBackups(dbdata.NewBackupManager(db))
@@ -103,7 +106,7 @@ func (a *App) Start(ctx context.Context) error {
 	syslogHub := handler.NewSyslogHub()
 	locks := auth.NewLockManager()
 	tokens := jwt.NewTokenManager(dbdata.NewWebVpnRevocations(a.db))
-	authSvc := auth.NewService(dbdata.NewAuthSources(a.db))
+	authSvc := auth.NewService(dbdata.NewAuthSources(a.stores))
 	clusterMode := base.GetCfg().ClusterMode
 	nodeID := "local"
 	if clusterMode {
@@ -114,21 +117,24 @@ func (a *App) Start(ctx context.Context) error {
 		}
 		nodeID = info.NodeID
 	}
-	userStore := dbdata.NewUserStore(a.db)
-	groupStore := dbdata.NewGroupStore(a.db)
-	webVpnStore := dbdata.NewWebVpnStore(a.db)
-	settingStore := dbdata.NewSettingStore(a.db)
-	policyStore := dbdata.NewPolicyStore(a.db)
-	clusterNodeStore := dbdata.NewClusterNodeStore(a.db)
-	clusterCommandStore := dbdata.NewClusterCommandStore(a.db)
-	clusterLockStore := dbdata.NewClusterLockStore(a.db)
-	clusterSessionStore := dbdata.NewClusterSessionStore(a.db)
+	userStore := a.stores.Users
+	groupStore := a.stores.Groups
+	webVpnStore := a.stores.WebVpn
+	settingStore := a.stores.Settings
+	policyStore := a.stores.Policies
+	clusterNodeStore := a.stores.ClusterNodes
+	clusterCommandStore := a.stores.ClusterCommands
+	clusterLockStore := a.stores.ClusterLocks
+	clusterSessionStore := a.stores.ClusterSessions
+	clusterConfigStore := a.stores.ClusterConfigs
+	clusterIdentityStore := a.stores.ClusterIdentities
 
-	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db, nodeID))
+	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.stores, nodeID))
 	sessions.Pools().SetNodeID(nodeID)
-	a.cluster = cluster.NewManager(nodeID, sessions, cluster.Stores{
+	a.cluster = cluster.NewManager(nodeID, sessions, cluster.Tables{
 		Nodes: clusterNodeStore, Commands: clusterCommandStore,
 		Locks: clusterLockStore, Sessions: clusterSessionStore,
+		Configs: clusterConfigStore, Identities: clusterIdentityStore,
 	})
 	if clusterMode {
 		sessions.SetEvents(a.cluster.SessionIndexer())
@@ -137,11 +143,11 @@ func (a *App) Start(ctx context.Context) error {
 	audit := tunnel.NewAccessAudit(sessions, dbdata.NewAccessAuditSink(a.db))
 
 	// HTTP 域
-	webvpn := webvpn.NewManager(tokens, userStore)
-	webvpn.SetAppRecords(webVpnStore)
-	serviceSvc := service.New(authSvc, service.Stores{
+	webvpn := webvpn.NewManager(tokens, userStore, webVpnStore)
+	providerStore := a.stores.Providers
+	serviceSvc := service.New(authSvc, service.Tables{
 		Groups: groupStore, Users: userStore, WebVpn: webVpnStore,
-		Settings: settingStore, Policies: policyStore,
+		Settings: settingStore, Policies: policyStore, Providers: providerStore,
 	}, sessions, tokens, webvpn.Users(), webvpn.Session())
 	adminApi := &admin.Api{
 		Tokens:              tokens,
@@ -154,14 +160,21 @@ func (a *App) Start(ctx context.Context) error {
 		Users:               userStore,
 		Groups:              groupStore,
 		Policies:            policyStore,
-		IpMaps:              dbdata.NewIpMapStore(a.db),
-		Providers:           dbdata.NewProviderStore(a.db),
+		IpMaps:              a.stores.IpMaps,
+		Providers:           providerStore,
 		ClusterCommandStore: clusterCommandStore,
 		ClusterNodeStore:    clusterNodeStore,
 		ClusterSessionStore: clusterSessionStore,
 		ClusterLockStore:    clusterLockStore,
-		AdminLogs:           dbdata.NewAdminOpLogStore(a.db),
-		Certs:               dbdata.NewCertStore(a.db),
+		ClusterConfigs:      clusterConfigStore,
+		ConfigRevisions:     a.stores.ConfigRevisions,
+		AdminLogs:           a.stores.AdminLogs,
+		UserActLogs:         a.stores.UserActLogs,
+		Audits:              a.stores.Audits,
+		Certs:               a.stores.Certs,
+		Secrets:             a.stores.Secrets,
+		StatsInfo:           a.stores.StatsInfo,
+		WebVpn:              webVpnStore,
 		Backups:             dbdata.NewBackupManager(a.db),
 	}
 	a.cluster.SetLocks(locks)
@@ -176,7 +189,7 @@ func (a *App) Start(ctx context.Context) error {
 
 	services := handler.Services{
 		AuthSvc:      authSvc,
-		AuditLog:     service.NewAuditLog(),
+		AuditLog:     service.NewAuditLog(a.stores.UserActLogs),
 		OTPQR:        adminApi.UserOtpQr,
 		Tokens:       tokens,
 		SyslogHub:    syslogHub,
@@ -203,7 +216,16 @@ func (a *App) Start(ctx context.Context) error {
 
 	a.services = services
 
-	c, err := cron.New()
+	c, err := cron.New(cron.Tables{
+		Certs:       a.stores.Certs,
+		Groups:      groupStore,
+		AdminLogs:   adminApi.AdminLogs,
+		Audits:      adminApi.Audits,
+		UserActLogs: a.stores.UserActLogs,
+		Policies:    policyStore,
+		Settings:    settingStore,
+		StatsInfo:   a.stores.StatsInfo,
+	})
 	if err != nil {
 		return rollback(err)
 	}

@@ -2,12 +2,11 @@ package cron
 
 import (
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 清除用户活动日志
-func ClearUserActLog() {
-	lifeDay, timesUp := isClearTime()
+func (c *Cron) clearUserActLog() {
+	lifeDay, timesUp := c.isClearTime()
 	if !timesUp {
 		return
 	}
@@ -15,6 +14,6 @@ func ClearUserActLog() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := dbdata.UserActLogIns.ClearUserActLog(getTimeAgo(lifeDay))
+	affected, err := c.stores.UserActLogs.ClearUserActLog(getTimeAgo(lifeDay))
 	base.Info("Cron ClearUserActLog: ", affected, err)
 }

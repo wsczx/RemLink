@@ -46,8 +46,15 @@ type Api struct {
 	ClusterNodeStore    *dbdata.ClusterNodeStore
 	ClusterSessionStore *dbdata.ClusterSessionStore
 	ClusterLockStore    *dbdata.ClusterLockStore
+	ClusterConfigs      *dbdata.ClusterConfigStore
+	ConfigRevisions     *dbdata.ConfigRevisionStore
 	AdminLogs           *dbdata.AdminOpLogStore
+	UserActLogs         *dbdata.UserActLogProcess
+	Audits              *dbdata.AccessAuditStore
 	Certs               *dbdata.CertStore
+	Secrets             *dbdata.SecretStore
+	StatsInfo           *dbdata.StatsInfo
+	WebVpn              *dbdata.WebVpnStore
 	Backups             *dbdata.BackupManager
 }
 

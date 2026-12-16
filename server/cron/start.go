@@ -9,16 +9,28 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-type Cron struct {
-	scheduler gocron.Scheduler
+type Tables struct {
+	Certs       *dbdata.CertStore
+	Groups      *dbdata.GroupStore
+	AdminLogs   *dbdata.AdminOpLogStore
+	Audits      *dbdata.AccessAuditStore
+	UserActLogs *dbdata.UserActLogProcess
+	Policies    *dbdata.PolicyStore
+	Settings    *dbdata.SettingStore
+	StatsInfo   *dbdata.StatsInfo
 }
 
-func New() (*Cron, error) {
+type Cron struct {
+	scheduler gocron.Scheduler
+	stores    Tables
+}
+
+func New(stores Tables) (*Cron, error) {
 	s, err := gocron.NewScheduler(gocron.WithLocation(time.Local))
 	if err != nil {
 		return nil, err
 	}
-	return &Cron{scheduler: s}, nil
+	return &Cron{scheduler: s, stores: stores}, nil
 }
 
 // 注册全部定时任务并启动调度器
@@ -27,16 +39,16 @@ func (c *Cron) Start() error {
 		name, spec string
 		task       any
 	}{
-		{"ClearAudit", "0 * * * *", ClearAudit},
-		{"ClearStatsInfo", "0 * * * *", ClearStatsInfo},
-		{"ClearUserActLog", "0 * * * *", ClearUserActLog},
-		{"ClearAdminOpLog", "0 * * * *", ClearAdminOpLog},
-		{"ClearTrafficSettlement", "0 * * * *", ClearTrafficSettlement},
-		{"CheckAndRenewCert", "0 0 * * *", dbdata.Certs.CheckAndRenewCert},
-		{"SyncLdapUsers", "0 0 * * *", dbdata.Groups.SyncLdapUsers},
-		{"SyncWXworkUsers", "0 0 * * *", dbdata.Groups.SyncWXworkUsers},
-		{"SyncFeishuUsers", "0 0 * * *", dbdata.Groups.SyncFeishuUsers},
-		{"SyncDingtalkUsers", "0 0 * * *", dbdata.Groups.SyncDingtalkUsers},
+		{"ClearAudit", "0 * * * *", c.clearAudit},
+		{"ClearStatsInfo", "0 * * * *", c.clearStatsInfo},
+		{"ClearUserActLog", "0 * * * *", c.clearUserActLog},
+		{"ClearAdminOpLog", "0 * * * *", c.clearAdminOpLog},
+		{"ClearTrafficSettlement", "0 * * * *", c.clearTrafficSettlement},
+		{"CheckAndRenewCert", "0 0 * * *", c.stores.Certs.CheckAndRenewCert},
+		{"SyncLdapUsers", "0 0 * * *", c.stores.Groups.SyncLdapUsers},
+		{"SyncWXworkUsers", "0 0 * * *", c.stores.Groups.SyncWXworkUsers},
+		{"SyncFeishuUsers", "0 0 * * *", c.stores.Groups.SyncFeishuUsers},
+		{"SyncDingtalkUsers", "0 0 * * *", c.stores.Groups.SyncDingtalkUsers},
 	}
 	for _, j := range jobs {
 		if _, err := c.scheduler.NewJob(gocron.CronJob(j.spec, false), gocron.NewTask(j.task)); err != nil {

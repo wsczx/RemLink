@@ -20,11 +20,11 @@ type AuditBatcher struct {
 	write    func([]dbdata.WebVpnAudit) error
 }
 
-func NewAuditBatcher() *AuditBatcher {
+func NewAuditBatcher(write func([]dbdata.WebVpnAudit) error) *AuditBatcher {
 	return &AuditBatcher{
 		queue: make(chan dbdata.WebVpnAudit, 1000),
 		quit:  make(chan struct{}),
-		write: dbdata.WebVpn.AddBatchAudit,
+		write: write,
 	}
 }
 

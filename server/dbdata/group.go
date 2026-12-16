@@ -39,7 +39,7 @@ func (st *GroupStore) FindPage(page, pageSize int, where string, args ...any) ([
 }
 
 // 用户组与外部认证源同步的存储入口实例，由 SetDB 注入持久化实现
-var Groups = &GroupStore{}
+var Groups *GroupStore
 
 // 创建绑定指定 DB 的存储入口
 func NewGroupStore(db *DB) *GroupStore {
@@ -465,9 +465,11 @@ func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) 
 		return fmt.Errorf("认证配置解析失败: %w", err)
 	}
 
+	db := st.database()
+	stores := &Stores{Providers: NewProviderStore(db), Certs: NewCertStore(db)}
 	sources := &auth.Sources{
-		Providers:    &AuthProviders{db: st.database()},
-		Certificates: &AuthCertificates{db: st.database()},
+		Providers:    &AuthProviders{stores: stores},
+		Certificates: &AuthCertificates{stores: stores},
 	}
 	pipeline, err := auth.GetPipeline(*profile, sources)
 	if err != nil {

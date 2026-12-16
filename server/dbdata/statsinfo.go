@@ -50,10 +50,7 @@ type ScopeDetail struct {
 	feTime  string
 }
 
-var StatsInfoIns = &StatsInfo{
-	Actions: []string{"online", "network", "cpu", "mem"},
-	Scopes:  []string{"rt", "1h", "24h", "3d", "7d", "30d"},
-}
+var StatsInfoIns *StatsInfo
 
 // 创建统计存储
 func NewStatsInfo(db *DB) *StatsInfo {

@@ -12,7 +12,7 @@ import (
 type ProviderStore struct{ *table[Provider] }
 
 // 认证源的存储入口实例，由 SetDB 注入持久化实现
-var Providers = &ProviderStore{}
+var Providers *ProviderStore
 
 // 创建绑定指定 DB 的存储入口
 func NewProviderStore(db *DB) *ProviderStore {

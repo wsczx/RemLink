@@ -57,7 +57,6 @@ func TestMain(m *testing.M) {
 	testSvc = nil
 	testServices = Services{
 		AuthSvc:      testAuthSvc,
-		AuditLog:     service.NewAuditLog(),
 		Tokens:       testTokens,
 		AccessAudit:  tunnel.NewAccessAudit(testSessions, nil),
 		Sessions:     testSessions,
@@ -83,7 +82,11 @@ func setupHandlerFixtures(t *testing.T) {
 	base.Test()
 	dbtest.SetupDB(t)
 	db := dbtest.DB()
-	testSources = dbdata.NewAuthSources(db)
+	testServices.AuditLog = service.NewAuditLog(dbdata.NewUserActLogProcess(db))
+	testLinkAuth.audit = testServices.AuditLog
+	testPortal.audit = testServices.AuditLog
+	testWebAuth.audit = testServices.AuditLog
+	testSources = dbdata.NewAuthSources(dbtest.NewStores(t))
 	testAuthSvc = auth.NewService(testSources)
 	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
 	userRecords := dbdata.NewUserStore(db)
@@ -91,11 +94,11 @@ func setupHandlerFixtures(t *testing.T) {
 	settingRecords := dbdata.NewSettingStore(db)
 	policyRecords := dbdata.NewPolicyStore(db)
 	webVpnRecords := dbdata.NewWebVpnStore(db)
-	testWebvpn = webvpn.NewManager(testTokens, userRecords)
-	testWebvpn.SetAppRecords(webVpnRecords)
-	testSvc = service.New(testAuthSvc, service.Stores{
+	testWebvpn = webvpn.NewManager(testTokens, userRecords, webVpnRecords)
+	providerRecords := dbdata.NewProviderStore(db)
+	testSvc = service.New(testAuthSvc, service.Tables{
 		Groups: groupRecords, Users: userRecords, WebVpn: webVpnRecords,
-		Settings: settingRecords, Policies: policyRecords,
+		Settings: settingRecords, Policies: policyRecords, Providers: providerRecords,
 	}, testSessions, testTokens, testWebvpn.Users(), testWebvpn.Session())
 	testServices.AuthSvc = testAuthSvc
 	testServices.Tokens = testTokens

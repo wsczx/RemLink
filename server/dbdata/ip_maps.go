@@ -7,13 +7,13 @@ import (
 )
 
 // 会话 IP 绑定查询
-type SessionIPMaps struct{ db *DB }
+type SessionIPMaps struct{ stores *Stores }
 
 func (s SessionIPMaps) maps() *IpMapStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata ip source unbound")
 	}
-	return NewIpMapStore(s.db)
+	return s.stores.IpMaps
 }
 
 func (s SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {

@@ -133,7 +133,7 @@ func TestLinkAuthOTP(t *testing.T) {
 	validOtp := totp.Now()
 
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings, AuditLog: testServices.AuditLog})
 
 	// 真实流程走到 OTP 挑战：local 通过 → forcepwd 通过 → otp 挂起
 	newPending := func() string {
@@ -292,7 +292,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 
 	ssoToken := "test-sso-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings, AuditLog: testServices.AuditLog})
 	authSessions.Save(ssoToken, testSSOAuthSession(ssoToken, username, group, auth.StateSSODone))
 	completeTestSSO(authSessions, ssoToken, "wxwork", group, username, "")
 
@@ -335,7 +335,7 @@ func TestHandleSSOTokenRejectsPipelineSession(t *testing.T) {
 	// 模拟攻击者已拿到的“等待 OTP”的管道会话：第一因素已过，断点停留在 OTP 步骤
 	pipelineToken := "pipeline-otp-pending-token"
 	authSessions := NewAuthSessionManager()
-	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings})
+	svc := NewLinkAuthService(Services{AuthSvc: testAuthSvc, Tokens: testTokens, Sessions: session.NewSessionManager(nil), AuthSessions: authSessions, Locks: auth.NewLockManager(), Service: testSvc, Users: testServices.Users, Settings: testServices.Settings, AuditLog: testServices.AuditLog})
 	authSessions.Save(pipelineToken, testSSOAuthSession(pipelineToken, "victim", "default", auth.StatePipeline))
 	// 即便伪造 SSO 已认证态，也必须被 Kind 校验拦截
 	completeTestSSO(authSessions, pipelineToken, "wxwork", "default", "victim", "")

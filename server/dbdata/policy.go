@@ -37,7 +37,7 @@ func (st *PolicyStore) FindPage(page, pageSize int, where string, args ...any) (
 }
 
 // 策略与流量配额的存储入口实例，由 SetDB 注入持久化实现
-var Policies = &PolicyStore{}
+var Policies *PolicyStore
 
 // 创建绑定指定 DB 的存储入口
 func NewPolicyStore(db *DB) *PolicyStore {

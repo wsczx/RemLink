@@ -31,7 +31,7 @@ func (st *IpMapStore) FindPage(page, pageSize int, where string, args ...any) ([
 }
 
 // IP 与 MAC 映射的存储入口实例，由 SetDB 注入持久化实现
-var IpMaps = &IpMapStore{}
+var IpMaps *IpMapStore
 
 // 创建绑定指定 DB 的存储入口
 func NewIpMapStore(db *DB) *IpMapStore {

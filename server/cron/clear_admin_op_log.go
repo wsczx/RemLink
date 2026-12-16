@@ -2,12 +2,11 @@ package cron
 
 import (
 	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbdata"
 )
 
 // 清除管理员操作日志
-func ClearAdminOpLog() {
-	lifeDay, timesUp := isClearTime()
+func (c *Cron) clearAdminOpLog() {
+	lifeDay, timesUp := c.isClearTime()
 	if !timesUp {
 		return
 	}
@@ -15,6 +14,6 @@ func ClearAdminOpLog() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := dbdata.AdminLogs.ClearAdminOpLog(getTimeAgo(lifeDay))
+	affected, err := c.stores.AdminLogs.ClearAdminOpLog(getTimeAgo(lifeDay))
 	base.Info("Cron ClearAdminOpLog: ", affected, err)
 }

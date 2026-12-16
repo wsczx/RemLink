@@ -46,14 +46,7 @@ type UserActLogProcess struct {
 	failLimiter *base.WarnLimiter
 }
 
-var UserActLogIns = &UserActLogProcess{
-	Pool:        utils.NewWorkerPool(1, 100),
-	StatusOps:   statusOps(),
-	OsOps:       osOps(),
-	ClientOps:   clientOps(),
-	InfoOps:     infoOps(),
-	failLimiter: base.NewWarnLimiter(time.Minute),
-}
+var UserActLogIns *UserActLogProcess
 
 func statusOps() []string {
 	return []string{
@@ -125,7 +118,7 @@ func (ua *UserActLogProcess) database() *DB {
 	return ua.db
 }
 
-func (ua *UserActLogProcess) OSIdx(raw string) uint8 {
+func OSIdx(raw string) uint8 {
 	raw = strings.ToLower(strings.TrimSpace(raw))
 	switch {
 	case strings.Contains(raw, "windows") || raw == "win" || strings.HasPrefix(raw, "win-") || strings.HasPrefix(raw, "win_"):
@@ -304,7 +297,7 @@ func (ua *UserActLogProcess) ParseUserAgent(userAgent string) (os_idx, client_id
 	if len(userAgent) == 0 {
 		return 0, 0, ""
 	}
-	os_idx = ua.OSIdx(userAgent)
+	os_idx = OSIdx(userAgent)
 	// 客户端类型判定
 	// openconnect必须在 anyconnect 之前判定，否则会被误识别成 AnyConnect
 	switch {

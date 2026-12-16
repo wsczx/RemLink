@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -298,7 +299,7 @@ func (p *IPPool) Acquire(username, macAddr string, uniqueMac bool, ipRange *ipPo
 	// 由 NewConn 的 LimitClient 回退路径处理，避免连接数泄漏
 	defer func() {
 		if r := recover(); r != nil {
-			base.Error("AcquireIpWithRange panic:", username, macAddr, r)
+			base.Error(fmt.Sprintf("AcquireIpWithRange panic: %v %s %v\n%s", username, macAddr, r, debug.Stack()))
 			newIp = nil
 		}
 	}()

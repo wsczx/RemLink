@@ -105,12 +105,12 @@ type ClusterIdentityStore struct{ *table[ClusterIdentity] }
 type ClusterLockStore struct{ *table[ClusterLock] }
 
 var (
-	ClusterNodes      = &ClusterNodeStore{}
-	ClusterSessions   = &ClusterSessionStore{}
-	ClusterCommands   = &ClusterCommandStore{}
-	ConfigRevisions   = &ConfigRevisionStore{}
-	ClusterIdentities = &ClusterIdentityStore{}
-	ClusterLocks      = &ClusterLockStore{}
+	ClusterNodes      *ClusterNodeStore
+	ClusterSessions   *ClusterSessionStore
+	ClusterCommands   *ClusterCommandStore
+	ConfigRevisions   *ConfigRevisionStore
+	ClusterIdentities *ClusterIdentityStore
+	ClusterLocks      *ClusterLockStore
 )
 
 func NewClusterNodeStore(db *DB) *ClusterNodeStore {

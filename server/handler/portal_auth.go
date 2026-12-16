@@ -134,6 +134,7 @@ func (p *PortalService) startAuth(w http.ResponseWriter, username, password stri
 			locks:        p.locks,
 			authSessions: p.authSessions,
 			authSvc:      p.authSvc,
+			audit:        p.audit,
 			Callbacks: FlowCallbacks{
 				OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 					portalUser, err := p.svc.ResolvePortalUser(username, group, user, userExists)
@@ -192,6 +193,7 @@ func (p *PortalService) resumeAuth(w http.ResponseWriter, sessionID, code string
 		locks:        p.locks,
 		authSessions: p.authSessions,
 		authSvc:      p.authSvc,
+		audit:        p.audit,
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				p.authSessions.Delete(sessionID)

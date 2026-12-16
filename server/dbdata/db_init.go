@@ -38,7 +38,6 @@ func SetDB(s *DB) {
 		return
 	}
 	db.Store(s)
-	bindGlobalStores(s)
 	storeBound.Store(true)
 }
 
@@ -51,38 +50,9 @@ func ResetTestDB() {
 // 测试专用：允许切换全局 DB 以验证 Store 注入边界
 func SetTestDB(s *DB) {
 	db.Store(s)
-	bindGlobalStores(s)
+	SetStores(NewStores(s))
 	SetBackups(NewBackupManager(s))
 	storeBound.Store(true)
-}
-
-func bindGlobalStores(s *DB) {
-	if s == nil || s.engine == nil {
-		return
-	}
-	Users = NewUserStore(s)
-	Groups = NewGroupStore(s)
-	Policies = NewPolicyStore(s)
-	Settings = NewSettingStore(s)
-	Providers = NewProviderStore(s)
-	IpMaps = NewIpMapStore(s)
-	AdminLogs = NewAdminOpLogStore(s)
-	Audits = NewAccessAuditStore(s)
-	Certs = NewCertStore(s)
-	WebVpn = NewWebVpnStore(s)
-	Secrets = NewSecretStore(s)
-	StatsInfoIns = NewStatsInfo(s)
-	ClusterNodes = NewClusterNodeStore(s)
-	ClusterSessions = NewClusterSessionStore(s)
-	ClusterCommands = NewClusterCommandStore(s)
-	ConfigRevisions = NewConfigRevisionStore(s)
-	ClusterIdentities = NewClusterIdentityStore(s)
-	ClusterLocks = NewClusterLockStore(s)
-	ClusterConfigs = NewClusterConfigStore(s)
-	if UserActLogIns != nil && UserActLogIns.Pool != nil {
-		UserActLogIns.Pool.Release()
-	}
-	UserActLogIns = NewUserActLogProcess(s)
 }
 
 func TableModels() []any {

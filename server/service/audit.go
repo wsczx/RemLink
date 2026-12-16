@@ -8,13 +8,15 @@ import (
 )
 
 // 审计写入入口
-type AuditLog struct{}
+type AuditLog struct {
+	logs *dbdata.UserActLogProcess
+}
 
-func NewAuditLog() *AuditLog { return &AuditLog{} }
+func NewAuditLog(logs *dbdata.UserActLogProcess) *AuditLog { return &AuditLog{logs: logs} }
 
 // 写入认证结果
 func (a *AuditLog) Record(log dbdata.UserActLog, userAgent string, portal ...bool) {
-	dbdata.UserActLogIns.Add(log, userAgent, portal...)
+	a.logs.Add(log, userAgent, portal...)
 }
 
 // 写入认证失败
@@ -30,5 +32,5 @@ func (a *AuditLog) RecordFail(conn auth.ConnInfo, info string, portal ...bool) {
 	if strings.Contains(info, "锁定") {
 		log.IsLockedFail = true
 	}
-	dbdata.UserActLogIns.Add(log, conn.UserAgent, portal...)
+	a.logs.Add(log, conn.UserAgent, portal...)
 }

@@ -51,7 +51,7 @@ type ClusterConfigStore struct {
 	appliedHash    string
 }
 
-var ClusterConfigs = &ClusterConfigStore{}
+var ClusterConfigs *ClusterConfigStore
 
 func NewClusterConfigStore(db *DB) *ClusterConfigStore {
 	return &ClusterConfigStore{table: &table[ClusterConfig]{db: db}}
@@ -196,9 +196,8 @@ type ConfigSaveRequest struct {
 	ExpectedHash  string
 	NodeID        string
 	Name          string
-	ApplyRuntime  bool
-	AllowHidden   bool
-	AllowReadonly bool
+	ApplyRuntime bool
+	AllowHidden  bool
 }
 
 func SaveConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
@@ -233,7 +232,7 @@ func activeConfigSource() (configSource, error) {
 	return configSourceLegacy, nil
 }
 
-func applyFields(cfg *base.ServerConfig, fields map[string]any, allowHidden, allowReadonly bool) (bool, error) {
+func applyFields(cfg *base.ServerConfig, fields map[string]any, allowHidden bool) (bool, error) {
 	names := make([]string, 0, len(fields))
 	for name := range fields {
 		names = append(names, name)
@@ -245,7 +244,7 @@ func applyFields(cfg *base.ServerConfig, fields map[string]any, allowHidden, all
 		if !ok {
 			return false, fmt.Errorf("未知配置项: %s", name)
 		}
-		if (!allowHidden && item.Hidden) || (!allowReadonly && item.Readonly) {
+		if (!allowHidden && item.Hidden) || item.Readonly {
 			return false, fmt.Errorf("配置项 %s 不允许修改", name)
 		}
 		if err := base.ApplyConfigField(cfg, name, fields[name]); err != nil {
@@ -260,7 +259,7 @@ func applyFields(cfg *base.ServerConfig, fields map[string]any, allowHidden, all
 
 func saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 	cfg := *base.GetCfg()
-	restart, err := applyFields(&cfg, req.Fields, req.AllowHidden, req.AllowReadonly)
+	restart, err := applyFields(&cfg, req.Fields, req.AllowHidden)
 	if err != nil {
 		return ConfigSaveResult{}, err
 	}
@@ -317,7 +316,7 @@ func saveClusterConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		_ = sess.Rollback()
 		return ConfigSaveResult{}, err
 	}
-	restart, err := applyFields(&cfg, req.Fields, req.AllowHidden, req.AllowReadonly)
+	restart, err := applyFields(&cfg, req.Fields, req.AllowHidden)
 	if err != nil {
 		_ = sess.Rollback()
 		return ConfigSaveResult{}, err

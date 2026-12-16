@@ -26,13 +26,15 @@ func TestClusterStoresAndCommand(t *testing.T) {
 	require.Len(t, nodes, 1)
 }
 
-func clusterTestStores() Stores {
+func clusterTestStores() Tables {
 	db := dbtest.DB()
-	return Stores{
-		Nodes:    dbdata.NewClusterNodeStore(db),
-		Commands: dbdata.NewClusterCommandStore(db),
-		Locks:    dbdata.NewClusterLockStore(db),
-		Sessions: dbdata.NewClusterSessionStore(db),
+	return Tables{
+		Nodes:      dbdata.NewClusterNodeStore(db),
+		Commands:   dbdata.NewClusterCommandStore(db),
+		Locks:      dbdata.NewClusterLockStore(db),
+		Sessions:   dbdata.NewClusterSessionStore(db),
+		Configs:    dbdata.NewClusterConfigStore(db),
+		Identities: dbdata.NewClusterIdentityStore(db),
 	}
 }
 
