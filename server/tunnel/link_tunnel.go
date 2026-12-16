@@ -146,7 +146,9 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 	// 出口ip
 	exportIp4 := r.Header.Get("X-Cstp-Remote-Address-Ip4")
 	mobile := r.Header.Get("X-Cstp-License")
-	// mobile := cSess.Sess.Os == 4 || cSess.Sess.Os == 5
+	if mobile != "mobile" && cSess.Sess != nil && (cSess.Sess.Os == 4 || cSess.Sess.Os == 5) {
+		mobile = "mobile"
+	}
 
 	// 设置 mtu
 	if cSess.Mtu == 0 {
