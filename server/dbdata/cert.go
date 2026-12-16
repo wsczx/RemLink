@@ -103,7 +103,12 @@ type LeGoClient struct {
 	mutex  sync.Mutex
 	Client *lego.Client
 	Cert   *certificate.Resource
+	db     *DB
 	LegoUserData
+}
+
+func NewLeGoClient(db *DB) *LeGoClient {
+	return &LeGoClient{db: db}
 }
 
 func (u *LegoUser) GetEmail() string {
@@ -118,33 +123,29 @@ func (u *LegoUser) GetPrivateKey() crypto.PrivateKey {
 	return u.Key
 }
 
-func (l *LegoUserData) SaveUserData(u *LegoUser) error {
+func (c *LeGoClient) SaveUserData(u *LegoUser) error {
 	key, err := x509.MarshalECPrivateKey(u.Key)
 	if err != nil {
 		return err
 	}
-	l.Email = u.Email
-	l.Registration = u.Registration
-	l.Key = security.EncryptedString(base64.StdEncoding.EncodeToString(key))
-	if err := Settings.Save(l); err != nil {
-		return err
-	}
-	return nil
+	c.Email = u.Email
+	c.Registration = u.Registration
+	c.Key = security.EncryptedString(base64.StdEncoding.EncodeToString(key))
+	return c.db.Settings.Save(&c.LegoUserData)
 }
 
-func (l *LegoUserData) GetUserData(d *SettingLetsEncrypt) (*LegoUser, error) {
-	if err := Settings.Get(l); err != nil {
+func (c *LeGoClient) GetUserData(d *SettingLetsEncrypt) (*LegoUser, error) {
+	if err := c.db.Settings.Get(&c.LegoUserData); err != nil {
 		if utils.CheckErrNotFound(err) {
-
-			if saveErr := Settings.Save(l); saveErr != nil {
+			if saveErr := c.db.Settings.Save(&c.LegoUserData); saveErr != nil {
 				base.Warn("创建默认 LegoUser 配置失败:", saveErr)
 			}
 		} else {
 			return nil, err
 		}
 	}
-	if l.Email != "" {
-		der, err := base64.StdEncoding.DecodeString(string(l.Key))
+	if c.Email != "" {
+		der, err := base64.StdEncoding.DecodeString(string(c.Key))
 		if err != nil {
 			return nil, fmt.Errorf("LegoUserData.Key base64 解码失败（数据可能损坏）: %w", err)
 		}
@@ -153,8 +154,8 @@ func (l *LegoUserData) GetUserData(d *SettingLetsEncrypt) (*LegoUser, error) {
 			return nil, fmt.Errorf("LegoUserData.Key 解析失败: %w", err)
 		}
 		return &LegoUser{
-			Email:        l.Email,
-			Registration: l.Registration,
+			Email:        c.Email,
+			Registration: c.Registration,
 			Key:          key,
 		}, nil
 	}
@@ -169,7 +170,7 @@ func (l *LegoUserData) GetUserData(d *SettingLetsEncrypt) (*LegoUser, error) {
 }
 
 // 距过期不足 7 天则自动续期；slot 决定写回主证书还是泛域名证书，parse 注入对应证书的解析函数
-func renewSingleCert(name string, slot bool, config *SettingLetsEncrypt, parse func() (*tls.Certificate, *time.Time, error)) {
+func renewSingleCert(name string, slot bool, db *DB, config *SettingLetsEncrypt, parse func() (*tls.Certificate, *time.Time, error)) {
 	cert, expireAt, err := parse()
 	if err != nil {
 		base.Error(err)
@@ -186,7 +187,7 @@ func renewSingleCert(name string, slot bool, config *SettingLetsEncrypt, parse f
 	if !config.Renew {
 		return
 	}
-	client := &LeGoClient{}
+	client := NewLeGoClient(db)
 	if err := client.NewClient(config); err != nil {
 		base.Error(err)
 		return
@@ -213,7 +214,7 @@ func (c *LeGoClient) NewClient(l *SettingLetsEncrypt) error {
 	if err != nil {
 		return err
 	}
-	Provider, err := Certs.GetDNSProvider(l)
+	Provider, err := c.db.Certs.GetDNSProvider(l)
 	if err != nil {
 		return err
 	}
@@ -267,7 +268,7 @@ func (c *LeGoClient) GetCert(domain string, wild bool) error {
 
 // wild=false 续期主证书（vpn 主域），wild=true 续期 WebVPN 泛域名证书（*.WebVpnDomain）
 func (c *LeGoClient) RenewCert(wild bool) error {
-	cert, key, err := loadStoredCert(wild)
+	cert, key, err := loadStoredCert(wild, c.db.Settings)
 	if err != nil {
 		return err
 	}
@@ -291,16 +292,16 @@ func (c *LeGoClient) RenewCert(wild bool) error {
 }
 
 // 从数据库读取旧证书内容
-func loadStoredCert(wild bool) (cert, key string, err error) {
+func loadStoredCert(wild bool, settings *Settings) (cert, key string, err error) {
 	if wild {
 		tlsData := SettingTLSCertWild{}
-		if err = Settings.Get(&tlsData); err != nil {
+		if err = settings.Get(&tlsData); err != nil {
 			return
 		}
 		return tlsData.CertContent, string(tlsData.CertKeyContent), nil
 	}
 	tlsData := SettingTLSCert{}
-	if err = Settings.Get(&tlsData); err != nil {
+	if err = settings.Get(&tlsData); err != nil {
 		return
 	}
 	return tlsData.CertContent, string(tlsData.CertKeyContent), nil
@@ -311,36 +312,36 @@ func loadStoredCert(wild bool) (cert, key string, err error) {
 // 两者并存，不能互相覆盖
 func (c *LeGoClient) SaveCert(wild bool) error {
 	if wild {
-		if err := Settings.SaveTLSCertWild(string(c.Cert.Certificate), string(c.Cert.PrivateKey)); err != nil {
+		if err := c.db.Settings.SaveTLSCertWild(string(c.Cert.Certificate), string(c.Cert.PrivateKey)); err != nil {
 			return fmt.Errorf("保存泛域名证书失败: %w", err)
 		}
-		if wildCert, _, err := ParseCertWild(); err != nil {
+		if wildCert, _, err := ParseCertWild(c.db.Settings); err != nil {
 			return err
 		} else if wildCert != nil {
-			Certs.LoadCertificates([]*tls.Certificate{wildCert})
+			c.db.Certs.LoadCertificates([]*tls.Certificate{wildCert})
 		}
 		return nil
 	}
 
-	if err := Settings.SaveTLSCert(string(c.Cert.Certificate), string(c.Cert.PrivateKey)); err != nil {
+	if err := c.db.Settings.SaveTLSCert(string(c.Cert.Certificate), string(c.Cert.PrivateKey)); err != nil {
 		return fmt.Errorf("保存TLS证书失败: %w", err)
 	}
-	if tlscert, _, err := ParseCert(); err != nil {
+	if tlscert, _, err := ParseCert(c.db.Settings); err != nil {
 		return err
 	} else {
-		Certs.LoadCertificate(tlscert)
+		c.db.Certs.LoadCertificate(tlscert)
 	}
 	return nil
 }
 
-func ParseCert() (*tls.Certificate, *time.Time, error) {
-	cert, err := tryLoadCert()
+func ParseCert(settings *Settings) (*tls.Certificate, *time.Time, error) {
+	cert, err := tryLoadCert(settings)
 	if err != nil {
 
-		if e := PrivateCert(); e != nil {
+		if e := PrivateCert(settings); e != nil {
 			return nil, nil, e
 		}
-		cert, err = tryLoadCert()
+		cert, err = tryLoadCert(settings)
 		if err != nil {
 			return nil, nil, fmt.Errorf("证书重新生成后仍加载失败: %w", err)
 		}
@@ -352,9 +353,9 @@ func ParseCert() (*tls.Certificate, *time.Time, error) {
 	return cert, &parseCert.NotAfter, nil
 }
 
-func tryLoadCert() (*tls.Certificate, error) {
+func tryLoadCert(settings *Settings) (*tls.Certificate, error) {
 	tlsData := SettingTLSCert{}
-	if err := Settings.Get(&tlsData); err != nil {
+	if err := settings.Get(&tlsData); err != nil {
 		return nil, err
 	}
 	cert, err := tls.X509KeyPair([]byte(tlsData.CertContent), []byte(string(tlsData.CertKeyContent)))
@@ -365,8 +366,8 @@ func tryLoadCert() (*tls.Certificate, error) {
 }
 
 // 加载 WebVPN 泛域名证书，不存在时返回 nil, nil, nil（不影响主证书）
-func ParseCertWild() (*tls.Certificate, *time.Time, error) {
-	cert, err := tryLoadCertWild()
+func ParseCertWild(settings *Settings) (*tls.Certificate, *time.Time, error) {
+	cert, err := tryLoadCertWild(settings)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -380,9 +381,9 @@ func ParseCertWild() (*tls.Certificate, *time.Time, error) {
 	return cert, &parseCert.NotAfter, nil
 }
 
-func tryLoadCertWild() (*tls.Certificate, error) {
+func tryLoadCertWild(settings *Settings) (*tls.Certificate, error) {
 	tlsData := SettingTLSCertWild{}
-	if err := Settings.Get(&tlsData); err != nil {
+	if err := settings.Get(&tlsData); err != nil {
 		if utils.CheckErrNotFound(err) {
 			return nil, nil
 		}
@@ -398,7 +399,7 @@ func tryLoadCertWild() (*tls.Certificate, error) {
 	return &cert, nil
 }
 
-func PrivateCert() error {
+func PrivateCert(settings *Settings) error {
 
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -428,7 +429,7 @@ func PrivateCert() error {
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
 
-	if err := Settings.SaveTLSCert(string(certPEM), string(keyPEM)); err != nil {
+	if err := settings.SaveTLSCert(string(certPEM), string(keyPEM)); err != nil {
 		return fmt.Errorf("保存证书到数据库失败: %w", err)
 	}
 
@@ -503,7 +504,7 @@ func buildNameToCertificate(cert *tls.Certificate, setDefault bool) {
 	}
 }
 
-func (st *CertStore) GetDNSProvider(l *SettingLetsEncrypt) (Provider challenge.Provider, err error) {
+func (st *Certs) GetDNSProvider(l *SettingLetsEncrypt) (Provider challenge.Provider, err error) {
 	switch l.Name {
 	case "aliyun":
 		if Provider, err = alidns.NewDNSProviderConfig(&alidns.Config{APIKey: l.DNSProvider.AliYun.APIKey, SecretKey: string(l.DNSProvider.AliYun.SecretKey), PropagationTimeout: 60 * time.Second, PollingInterval: 2 * time.Second, TTL: 600}); err != nil {
@@ -524,16 +525,18 @@ func (st *CertStore) GetDNSProvider(l *SettingLetsEncrypt) (Provider challenge.P
 }
 
 // 检查证书过期时间，若距过期不足 7 天则自动续期
-func (st *CertStore) CheckAndRenewCert() {
+func (st *Certs) CheckAndRenewCert() {
 	config := &SettingLetsEncrypt{}
-	if err := Settings.Get(config); err != nil {
+	if err := st.db.Settings.Get(config); err != nil {
 		base.Error(err)
 		return
 	}
-	renewSingleCert("主证书", false, config, ParseCert)
-	renewSingleCert("WebVPN 泛域名证书", true, config, ParseCertWild)
+	parseCert := func() (*tls.Certificate, *time.Time, error) { return ParseCert(st.db.Settings) }
+	parseCertWild := func() (*tls.Certificate, *time.Time, error) { return ParseCertWild(st.db.Settings) }
+	renewSingleCert("主证书", false, st.db, config, parseCert)
+	renewSingleCert("WebVPN 泛域名证书", true, st.db, config, parseCertWild)
 }
-func (st *CertStore) GetCertificateBySNI(commonName string) (*tls.Certificate, error) {
+func (st *Certs) GetCertificateBySNI(commonName string) (*tls.Certificate, error) {
 	ntcMux.RLock()
 	defer ntcMux.RUnlock()
 
@@ -556,13 +559,13 @@ func (st *CertStore) GetCertificateBySNI(commonName string) (*tls.Certificate, e
 
 	return getTempCertificate()
 }
-func (st *CertStore) LoadCertificate(cert *tls.Certificate) {
+func (st *Certs) LoadCertificate(cert *tls.Certificate) {
 	buildNameToCertificate(cert, true)
 }
 
 // 注入多张证书到 SNI 表（不清旧映射，实现多证书并存）
 // 用于 WebVPN 泛域名证书与主证书同时生效
-func (st *CertStore) LoadCertificates(certs []*tls.Certificate) {
+func (st *Certs) LoadCertificates(certs []*tls.Certificate) {
 	for _, c := range certs {
 		if c != nil {
 			buildNameToCertificate(c, false)

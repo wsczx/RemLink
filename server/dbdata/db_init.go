@@ -17,17 +17,17 @@ import (
 )
 
 var (
-	db         atomic.Pointer[DB]
+	db         atomic.Pointer[Engine]
 	storeBound atomic.Bool
 	initMu     sync.Mutex
 )
 
-func getDB() *DB {
+func getEngine() *Engine {
 	return db.Load()
 }
 
 // 初始化期绑定持久化，运行期重复调用不重绑
-func SetDB(s *DB) {
+func SetEngine(s *Engine) {
 	if s == nil || s.engine == nil {
 		return
 	}
@@ -42,16 +42,14 @@ func SetDB(s *DB) {
 }
 
 // 测试专用：清除初始化绑定标记，允许下一个用例重新走初始化流程
-func ResetTestDB() {
+func ResetTestEngine() {
 	db.Store(nil)
 	storeBound.Store(false)
 }
 
-// 测试专用：允许切换全局 DB 以验证 Store 注入边界
-func SetTestDB(s *DB) {
+// 测试专用：允许切换全局 Engine 以验证 DB 注入边界
+func SetTestEngine(s *Engine) {
 	db.Store(s)
-	SetStores(NewStores(s))
-	SetBackups(NewBackupManager(s))
 	storeBound.Store(true)
 }
 
@@ -86,7 +84,7 @@ func TableModels() []any {
 	}
 }
 
-func connectDatabase() (*DB, error) {
+func connectDatabase() (*Engine, error) {
 	var err error
 	var engine *xorm.Engine
 	dbType := base.GetCfg().DbType
@@ -130,15 +128,15 @@ func connectDatabase() (*DB, error) {
 	if err = engine.Sync2(TableModels()...); err != nil {
 		return nil, err
 	}
-	return NewDB(engine), nil
+	return NewEngine(engine), nil
 }
 
-func initData() error {
+func initData(db *DB) error {
 	initMu.Lock()
 	defer initMu.Unlock()
 
 	install := &SettingInstall{}
-	err := Settings.Get(install)
+	err := db.Settings.Get(install)
 
 	if err == nil && install.Installed {
 		return nil
@@ -146,18 +144,18 @@ func initData() error {
 	if err != nil && !utils.CheckErrNotFound(err) {
 		return err
 	}
-	return addInitData()
+	return addInitData(db)
 }
 
-func addInitData() error {
-	sess := getDB().Engine().NewSession()
+func addInitData(db *DB) error {
+	sess := db.Engine().Engine().NewSession()
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
 		return err
 	}
 	defer sess.Rollback()
 
-	cfg, err := addInitDataTx(sess)
+	cfg, err := addInitDataTx(sess, db)
 	if err != nil {
 		return err
 	}
@@ -168,19 +166,19 @@ func addInitData() error {
 	return nil
 }
 
-func addInitDataTx(sess *xorm.Session) (base.ServerConfig, error) {
+func addInitDataTx(sess *xorm.Session, db *DB) (base.ServerConfig, error) {
 	cfg := *base.GetCfg()
 	base.CompleteConfig(&cfg)
 
-	for _, v := range defaultSettings(cfg) {
-		if err := Settings.sessAddIfAbsent(sess, v); err != nil {
+	for _, v := range defaultSettings(db, cfg) {
+		if err := db.Settings.sessAddIfAbsent(sess, v); err != nil {
 			return cfg, err
 		}
 	}
 	if err := seedPoliciesGroupsTx(sess); err != nil {
 		return cfg, err
 	}
-	if err := Settings.SessUpsert(sess, &SettingInstall{Installed: true}); err != nil {
+	if err := db.Settings.SessUpsert(sess, &SettingInstall{Installed: true}); err != nil {
 		return cfg, err
 	}
 	return cfg, nil

@@ -15,14 +15,11 @@ import (
 )
 
 // 系统设置的存储入口
-type SettingStore struct{ *table[Setting] }
-
-// 系统设置的存储入口实例，由 SetDB 注入持久化实现
-var Settings *SettingStore
+type Settings struct{ *table[Setting] }
 
 // 创建绑定指定 DB 的存储入口
-func NewSettingStore(db *DB) *SettingStore {
-	return &SettingStore{table: &table[Setting]{db: db}}
+func NewSettings(db *DB) *Settings {
+	return &Settings{table: &table[Setting]{db: db}}
 }
 
 type SettingInstall struct {
@@ -153,14 +150,14 @@ type SettingPortalResetTokens struct {
 	Tokens map[string]int64 `json:"tokens"` // -> used_at unix timestamp
 }
 
-func (st *SettingStore) SessAdd(sess *xorm.Session, data any) error {
+func (st *Settings) SessAdd(sess *xorm.Session, data any) error {
 	if err := checkSettingWrite(data); err != nil {
 		return err
 	}
 	return st.sessAdd(sess, data)
 }
 
-func (st *SettingStore) sessAdd(sess *xorm.Session, data any) error {
+func (st *Settings) sessAdd(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
@@ -172,14 +169,14 @@ func (st *SettingStore) sessAdd(sess *xorm.Session, data any) error {
 }
 
 // 已存在的配置保留原值，避免初始化重跑覆盖管理员配置
-func (st *SettingStore) SessAddIfAbsent(sess *xorm.Session, data any) error {
+func (st *Settings) SessAddIfAbsent(sess *xorm.Session, data any) error {
 	if err := checkSettingWrite(data); err != nil {
 		return err
 	}
 	return st.sessAddIfAbsent(sess, data)
 }
 
-func (st *SettingStore) sessAddIfAbsent(sess *xorm.Session, data any) error {
+func (st *Settings) sessAddIfAbsent(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	has, err := sess.Where("name = ?", name).Exist(new(Setting))
 	if err != nil || has {
@@ -192,14 +189,14 @@ func (st *SettingStore) sessAddIfAbsent(sess *xorm.Session, data any) error {
 	_, err = sess.InsertOne(&Setting{Name: name, Data: v})
 	return err
 }
-func (st *SettingStore) SessUpsert(sess *xorm.Session, data any) error {
+func (st *Settings) SessUpsert(sess *xorm.Session, data any) error {
 	if err := checkSettingWrite(data); err != nil {
 		return err
 	}
 	return st.sessUpsert(sess, data)
 }
 
-func (st *SettingStore) sessUpsert(sess *xorm.Session, data any) error {
+func (st *Settings) sessUpsert(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
@@ -217,7 +214,7 @@ func (st *SettingStore) sessUpsert(sess *xorm.Session, data any) error {
 	_, err = sess.InsertOne(&Setting{Name: name, Data: v})
 	return err
 }
-func (st *SettingStore) Save(data any) error {
+func (st *Settings) Save(data any) error {
 	if err := checkSettingWrite(data); err != nil {
 		return err
 	}
@@ -234,29 +231,29 @@ func checkSettingWrite(data any) error {
 	return nil
 }
 
-func (st *SettingStore) save(data any) error {
+func (st *Settings) save(data any) error {
 	name := utils.StructName(data)
 	v, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", name, err)
 	}
 	// 尝试插入
-	_, err = st.database().Engine().InsertOne(&Setting{Name: name, Data: v})
+	_, err = st.sql().InsertOne(&Setting{Name: name, Data: v})
 	if err == nil {
 		return nil
 	}
 	// 插入失败，回退到更新
 	exist := &Setting{}
-	if getErr := st.database().Get("name", name, exist); getErr != nil {
+	if getErr := st.engine().Get("name", name, exist); getErr != nil {
 		return getErr
 	}
-	_, err = st.database().Engine().ID(exist.Id).Cols("Data").Update(&Setting{Id: exist.Id, Data: v})
+	err = st.UpdateColumnsByID(exist.Id, []string{"Data"}, &Setting{Id: exist.Id, Data: v})
 	return err
 }
-func (st *SettingStore) Get(data any) error {
+func (st *Settings) Get(data any) error {
 	name := utils.StructName(data)
 	s := &Setting{}
-	err := st.database().Get("name", name, s)
+	err := st.engine().Get("name", name, s)
 	if err != nil {
 		return err
 	}
@@ -265,7 +262,7 @@ func (st *SettingStore) Get(data any) error {
 }
 
 // 在指定 session 内读取（用于事务）
-func (st *SettingStore) SessGet(sess *xorm.Session, data any) error {
+func (st *Settings) SessGet(sess *xorm.Session, data any) error {
 	name := utils.StructName(data)
 	s := &Setting{}
 	has, err := sess.Where("name = ?", name).Get(s)
@@ -277,7 +274,7 @@ func (st *SettingStore) SessGet(sess *xorm.Session, data any) error {
 	}
 	return json.Unmarshal(s.Data, data)
 }
-func (st *SettingStore) GetAuditLog() (SettingAuditLog, error) {
+func (st *Settings) GetAuditLog() (SettingAuditLog, error) {
 	data := SettingAuditLog{}
 	err := st.Get(&data)
 	if err == nil {
@@ -288,7 +285,7 @@ func (st *SettingStore) GetAuditLog() (SettingAuditLog, error) {
 	}
 	return data, err
 }
-func (st *SettingStore) AuditLogDefault() SettingAuditLog {
+func (st *Settings) AuditLogDefault() SettingAuditLog {
 	return SettingAuditLog{
 		LifeDay:   0,
 		ClearTime: "05:00",
@@ -296,7 +293,7 @@ func (st *SettingStore) AuditLogDefault() SettingAuditLog {
 }
 
 // 持久化服务端配置
-func (st *SettingStore) SaveTLSCert(certContent, keyContent string) error {
+func (st *Settings) SaveTLSCert(certContent, keyContent string) error {
 	tls := SettingTLSCert{
 		CertContent:    certContent,
 		CertKeyContent: security.EncryptedString(keyContent),
@@ -305,14 +302,14 @@ func (st *SettingStore) SaveTLSCert(certContent, keyContent string) error {
 }
 
 // 保存 WebVPN 泛域名证书
-func (st *SettingStore) SaveTLSCertWild(certContent, keyContent string) error {
+func (st *Settings) SaveTLSCertWild(certContent, keyContent string) error {
 	tls := SettingTLSCertWild{
 		CertContent:    certContent,
 		CertKeyContent: security.EncryptedString(keyContent),
 	}
 	return st.save(&tls)
 }
-func (st *SettingStore) SaveClientCA(certContent, keyContent string) error {
+func (st *Settings) SaveClientCA(certContent, keyContent string) error {
 	ca := SettingClientCA{
 		CertContent: certContent,
 		KeyContent:  security.EncryptedString(keyContent),
@@ -323,7 +320,7 @@ func (st *SettingStore) SaveClientCA(certContent, keyContent string) error {
 	resetClientCA()
 	return nil
 }
-func (st *SettingStore) GetProfile() (SettingProfile, error) {
+func (st *Settings) GetProfile() (SettingProfile, error) {
 	data := SettingProfile{}
 	err := st.Get(&data)
 	if err == nil {
@@ -334,14 +331,14 @@ func (st *SettingStore) GetProfile() (SettingProfile, error) {
 	}
 	return data, err
 }
-func (st *SettingStore) GetProfileXML() ([]byte, error) {
+func (st *Settings) GetProfileXML() ([]byte, error) {
 	data, err := st.GetProfile()
 	if err != nil {
 		return nil, err
 	}
 	return []byte(data.Content), nil
 }
-func (st *SettingStore) GetProfileHash() (string, error) {
+func (st *Settings) GetProfileHash() (string, error) {
 	b, err := st.GetProfileXML()
 	if err != nil {
 		return "", err

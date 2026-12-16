@@ -76,20 +76,15 @@ func backupTableByNameMap() map[string]backupTable {
 	return m
 }
 
-// 备份/还原子系统的中心对象（单例），持有表清单及其索引
-type BackupManager struct {
+// 备份/还原子系统的中心对象，持有表清单及其索引
+type Backups struct {
 	db          *DB
 	Tables      []backupTable
 	TableByName map[string]backupTable
 }
 
-// 全局备份管理器实例，由 App 在启动时注入
-var Backups *BackupManager
-
-func SetBackups(m *BackupManager) { Backups = m }
-
-func NewBackupManager(db *DB) *BackupManager {
-	return &BackupManager{
+func NewBackups(db *DB) *Backups {
+	return &Backups{
 		db:          db,
 		Tables:      backupTables,
 		TableByName: backupTableByNameMap(),
@@ -97,29 +92,29 @@ func NewBackupManager(db *DB) *BackupManager {
 }
 
 // 返回当前绑定引擎的备份导出器
-func (m *BackupManager) database() *DB {
+func (m *Backups) engine() *Engine {
 	if m == nil || m.db == nil || m.db.engine == nil {
-		panic("dbdata backup store unbound")
+		panic("dbdata DB unbound")
 	}
-	return m.db
+	return m.db.engine
 }
 
-func (m *BackupManager) Exporter() *Exporter {
-	return NewExporter(m.database().Engine())
+func (m *Backups) Exporter() *Exporter {
+	return NewExporter(m.db, m.engine().Engine())
 }
 
 // 返回绑定指定引擎的备份导入器
-func (m *BackupManager) NewImporter(engine *xorm.Engine) *Importer {
-	return NewImporter(engine)
+func (m *Backups) NewImporter(engine *xorm.Engine) *Importer {
+	return NewImporter(m.db, engine)
 }
 
-// 还原到默认引擎（m.database().Engine()），成功后热加载配置
-func (m *BackupManager) Restore(filename string) error {
-	return NewImporter(m.database().Engine()).Restore(filename)
+// 还原到默认引擎（m.engine().Engine()），成功后热加载配置
+func (m *Backups) Restore(filename string) error {
+	return NewImporter(m.db, m.engine().Engine()).Restore(filename)
 }
 
 // 返回所有已注册备份表的名称（已排序）
-func (m *BackupManager) AllTableNames() []string {
+func (m *Backups) AllTableNames() []string {
 	names := make([]string, len(m.Tables))
 	for i, t := range m.Tables {
 		names[i] = t.Name
@@ -129,7 +124,7 @@ func (m *BackupManager) AllTableNames() []string {
 }
 
 // 返回所有 business 组的表名
-func (m *BackupManager) BusinessTableNames() []string {
+func (m *Backups) BusinessTableNames() []string {
 	var names []string
 	for _, t := range m.Tables {
 		if t.Group == "business" {
@@ -140,7 +135,7 @@ func (m *BackupManager) BusinessTableNames() []string {
 }
 
 // 返回各备份表的行数统计
-func (m *BackupManager) GetTableSizes() []TableSizeInfo {
+func (m *Backups) GetTableSizes() []TableSizeInfo {
 	result := make([]TableSizeInfo, 0, len(m.Tables))
 	for _, t := range m.Tables {
 		result = append(result, TableSizeInfo{
@@ -154,12 +149,12 @@ func (m *BackupManager) GetTableSizes() []TableSizeInfo {
 }
 
 // 返回指定表的行数
-func (m *BackupManager) TableCount(name string) int64 {
+func (m *Backups) TableCount(name string) int64 {
 	bt, ok := m.TableByName[name]
 	if !ok {
 		return 0
 	}
-	n, err := m.database().Engine().Count(bt.newPtr())
+	n, err := m.engine().Engine().Count(bt.newPtr())
 	if err != nil {
 		base.Error("TableCount:", name, err)
 		return 0
@@ -168,7 +163,7 @@ func (m *BackupManager) TableCount(name string) int64 {
 }
 
 // 列出备份目录下的所有备份文件
-func (m *BackupManager) ListBackups() ([]BackupFileInfo, error) {
+func (m *Backups) ListBackups() ([]BackupFileInfo, error) {
 	base.CreateDir(backupFileDir)
 	entries, err := os.ReadDir(backupFileDir)
 	if err != nil {
@@ -207,7 +202,7 @@ func (m *BackupManager) ListBackups() ([]BackupFileInfo, error) {
 }
 
 // 删除指定备份文件
-func (m *BackupManager) DeleteBackup(filename string) error {
+func (m *Backups) DeleteBackup(filename string) error {
 	cleaned := filepath.Clean(filename)
 	if cleaned != filepath.Base(cleaned) || cleaned == "." || cleaned == ".." {
 		return fmt.Errorf("invalid backup filename")
@@ -219,7 +214,7 @@ func (m *BackupManager) DeleteBackup(filename string) error {
 }
 
 // 持久化数据库连接配置到 conf/db.json
-func (m *BackupManager) SaveDbConfig(dbType, dbSource string) error {
+func (m *Backups) SaveDbConfig(dbType, dbSource string) error {
 	cfg := dbConfig{DbType: dbType, DbSource: dbSource}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -233,11 +228,12 @@ func (m *BackupManager) SaveDbConfig(dbType, dbSource string) error {
 // 通过 NewExporter 显式持有 *xorm.Engine
 type Exporter struct {
 	engine *xorm.Engine
+	db     *DB
 }
 
 // 构造一个绑定指定引擎的 Exporter
-func NewExporter(engine *xorm.Engine) *Exporter {
-	return &Exporter{engine: engine}
+func NewExporter(db *DB, engine *xorm.Engine) *Exporter {
+	return &Exporter{engine: engine, db: db}
 }
 
 // 创建一个备份文件并返回文件名
@@ -261,18 +257,18 @@ func (e *Exporter) Create(backupType string, includeTables []string) (string, er
 	}
 
 	var tlsCert SettingTLSCert
-	if err := Settings.Get(&tlsCert); err == nil && tlsCert.CertContent != "" {
+	if err := e.db.Settings.Get(&tlsCert); err == nil && tlsCert.CertContent != "" {
 		data.TLSCert = &tlsCert
 	}
 	var clientCA SettingClientCA
-	if err := Settings.Get(&clientCA); err == nil && clientCA.CertContent != "" {
+	if err := e.db.Settings.Get(&clientCA); err == nil && clientCA.CertContent != "" {
 		data.ClientCA = &clientCA
 	}
 
 	if backupType == "full" {
 		tables := includeTables
 		if tables == nil {
-			tables = Backups.BusinessTableNames()
+			tables = e.db.Backups.BusinessTableNames()
 		}
 		data.Tables = make(map[string]json.RawMessage, len(tables))
 		for _, t := range tables {
@@ -307,7 +303,7 @@ func (e *Exporter) Create(backupType string, includeTables []string) (string, er
 }
 
 func (e *Exporter) exportTable(name string) (json.RawMessage, error) {
-	bt, ok := Backups.TableByName[name]
+	bt, ok := e.db.Backups.TableByName[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown table: %s", name)
 	}
@@ -376,11 +372,12 @@ func sanitizeClusterIdentityRow(raw []byte) ([]byte, error) {
 // 通过 NewImporter 显式持有 *xorm.Engine
 type Importer struct {
 	engine *xorm.Engine
+	db     *DB
 }
 
 // 构造一个绑定指定引擎的 Importer
-func NewImporter(engine *xorm.Engine) *Importer {
-	return &Importer{engine: engine}
+func NewImporter(db *DB, engine *xorm.Engine) *Importer {
+	return &Importer{engine: engine, db: db}
 }
 
 // 还原到当前绑定引擎，并在成功后热加载配置
@@ -411,7 +408,7 @@ func (im *Importer) Restore(filename string) error {
 
 	if cfgCopy != nil {
 		if cfgCopy.ClusterMode {
-			_ = ClusterConfigs.syncEncoding(*cfgCopy)
+			_ = im.db.ClusterConfigs.syncEncoding(*cfgCopy)
 		}
 		base.LoadPersistedConfig(*cfgCopy)
 		resetClientCA()
@@ -460,7 +457,7 @@ func (im *Importer) restoreTables(sess *xorm.Session, data *BackupData) error {
 
 	existing := make(map[string]bool, len(data.Tables))
 	for name := range data.Tables {
-		bt, ok := Backups.TableByName[name]
+		bt, ok := im.db.Backups.TableByName[name]
 		if !ok {
 			continue
 		}
@@ -494,7 +491,7 @@ func (im *Importer) restoreTables(sess *xorm.Session, data *BackupData) error {
 
 // 清空指定表的所有行
 func (im *Importer) ClearTable(sess *xorm.Session, name string) error {
-	bt, ok := Backups.TableByName[name]
+	bt, ok := im.db.Backups.TableByName[name]
 	if !ok {
 		return fmt.Errorf("unknown table: %s", name)
 	}
@@ -504,7 +501,7 @@ func (im *Importer) ClearTable(sess *xorm.Session, name string) error {
 
 // 将单张表的 JSON 行批量写入
 func (im *Importer) ImportTable(sess *xorm.Session, name string, raw json.RawMessage) error {
-	bt, ok := Backups.TableByName[name]
+	bt, ok := im.db.Backups.TableByName[name]
 	if !ok {
 		return fmt.Errorf("unknown table: %s", name)
 	}
@@ -547,7 +544,7 @@ func (im *Importer) restoreConfig(sess *xorm.Session, data *BackupData) (*base.S
 
 	// 恢复密钥
 	var currentSC SettingServerConfig
-	if err := Settings.SessGet(sess, &currentSC); err == nil {
+	if err := im.db.Settings.SessGet(sess, &currentSC); err == nil {
 		if cfgCopy.JwtSecret == "" {
 			cfgCopy.JwtSecret = currentSC.Config.JwtSecret
 		}
@@ -563,7 +560,7 @@ func (im *Importer) restoreConfig(sess *xorm.Session, data *BackupData) (*base.S
 	if _, err := sess.Where("name = ?", "SettingServerConfig").Delete(&Setting{}); err != nil {
 		return nil, err
 	}
-	if err := Settings.sessAdd(sess, sc); err != nil {
+	if err := im.db.Settings.sessAdd(sess, sc); err != nil {
 		return nil, fmt.Errorf("还原配置失败: %w", err)
 	}
 

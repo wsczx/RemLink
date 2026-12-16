@@ -97,103 +97,89 @@ type ConfigRevision struct {
 
 func (ConfigRevision) TableName() string { return "config_revision" }
 
-type ClusterNodeStore struct{ *table[ClusterNode] }
-type ClusterSessionStore struct{ *table[ClusterSession] }
-type ClusterCommandStore struct{ *table[ClusterCommand] }
-type ConfigRevisionStore struct{ *table[ConfigRevision] }
-type ClusterIdentityStore struct{ *table[ClusterIdentity] }
-type ClusterLockStore struct{ *table[ClusterLock] }
+type ClusterNodes struct{ *table[ClusterNode] }
+type ClusterSessions struct{ *table[ClusterSession] }
+type ClusterCommands struct{ *table[ClusterCommand] }
+type ConfigRevisions struct{ *table[ConfigRevision] }
+type ClusterIdentities struct{ *table[ClusterIdentity] }
+type ClusterLocks struct{ *table[ClusterLock] }
 
-var (
-	ClusterNodes      *ClusterNodeStore
-	ClusterSessions   *ClusterSessionStore
-	ClusterCommands   *ClusterCommandStore
-	ConfigRevisions   *ConfigRevisionStore
-	ClusterIdentities *ClusterIdentityStore
-	ClusterLocks      *ClusterLockStore
-)
-
-func NewClusterNodeStore(db *DB) *ClusterNodeStore {
-	return &ClusterNodeStore{table: &table[ClusterNode]{db: db}}
+func NewClusterNodes(db *DB) *ClusterNodes {
+	return &ClusterNodes{table: &table[ClusterNode]{db: db}}
 }
-func NewClusterSessionStore(db *DB) *ClusterSessionStore {
-	return &ClusterSessionStore{table: &table[ClusterSession]{db: db}}
+func NewClusterSessions(db *DB) *ClusterSessions {
+	return &ClusterSessions{table: &table[ClusterSession]{db: db}}
 }
-func NewClusterCommandStore(db *DB) *ClusterCommandStore {
-	return &ClusterCommandStore{table: &table[ClusterCommand]{db: db}}
+func NewClusterCommands(db *DB) *ClusterCommands {
+	return &ClusterCommands{table: &table[ClusterCommand]{db: db}}
 }
-func NewConfigRevisionStore(db *DB) *ConfigRevisionStore {
-	return &ConfigRevisionStore{table: &table[ConfigRevision]{db: db}}
+func NewConfigRevisions(db *DB) *ConfigRevisions {
+	return &ConfigRevisions{table: &table[ConfigRevision]{db: db}}
 }
-func NewClusterIdentityStore(db *DB) *ClusterIdentityStore {
-	return &ClusterIdentityStore{table: &table[ClusterIdentity]{db: db}}
+func NewClusterIdentities(db *DB) *ClusterIdentities {
+	return &ClusterIdentities{table: &table[ClusterIdentity]{db: db}}
 }
-func NewClusterLockStore(db *DB) *ClusterLockStore {
-	return &ClusterLockStore{table: &table[ClusterLock]{db: db}}
+func NewClusterLocks(db *DB) *ClusterLocks {
+	return &ClusterLocks{table: &table[ClusterLock]{db: db}}
 }
 
-func (s *ClusterNodeStore) SaveHeartbeat(v *ClusterNode) error {
+func (s *ClusterNodes) SaveHeartbeat(v *ClusterNode) error {
 	old, err := s.Get("node_id", v.NodeID)
 	if err != nil || old == nil || old.Id == 0 {
 		v.Id = 0
 		return s.Insert(v)
 	}
 	v.Id = old.Id
-	_, err = s.database().Engine().ID(old.Id).
-		Cols("version", "status", "last_seen", "boot_time", "needs_restart", "config_version", "config_hash", "database_id").
-		Update(v)
+	err = s.UpdateColumnsByID(int(old.Id), []string{"version", "status", "last_seen", "boot_time", "needs_restart", "config_version", "config_hash", "database_id"}, v)
 	return err
 }
 
-func (s *ClusterNodeStore) UpdateInfo(nodeID, name, adminAddr string) error {
-	_, err := s.database().Engine().
-		Where("node_id = ?", nodeID).
-		Cols("name", "admin_addr").
-		Update(&ClusterNode{Name: name, AdminAddr: adminAddr})
+func (s *ClusterNodes) UpdateInfo(nodeID, name, adminAddr string) error {
+	_, err := s.UpdateColumns("node_id = ?", []string{"name", "admin_addr"}, &ClusterNode{Name: name, AdminAddr: adminAddr}, nodeID)
 	return err
 }
 
-func (s *ClusterNodeStore) Alive(cutoff int64) ([]ClusterNode, error) {
+func (s *ClusterNodes) Alive(cutoff int64) ([]ClusterNode, error) {
 	return s.FindWhere(0, 0, "last_seen >= ?", cutoff)
 }
 
-func (s *ClusterNodeStore) MarkOffline(cutoff int64) error {
-	_, err := s.database().Engine().Where("last_seen < ?", cutoff).Cols("status").Update(&ClusterNode{Status: "offline"})
+func (s *ClusterNodes) MarkOffline(cutoff int64) error {
+	_, err := s.UpdateColumns("last_seen < ?", []string{"status"}, &ClusterNode{Status: "offline"}, cutoff)
 	return err
 }
 
-func (s *ClusterSessionStore) Upsert(v *ClusterSession) error {
+func (s *ClusterSessions) Upsert(v *ClusterSession) error {
 	old, err := s.Get("token", v.Token)
 	if err != nil || old == nil || old.Id == 0 {
 		v.Id = 0
 		return s.Insert(v)
 	}
 	v.ClosedAt = 0
-	_, err = s.database().Engine().ID(old.Id).AllCols().Update(v)
+	_, err = s.sql().ID(old.Id).AllCols().Update(v)
 	return err
 }
 
-func (s *ClusterSessionStore) Close(token string) error {
+func (s *ClusterSessions) Close(token string) error {
 	v, err := s.Get("token", token)
 	if err != nil || v == nil || v.Id == 0 {
 		return nil
 	}
 	v.Status = "closed"
 	v.ClosedAt = time.Now().Unix()
-	_, err = s.database().Engine().ID(v.Id).Cols("status", "closed_at").Update(v)
+	err = s.UpdateColumnsByID(int(v.Id), []string{"status", "closed_at"}, v)
 	return err
 }
 
-func (s *ClusterSessionStore) Active() ([]ClusterSession, error) {
+func (s *ClusterSessions) Active() ([]ClusterSession, error) {
 	return s.FindWhere(0, 0, "status = ?", "active")
 }
 
-func (s *ClusterSessionStore) AllStatus() ([]ClusterSession, error) {
+func (s *ClusterSessions) AllStatus() ([]ClusterSession, error) {
 	return s.FindWhere(0, 0, "status IN (?, ?)", "active", "sleeper")
 }
 
-func (s *ClusterSessionStore) CloseMissing(nodeID string, tokens []string) error {
-	engine := s.database().Engine()
+func (s *ClusterSessions) CloseMissing(nodeID string, tokens []string) error {
+	engine := s.sql()
 	q := engine.Where("node_id = ? AND status IN (?, ?)", nodeID, "active", "sleeper")
 	if len(tokens) > 0 {
 		q = q.NotIn("token", tokens)
@@ -202,16 +188,13 @@ func (s *ClusterSessionStore) CloseMissing(nodeID string, tokens []string) error
 	return err
 }
 
-func (s *ClusterSessionStore) CloseStale(nodeID string, cutoff int64) error {
-	_, err := s.database().Engine().
-		Where("node_id = ? AND last_seen_at < ? AND status IN (?, ?)", nodeID, cutoff, "active", "sleeper").
-		Cols("status", "closed_at").
-		Update(&ClusterSession{Status: "closed", ClosedAt: time.Now().Unix()})
+func (s *ClusterSessions) CloseStale(nodeID string, cutoff int64) error {
+	_, err := s.UpdateColumns("node_id = ? AND last_seen_at < ? AND status IN (?, ?)", []string{"status", "closed_at"}, &ClusterSession{Status: "closed", ClosedAt: time.Now().Unix()}, nodeID, cutoff, "active", "sleeper")
 	return err
 }
 
-func (s *ClusterCommandStore) Recent(limit int) ([]ClusterCommand, error) {
-	engine := s.engine()
+func (s *ClusterCommands) Recent(limit int) ([]ClusterCommand, error) {
+	engine := s.sql()
 	if engine == nil {
 		return []ClusterCommand{}, nil
 	}
@@ -226,7 +209,7 @@ func (s *ClusterCommandStore) Recent(limit int) ([]ClusterCommand, error) {
 	return rows, err
 }
 
-func (s *ClusterCommandStore) GetByID(commandID string) (*ClusterCommand, error) {
+func (s *ClusterCommands) GetByID(commandID string) (*ClusterCommand, error) {
 	row, err := s.Get("command_id", commandID)
 	if err != nil && utils.CheckErrNotFound(err) {
 		return nil, nil
@@ -234,7 +217,7 @@ func (s *ClusterCommandStore) GetByID(commandID string) (*ClusterCommand, error)
 	return row, err
 }
 
-func (s *ClusterCommandStore) Create(commandID, nodeID, action, payload string, ttl time.Duration) (bool, *ClusterCommand, error) {
+func (s *ClusterCommands) Create(commandID, nodeID, action, payload string, ttl time.Duration) (bool, *ClusterCommand, error) {
 	existing, err := s.GetByID(commandID)
 	if err != nil {
 		return false, nil, err
@@ -257,7 +240,7 @@ func (s *ClusterCommandStore) Create(commandID, nodeID, action, payload string, 
 	return true, row, nil
 }
 
-func (s *ClusterCommandStore) Claim(commandID string) (bool, *ClusterCommand, error) {
+func (s *ClusterCommands) Claim(commandID string) (bool, *ClusterCommand, error) {
 	row, err := s.GetByID(commandID)
 	if err != nil || row == nil || row.Id == 0 {
 		return false, row, err
@@ -283,10 +266,7 @@ func (s *ClusterCommandStore) Claim(commandID string) (bool, *ClusterCommand, er
 	if row.Status != "pending" {
 		return false, row, nil
 	}
-	res, err := s.database().Engine().
-		Where("id = ? AND status = ?", row.Id, "pending").
-		Cols("status", "accepted_at").
-		Update(&ClusterCommand{Status: "accepted", AcceptedAt: now})
+	res, err := s.UpdateColumns("id = ? AND status = ?", []string{"status", "accepted_at"}, &ClusterCommand{Status: "accepted", AcceptedAt: now}, row.Id, "pending")
 	if err != nil {
 		return false, row, err
 	}
@@ -299,17 +279,14 @@ func (s *ClusterCommandStore) Claim(commandID string) (bool, *ClusterCommand, er
 	return true, row, nil
 }
 
-func (s *ClusterCommandStore) Start(commandID string) error {
-	_, err := s.database().Engine().
-		Where("command_id = ? AND status = ?", commandID, "accepted").
-		Cols("status").
-		Update(&ClusterCommand{Status: "executing"})
+func (s *ClusterCommands) Start(commandID string) error {
+	_, err := s.UpdateColumns("command_id = ? AND status = ?", []string{"status"}, &ClusterCommand{Status: "executing"}, commandID, "accepted")
 	return err
 }
 
-func (s *ClusterCommandStore) Recover(nodeID string) error {
+func (s *ClusterCommands) Recover(nodeID string) error {
 	var rows []ClusterCommand
-	if err := s.database().Engine().Where("node_id = ? AND status = ?", nodeID, "executing").Find(&rows); err != nil {
+	if err := s.sql().Where("node_id = ? AND status = ?", nodeID, "executing").Find(&rows); err != nil {
 		return err
 	}
 	now := time.Now().Unix()
@@ -321,42 +298,32 @@ func (s *ClusterCommandStore) Recover(nodeID string) error {
 		} else if row.CommandType != "restart_node" && row.CommandType != "upgrade_node" {
 			status, errText = "failed", "进程重启导致操作中断"
 		}
-		if _, err := s.database().Engine().ID(row.Id).Cols("status", "error", "finished_at").
-			Update(&ClusterCommand{Status: status, Error: errText, FinishedAt: now}); err != nil {
+		if err := s.UpdateColumnsByID(int(row.Id), []string{"status", "error", "finished_at"}, &ClusterCommand{Status: status, Error: errText, FinishedAt: now}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *ClusterCommandStore) Complete(commandID string) error {
+func (s *ClusterCommands) Complete(commandID string) error {
 	now := time.Now().Unix()
-	_, err := s.database().Engine().
-		Where("command_id = ? AND status IN ('accepted', 'executing')", commandID).
-		Cols("status", "finished_at").
-		Update(&ClusterCommand{Status: "done", FinishedAt: now})
+	_, err := s.UpdateColumns("command_id = ? AND status IN ('accepted', 'executing')", []string{"status", "finished_at"}, &ClusterCommand{Status: "done", FinishedAt: now}, commandID)
 	return err
 }
 
-func (s *ClusterCommandStore) Fail(commandID, errText string) error {
+func (s *ClusterCommands) Fail(commandID, errText string) error {
 	now := time.Now().Unix()
-	_, err := s.database().Engine().
-		Where("command_id = ? AND status IN ('accepted', 'executing')", commandID).
-		Cols("status", "error", "finished_at").
-		Update(&ClusterCommand{Status: "failed", Error: errText, FinishedAt: now})
+	_, err := s.UpdateColumns("command_id = ? AND status IN ('accepted', 'executing')", []string{"status", "error", "finished_at"}, &ClusterCommand{Status: "failed", Error: errText, FinishedAt: now}, commandID)
 	return err
 }
 
-func (s *ClusterCommandStore) Reject(commandID, errText string) error {
+func (s *ClusterCommands) Reject(commandID, errText string) error {
 	now := time.Now().Unix()
-	_, err := s.database().Engine().
-		Where("command_id = ? AND status IN ('pending', 'accepted')", commandID).
-		Cols("status", "error", "finished_at").
-		Update(&ClusterCommand{Status: "failed", Error: errText, FinishedAt: now})
+	_, err := s.UpdateColumns("command_id = ? AND status IN ('pending', 'accepted')", []string{"status", "error", "finished_at"}, &ClusterCommand{Status: "failed", Error: errText, FinishedAt: now}, commandID)
 	return err
 }
 
-func (s *ConfigRevisionStore) Append(name, nodeID, configHash string) (int64, error) {
+func (s *ConfigRevisions) Append(name, nodeID, configHash string) (int64, error) {
 	latest, err := s.Latest()
 	if err != nil && !utils.CheckErrNotFound(err) {
 		return 0, err
@@ -375,8 +342,8 @@ func (s *ConfigRevisionStore) Append(name, nodeID, configHash string) (int64, er
 	return rev, nil
 }
 
-func (s *ConfigRevisionStore) Latest() (*ConfigRevision, error) {
-	engine := s.engine()
+func (s *ConfigRevisions) Latest() (*ConfigRevision, error) {
+	engine := s.sql()
 	if engine == nil {
 		return nil, nil
 	}
@@ -388,7 +355,7 @@ func (s *ConfigRevisionStore) Latest() (*ConfigRevision, error) {
 	return &row, nil
 }
 
-func (s *ClusterIdentityStore) Token() (string, error) {
+func (s *ClusterIdentities) Token() (string, error) {
 	token := utils.RandomHex(16)
 	row, err := s.Get("id", 1)
 	if err != nil && !utils.CheckErrNotFound(err) {
@@ -398,7 +365,7 @@ func (s *ClusterIdentityStore) Token() (string, error) {
 		if row.Token != "" {
 			return row.Token, nil
 		}
-		_, err = s.database().Engine().ID(row.Id).Cols("token", "created_at").
+		_, err = s.sql().ID(row.Id).Cols("token", "created_at").
 			Update(&ClusterIdentity{Token: token, CreatedAt: time.Now().Unix()})
 		if err != nil {
 			return "", err
@@ -414,8 +381,8 @@ func (s *ClusterIdentityStore) Token() (string, error) {
 	return token, nil
 }
 
-func (s *ClusterLockStore) Replace(nodeID string, rows []ClusterLock) error {
-	engine := s.database().Engine()
+func (s *ClusterLocks) Replace(nodeID string, rows []ClusterLock) error {
+	engine := s.sql()
 	sess := engine.NewSession()
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
@@ -438,17 +405,17 @@ func (s *ClusterLockStore) Replace(nodeID string, rows []ClusterLock) error {
 	return sess.Commit()
 }
 
-func (s *ClusterLockStore) Active() ([]ClusterLock, error) {
+func (s *ClusterLocks) Active() ([]ClusterLock, error) {
 	return s.FindWhere(0, 0, "locked = ?", true)
 }
 
-func (s *ClusterNodeStore) Rename(oldID, newID string) error {
+func (s *ClusterNodes) Rename(oldID, newID string) error {
 	oldID = strings.TrimSpace(oldID)
 	newID = strings.TrimSpace(newID)
 	if oldID == "" || newID == "" || oldID == newID {
 		return nil
 	}
-	engine := getDB().Engine()
+	engine := s.sql()
 	sess := engine.NewSession()
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
@@ -473,7 +440,7 @@ func (s *ClusterNodeStore) Rename(oldID, newID string) error {
 			return err
 		}
 	}
-	if err := IpMaps.RenameNode(sess, oldID, newID); err != nil {
+	if err := s.db.IpMaps.RenameNode(sess, oldID, newID); err != nil {
 		_ = sess.Rollback()
 		return err
 	}

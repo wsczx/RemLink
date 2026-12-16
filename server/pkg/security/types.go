@@ -8,7 +8,7 @@ import (
 )
 
 // 自动加解密的字符串
-// DB 写入时 Value() 加密，读出时 Scan() 解密
+// Engine 写入时 Value() 加密，读出时 Scan() 解密
 type EncryptedString string
 
 // 加密明文：空值/占位符/已加密的值跳过
@@ -65,7 +65,7 @@ func (e EncryptedString) Masked() EncryptedString {
 }
 
 // 自动加解密的泛型 JSON 类型
-// DB 读写时 ToDB/FromDB 自动处理加解密
+// Engine 读写时 ToDB/FromDB 自动处理加解密
 type EncryptedJSON[T any] struct {
 	Data T
 }

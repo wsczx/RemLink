@@ -102,7 +102,7 @@ func (m *Config) EnableFakeDNS() {
 	})
 }
 
-// 优先级：db.json > 显式参数 > DB 配置 > 启动默认值
+// 优先级：db.json > 显式参数 > Engine 配置 > 启动默认值
 func (m *Config) LoadPersisted(persistedConfig ServerConfig) {
 	m.loadPersisted(persistedConfig, nil)
 }
