@@ -9,14 +9,11 @@ import (
 )
 
 // 认证源的存储入口
-type ProviderStore struct{ *table[Provider] }
-
-// 认证源的存储入口实例，由 SetDB 注入持久化实现
-var Providers *ProviderStore
+type Providers struct{ *table[Provider] }
 
 // 创建绑定指定 DB 的存储入口
-func NewProviderStore(db *DB) *ProviderStore {
-	return &ProviderStore{table: &table[Provider]{db: db}}
+func NewProviders(db *DB) *Providers {
+	return &Providers{table: &table[Provider]{db: db}}
 }
 
 // 返回指定 Provider 类型配置中的敏感字段 key
@@ -54,9 +51,9 @@ func (p *Provider) NewConfig() (auth.ProviderConfig, error) {
 }
 
 // 根据名称和类型查找 Provider 并返回其配置 JSON 的 map 形式
-func (st *ProviderStore) ResolveConfig(name, typ string) (map[string]any, error) {
+func (st *Providers) ResolveConfig(name, typ string) (map[string]any, error) {
 	p := &Provider{}
-	if err := st.database().Get("Name", name, p); err != nil {
+	if err := st.engine().Get("Name", name, p); err != nil {
 		return nil, fmt.Errorf("认证源 %q 不存在: %w", name, err)
 	}
 	if p.Status != 1 {
@@ -73,15 +70,15 @@ func (st *ProviderStore) ResolveConfig(name, typ string) (map[string]any, error)
 }
 
 // 分页查询所有 Provider
-func (st *ProviderStore) List(pageSize, page int) ([]Provider, int, error) {
+func (st *Providers) List(pageSize, page int) ([]Provider, int, error) {
 	var datas []Provider
-	count := st.database().Count(&Provider{})
-	err := st.database().Find(&datas, pageSize, page)
+	count := st.engine().Count(&Provider{})
+	err := st.engine().Find(&datas, pageSize, page)
 	return datas, count, err
 }
 
 // 返回指定类型且启用状态的 Provider 名称列表。typ 为空时返回全部
-func (st *ProviderStore) NamesByType(typ string) []string {
+func (st *Providers) NamesByType(typ string) []string {
 	var datas []Provider
 	where := "status=1"
 	args := []any{}
@@ -89,7 +86,7 @@ func (st *ProviderStore) NamesByType(typ string) []string {
 		where += " AND type=?"
 		args = append(args, typ)
 	}
-	if err := st.database().FindWhere(&datas, 0, 0, where, args...); err != nil {
+	if err := st.engine().FindWhere(&datas, 0, 0, where, args...); err != nil {
 		base.Error(err)
 		return nil
 	}
@@ -101,7 +98,7 @@ func (st *ProviderStore) NamesByType(typ string) []string {
 }
 
 // 根据类型验证 Provider 配置
-func (st *ProviderStore) ValidateConfig(p *Provider) error {
+func (st *Providers) ValidateConfig(p *Provider) error {
 	if p.Name == "" {
 		return fmt.Errorf("Provider 名称不能为空")
 	}
@@ -116,7 +113,7 @@ func (st *ProviderStore) ValidateConfig(p *Provider) error {
 }
 
 // 新增或更新 Provider
-func (st *ProviderStore) Set(p *Provider) error {
+func (st *Providers) Set(p *Provider) error {
 	if p.Name == "" {
 		return fmt.Errorf("Provider 名称不能为空")
 	}
@@ -134,23 +131,23 @@ func (st *ProviderStore) Set(p *Provider) error {
 	}
 
 	if p.Id > 0 {
-		return st.database().Save(p)
+		return st.engine().Save(p)
 	}
-	return st.database().Insert(p)
+	return st.engine().Insert(p)
 }
 
 // 删除 Provider
-func (st *ProviderStore) Del(id int) error {
+func (st *Providers) Del(id int) error {
 	if id < 1 {
 		return fmt.Errorf("无效的 ID")
 	}
-	return st.database().Delete(&Provider{Id: id})
+	return st.engine().Delete(&Provider{Id: id})
 }
 
 // 检查 Provider 是否被任何 Group 的 Pipeline 引用
-func (st *ProviderStore) InUse(name string) bool {
+func (st *Providers) InUse(name string) bool {
 	var groups []Group
-	if err := st.database().Find(&groups, 0, 0); err != nil {
+	if err := st.engine().Find(&groups, 0, 0); err != nil {
 		base.Error(err)
 		return false
 	}
@@ -169,11 +166,11 @@ func (st *ProviderStore) InUse(name string) bool {
 }
 
 // 按 ID 查询，区别于按名称的 Get
-func (st *ProviderStore) GetByID(id int, dest *Provider) error {
-	return st.database().Get("Id", id, dest)
+func (st *Providers) GetByID(id int, dest *Provider) error {
+	return st.engine().Get("Id", id, dest)
 }
 
 // 返回启用状态的认证源数量
-func (st *ProviderStore) CountActive() int {
-	return st.database().CountWhere(&Provider{}, "status=1")
+func (st *Providers) CountActive() int {
+	return st.engine().CountWhere(&Provider{}, "status=1")
 }

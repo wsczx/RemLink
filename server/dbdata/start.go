@@ -9,7 +9,7 @@ import (
 )
 
 // 建立数据库连接
-func Open() (*DB, error) {
+func Open() (*Engine, error) {
 	security.SetDir(".")
 	if err := security.LoadKey(); err != nil {
 		return nil, err
@@ -17,64 +17,61 @@ func Open() (*DB, error) {
 	return connectDatabase()
 }
 
-func Start() error {
-	if getDB() == nil || getDB().engine == nil {
+func Start(db *DB) error {
+	if db == nil || db.Engine() == nil || db.Engine().engine == nil {
 		return errors.New("数据库未绑定")
 	}
-	if err := initData(); err != nil {
+	if err := initData(db); err != nil {
 		return err
 	}
 	// 读取持久化配置；首次启动时以当前默认配置写库
 	sc := &SettingServerConfig{}
-	if err := Settings.Get(sc); err != nil {
+	if err := db.Settings.Get(sc); err != nil {
 		if !utils.CheckErrNotFound(err) {
 			return err
 		}
 		sc.Config = *base.GetCfg()
 		base.CompleteConfig(&sc.Config)
-		if err := Settings.save(sc); err != nil {
+		if err := db.Settings.save(sc); err != nil {
 			return err
 		}
 	}
 
 	persisted := sc.Config
-	row, err := ClusterConfigs.Get()
+	row, err := db.ClusterConfigs.Get()
 	if err != nil {
 		return err
 	}
 	if row == nil && sc.Config.ClusterMode {
-		row, err = ClusterConfigs.Init(sc.Config, base.GetCfg().NodeID)
+		row, err = db.ClusterConfigs.Init(sc.Config, base.GetCfg().NodeID)
 		if err != nil {
 			return err
 		}
 	}
 	if row != nil {
-		cfg, err := ClusterConfigs.Snapshot(row)
+		cfg, err := db.ClusterConfigs.Snapshot(row)
 		if err != nil {
 			return err
 		}
 		keepLocalConfigFields(&cfg, sc.Config)
 		persisted = cfg
-		ClusterConfigs.SetApplied(row.Revision, row.ConfigHash)
+		db.ClusterConfigs.SetApplied(row.Revision, row.ConfigHash)
 		base.LoadPersistedClusterConfig(cfg, localConfigFields)
 	} else {
 		base.LoadPersistedConfig(persisted)
 	}
-	WebVpn.LoadRevoke()
-	Groups.SyncLdapUsers()
-	Groups.SyncWXworkUsers()
-	Groups.SyncFeishuUsers()
+	db.WebVpn.LoadRevoke()
+	db.Groups.SyncLdapUsers()
+	db.Groups.SyncWXworkUsers()
+	db.Groups.SyncFeishuUsers()
 	return nil
 }
 
 func Stop() error {
-	if UserActLogIns != nil && UserActLogIns.Pool != nil {
-		UserActLogIns.Pool.Release()
-	}
 	if adminOpLogPool != nil {
 		adminOpLogPool.Release()
 	}
-	s := getDB()
+	s := getEngine()
 	if s == nil || s.engine == nil {
 		return nil
 	}

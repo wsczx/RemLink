@@ -3,19 +3,21 @@ package dbdata
 import "github.com/wsczx/remlink/pkg/notify"
 
 // 把设置表中的通知配置适配为 notify.Loader
-type NotifyLoader struct{}
+type NotifyLoader struct{ settings *Settings }
 
-func (NotifyLoader) Smtp() (*notify.SmtpConfig, error) {
+func NewNotifyLoader(settings *Settings) NotifyLoader { return NotifyLoader{settings: settings} }
+
+func (l NotifyLoader) Smtp() (*notify.SmtpConfig, error) {
 	s := &SettingSmtp{}
-	if err := Settings.Get(s); err != nil {
+	if err := l.settings.Get(s); err != nil {
 		return nil, err
 	}
 	return ToSmtpConfig(s), nil
 }
 
-func (NotifyLoader) Sms() (*notify.SmsConfig, error) {
+func (l NotifyLoader) Sms() (*notify.SmsConfig, error) {
 	s := &SettingSms{}
-	if err := Settings.Get(s); err != nil {
+	if err := l.settings.Get(s); err != nil {
 		return nil, err
 	}
 	return ToSmsConfig(s), nil

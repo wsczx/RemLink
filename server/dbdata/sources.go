@@ -8,14 +8,19 @@ import (
 	"github.com/wsczx/remlink/auth"
 )
 
-// 认证用户查询
-type AuthUsers struct{ stores *Stores }
-
-func (a AuthUsers) users() *UserStore {
-	if a.stores == nil {
-		panic("dbdata auth source unbound")
+// 返回适配器绑定的 DB，未绑定时保持原有 panic 行为
+func sourceDB(db *DB) *DB {
+	if db == nil {
+		panic("dbdata DB unbound")
 	}
-	return a.stores.Users
+	return db
+}
+
+// 认证用户查询
+type AuthUsers struct{ db *DB }
+
+func (a AuthUsers) users() *Users {
+	return sourceDB(a.db).Users
 }
 
 func (a AuthUsers) Get(name string) (auth.LoginUser, error) {
@@ -48,13 +53,10 @@ func (a AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
 }
 
 // 认证组查询
-type AuthGroups struct{ stores *Stores }
+type AuthGroups struct{ db *DB }
 
-func (a AuthGroups) groups() *GroupStore {
-	if a.stores == nil {
-		panic("dbdata auth source unbound")
-	}
-	return a.stores.Groups
+func (a AuthGroups) groups() *Groups {
+	return sourceDB(a.db).Groups
 }
 
 func (a AuthGroups) Enabled(name string) (bool, error) {
@@ -112,20 +114,14 @@ func (a AuthGroups) HasAuthType(profile json.RawMessage, typ string) bool {
 }
 
 // 认证源配置查询
-type AuthProviders struct{ stores *Stores }
+type AuthProviders struct{ db *DB }
 
-func (a AuthProviders) providers() *ProviderStore {
-	if a.stores == nil {
-		panic("dbdata auth source unbound")
-	}
-	return a.stores.Providers
+func (a AuthProviders) providers() *Providers {
+	return sourceDB(a.db).Providers
 }
 
-func (a AuthProviders) groups() *GroupStore {
-	if a.stores == nil {
-		panic("dbdata auth source unbound")
-	}
-	return a.stores.Groups
+func (a AuthProviders) groups() *Groups {
+	return sourceDB(a.db).Groups
 }
 
 func (a AuthProviders) Config(name, typ string) (map[string]any, error) {
@@ -157,13 +153,10 @@ func (a AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error)
 }
 
 // 证书信任查询
-type AuthCertificates struct{ stores *Stores }
+type AuthCertificates struct{ db *DB }
 
-func (a AuthCertificates) certs() *CertStore {
-	if a.stores == nil {
-		panic("dbdata auth source unbound")
-	}
-	return a.stores.Certs
+func (a AuthCertificates) certs() *Certs {
+	return sourceDB(a.db).Certs
 }
 
 func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
@@ -171,11 +164,11 @@ func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool 
 }
 
 // 组装认证数据源
-func NewAuthSources(stores *Stores) *auth.Sources {
+func NewAuthSources(db *DB) *auth.Sources {
 	return &auth.Sources{
-		Users:        &AuthUsers{stores: stores},
-		Groups:       &AuthGroups{stores: stores},
-		Providers:    &AuthProviders{stores: stores},
-		Certificates: &AuthCertificates{stores: stores},
+		Users:        &AuthUsers{db: db},
+		Groups:       &AuthGroups{db: db},
+		Providers:    &AuthProviders{db: db},
+		Certificates: &AuthCertificates{db: db},
 	}
 }

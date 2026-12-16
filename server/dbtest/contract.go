@@ -28,7 +28,7 @@ type Fixture struct {
 	ProviderName  string // 已配置的 Provider
 }
 
-// 对契约的每个能力做统一断言（同一套断言跑在 fake 与过渡适配器上）
+// 对契约的每个能力做统一断言（同一套断言跑在 fake 与真实存储适配器上）
 func Suite(t *testing.T, f Fixture) {
 	t.Run("Users.Get_存在用户返回快照", func(t *testing.T) {
 		ast := assert.New(t)

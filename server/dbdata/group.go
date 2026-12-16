@@ -18,19 +18,19 @@ import (
 )
 
 // 用户组与外部认证源同步的存储入口
-type GroupStore struct{ *table[Group] }
+type Groups struct{ *table[Group] }
 
 // 按条件分页查询
-func (st *GroupStore) FindPage(page, pageSize int, where string, args ...any) ([]Group, int, error) {
+func (st *Groups) FindPage(page, pageSize int, where string, args ...any) ([]Group, int, error) {
 	var dest []Group
 	var count int
 	var err error
 	if where != "" {
-		count = st.database().CountWhere(&Group{}, where, args...)
-		err = st.database().FindWhere(&dest, pageSize, page, where, args...)
+		count = st.engine().CountWhere(&Group{}, where, args...)
+		err = st.engine().FindWhere(&dest, pageSize, page, where, args...)
 	} else {
-		count = st.database().Count(&Group{})
-		err = st.database().Find(&dest, pageSize, page)
+		count = st.engine().Count(&Group{})
+		err = st.engine().Find(&dest, pageSize, page)
 	}
 	if dest == nil {
 		dest = []Group{}
@@ -38,12 +38,9 @@ func (st *GroupStore) FindPage(page, pageSize int, where string, args ...any) ([
 	return dest, count, err
 }
 
-// 用户组与外部认证源同步的存储入口实例，由 SetDB 注入持久化实现
-var Groups *GroupStore
-
 // 创建绑定指定 DB 的存储入口
-func NewGroupStore(db *DB) *GroupStore {
-	return &GroupStore{table: &table[Group]{db: db}}
+func NewGroups(db *DB) *Groups {
+	return &Groups{table: &table[Group]{db: db}}
 }
 
 const (
@@ -86,14 +83,14 @@ func cidrOverlaps(a, b *net.IPNet) bool {
 	return a.Contains(b.IP) || b.Contains(a.IP)
 }
 
-// 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠
-func (g *Group) database() *DB {
+func (g *Group) engine() *Engine {
 	if g == nil || g.db == nil || g.db.engine == nil {
-		panic("dbdata group store unbound")
+		panic("dbdata DB unbound")
 	}
 	return g.db
 }
 
+// 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠
 func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
 
 	globalCIDR := base.GetCfg().Ipv4CIDR
@@ -108,7 +105,7 @@ func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
 
 	// 与其他组自定义网段重叠检测
 	var others []Group
-	if err := g.database().Find(&others, 0, 0); err != nil {
+	if err := g.engine().Find(&others, 0, 0); err != nil {
 
 		base.Warn("检查组网段重叠失败:", err)
 		return nil
@@ -211,9 +208,9 @@ func CheckFakeDNSDomains(domains string) error {
 }
 
 // 返回所有用户组名称
-func (st *GroupStore) GetGroupNames() []string {
+func (st *Groups) GetGroupNames() []string {
 	var datas []Group
-	err := st.database().Find(&datas, 0, 0)
+	err := st.engine().Find(&datas, 0, 0)
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -230,9 +227,9 @@ func (st *GroupStore) GetGroupNames() []string {
 
 // 返回所有启用状态且对客户端可见的用户组名称
 // 用户客户端证书登录场景，hidden=1 的组不返回
-func (st *GroupStore) GetGroupNamesNormal() []string {
+func (st *Groups) GetGroupNamesNormal() []string {
 	var datas []Group
-	err := st.database().FindWhere(&datas, 0, 0, "status=1")
+	err := st.engine().FindWhere(&datas, 0, 0, "status=1")
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -254,9 +251,9 @@ func (st *GroupStore) GetGroupNamesNormal() []string {
 }
 
 // 返回所有启用状态的用户组
-func (st *GroupStore) GetAllGroups() ([]Group, error) {
+func (st *Groups) GetAllGroups() ([]Group, error) {
 	var groups []Group
-	if err := st.database().FindWhere(&groups, 0, 0, "status=1"); err != nil {
+	if err := st.engine().FindWhere(&groups, 0, 0, "status=1"); err != nil {
 		base.Error(err)
 		return nil, err
 	}
@@ -264,9 +261,9 @@ func (st *GroupStore) GetAllGroups() ([]Group, error) {
 }
 
 // 返回所有用户组的 ID-名称映射
-func (st *GroupStore) GetGroupNamesIds() []GroupNameId {
+func (st *Groups) GetGroupNamesIds() []GroupNameId {
 	var datas []Group
-	err := st.database().Find(&datas, 0, 0)
+	err := st.engine().Find(&datas, 0, 0)
 	if err != nil {
 		base.Error(err)
 		return nil
@@ -279,8 +276,8 @@ func (st *GroupStore) GetGroupNamesIds() []GroupNameId {
 }
 
 // 新增或更新用户组配置（仅持久化；组员会话吊销等联动须由 service.SaveGroup 触发）
-func (st *GroupStore) SetGroup(g *Group) error {
-	g.db = st.database()
+func (st *Groups) SetGroup(g *Group) error {
+	g.db = st.engine()
 	if err := g.validateBasics(); err != nil {
 		return err
 	}
@@ -306,7 +303,7 @@ func (g *Group) validateBasics() error {
 	}
 	if g.PolicyId > 0 {
 		var policy Policy
-		if err := g.database().Get("Id", g.PolicyId, &policy); err != nil {
+		if err := g.engine().Get("Id", g.PolicyId, &policy); err != nil {
 			return errors.New("引用的策略不存在")
 		}
 		if policy.Status != 1 {
@@ -447,29 +444,27 @@ func (g *Group) validateAuthProfile() error {
 }
 
 // 持久化用户组
-func (st *GroupStore) persistGroup(g *Group) error {
+func (st *Groups) persistGroup(g *Group) error {
 	g.UpdatedAt = time.Now()
 	var err error
 	if g.Id > 0 {
-		err = st.database().Save(g)
+		err = st.engine().Save(g)
 	} else {
-		err = st.database().Insert(g)
+		err = st.engine().Insert(g)
 	}
 	return err
 }
 
 // 用指定认证配置校验用户名口令，通过返回 nil（后台"测试认证配置"入口）
-func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) error {
+func (st *Groups) VerifyAuth(name, pwd string, authProfile json.RawMessage) error {
 	profile, err := auth.ParseAuthProfile(authProfile)
 	if err != nil {
 		return fmt.Errorf("认证配置解析失败: %w", err)
 	}
 
-	db := st.database()
-	stores := &Stores{Providers: NewProviderStore(db), Certs: NewCertStore(db)}
 	sources := &auth.Sources{
-		Providers:    &AuthProviders{stores: stores},
-		Certificates: &AuthCertificates{stores: stores},
+		Providers:    &AuthProviders{db: st.db},
+		Certificates: &AuthCertificates{db: st.db},
 	}
 	pipeline, err := auth.GetPipeline(*profile, sources)
 	if err != nil {
@@ -504,7 +499,7 @@ func (st *GroupStore) VerifyAuth(name, pwd string, authProfile json.RawMessage) 
 
 // 是否有启用组开启了客户端证书（cert）认证；TLS 层据此决定是否请求客户端证书
 // 30 秒 TTL 缓存避免每次握手全表扫描组配置
-func (st *GroupStore) AnyGroupHasCertAuth() bool {
+func (st *Groups) AnyGroupHasCertAuth() bool {
 	certAuthCacheMux.RLock()
 	if time.Since(certAuthCacheAt) < certAuthCacheTTL {
 		v := certAuthCached
@@ -532,14 +527,14 @@ func (st *GroupStore) AnyGroupHasCertAuth() bool {
 }
 
 // 组认证配置变更后调用，使证书认证缓存立即失效，保证 TLS 层及时响应
-func (st *GroupStore) InvalidateCertAuthCache() {
+func (st *Groups) InvalidateCertAuthCache() {
 	certAuthCacheMux.Lock()
 	certAuthCacheAt = time.Time{}
 	certAuthCacheMux.Unlock()
 }
 
 // 检查 AuthProfile 中是否包含指定认证类型
-func (st *GroupStore) HasAuthType(authProfile json.RawMessage, authType string) bool {
+func (st *Groups) HasAuthType(authProfile json.RawMessage, authType string) bool {
 	profile, err := auth.ParseAuthProfile(authProfile)
 	if err != nil {
 		return false
@@ -553,7 +548,7 @@ func (st *GroupStore) HasAuthType(authProfile json.RawMessage, authType string) 
 }
 
 // 判断组的认证配置是否为组合认证（不少于 2 个步骤）
-func (st *GroupStore) HasMultiAuth(authProfile json.RawMessage) bool {
+func (st *Groups) HasMultiAuth(authProfile json.RawMessage) bool {
 	profile, err := auth.ParseAuthProfile(authProfile)
 	if err != nil {
 		return false
@@ -562,7 +557,7 @@ func (st *GroupStore) HasMultiAuth(authProfile json.RawMessage) bool {
 }
 
 // 检查组是否引用了指定 Provider
-func (st *GroupStore) UsesProvider(g *Group, providerName string) bool {
+func (st *Groups) UsesProvider(g *Group, providerName string) bool {
 	profile, err := auth.ParseAuthProfile(g.AuthProfile)
 	if err != nil {
 		return false
@@ -576,7 +571,7 @@ func (st *GroupStore) UsesProvider(g *Group, providerName string) bool {
 }
 
 // 组配置了外部认证 + OTP 时自动同步用户到本地
-func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
+func (st *Groups) SyncExternalUsersForOTP(g *Group) {
 	if !st.HasAuthType(g.AuthProfile, "otp") {
 		return
 	}
@@ -644,21 +639,21 @@ func (st *GroupStore) SyncExternalUsersForOTP(g *Group) {
 }
 
 // 返回引用了指定策略的用户组数量
-func (st *GroupStore) CountByPolicy(policyId int) int {
-	return st.database().CountWhere(&Group{}, "policy_id=?", policyId)
+func (st *Groups) CountByPolicy(policyId int) int {
+	return st.engine().CountWhere(&Group{}, "policy_id=?", policyId)
 }
 
 // 按 ID 加载用户组
-func (st *GroupStore) FindByID(id int, dest *Group) error {
-	if err := st.database().Get("Id", id, dest); err != nil {
+func (st *Groups) FindByID(id int, dest *Group) error {
+	if err := st.engine().Get("Id", id, dest); err != nil {
 		return err
 	}
-	dest.db = st.database()
+	dest.db = st.engine()
 	return nil
 }
 
 // 按 ID 加载用户组，返回指针
-func (st *GroupStore) GetByID(id int) (*Group, error) {
+func (st *Groups) GetByID(id int) (*Group, error) {
 	var g Group
 	if err := st.FindByID(id, &g); err != nil {
 		return nil, err
@@ -666,58 +661,58 @@ func (st *GroupStore) GetByID(id int) (*Group, error) {
 	return &g, nil
 }
 
-func (st *GroupStore) FindByName(name string) (*Group, error) {
+func (st *Groups) FindByName(name string) (*Group, error) {
 	g := &Group{}
-	if err := st.database().Get("name", name, g); err != nil {
+	if err := st.engine().Get("name", name, g); err != nil {
 		return nil, err
 	}
-	g.db = st.database()
+	g.db = st.engine()
 	return g, nil
 }
 
 // 按名称加载用户组
-func (st *GroupStore) GetByName(name string, dest *Group) error {
-	if err := st.database().Get("Name", name, dest); err != nil {
+func (st *Groups) GetByName(name string, dest *Group) error {
+	if err := st.engine().Get("Name", name, dest); err != nil {
 		return err
 	}
-	dest.db = st.database()
+	dest.db = st.engine()
 	return nil
 }
 
 // 返回全量用户组列表
-func (st *GroupStore) FindAll(dest *[]Group) error {
-	if err := st.database().Find(dest, 0, 0); err != nil {
+func (st *Groups) FindAll(dest *[]Group) error {
+	if err := st.engine().Find(dest, 0, 0); err != nil {
 		return err
 	}
 	for i := range *dest {
-		(*dest)[i].db = st.database()
+		(*dest)[i].db = st.engine()
 	}
 	return nil
 }
 
 // 返回启用状态的用户组数量
-func (st *GroupStore) CountActive() int {
-	return st.database().CountWhere(&Group{}, "status=1")
+func (st *Groups) CountActive() int {
+	return st.engine().CountWhere(&Group{}, "status=1")
 }
 
 // 返回已分配策略的用户组数量
-func (st *GroupStore) CountWithPolicy() int {
-	return st.database().CountWhere(&Group{}, "policy_id>0")
+func (st *Groups) CountWithPolicy() int {
+	return st.engine().CountWhere(&Group{}, "policy_id>0")
 }
 
 // 返回用户组总行数
-func (st *GroupStore) Count() int {
-	return st.database().Count(&Group{})
+func (st *Groups) Count() int {
+	return st.engine().Count(&Group{})
 }
 
 // 批量把组改挂到指定策略
 // 按主键删除记录
-func (st *GroupStore) Delete(id int) error {
-	_, err := st.engine().ID(id).Delete(&Group{})
+func (st *Groups) Delete(id int) error {
+	_, err := st.sql().ID(id).Delete(&Group{})
 	return err
 }
 
-func (st *GroupStore) SetPolicy(ids []int, policyID int) (int, error) {
+func (st *Groups) SetPolicy(ids []int, policyID int) (int, error) {
 	count := 0
 	for _, id := range ids {
 		g, err := st.GetByID(id)
@@ -734,7 +729,7 @@ func (st *GroupStore) SetPolicy(ids []int, policyID int) (int, error) {
 }
 
 // 批量把当前引用指定策略的组移出该策略
-func (st *GroupStore) ClearPolicy(ids []int, policyID int) (int, error) {
+func (st *Groups) ClearPolicy(ids []int, policyID int) (int, error) {
 	count := 0
 	for _, id := range ids {
 		g, err := st.GetByID(id)

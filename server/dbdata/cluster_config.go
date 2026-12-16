@@ -44,27 +44,25 @@ type ClusterConfig struct {
 
 func (ClusterConfig) TableName() string { return "cluster_config" }
 
-type ClusterConfigStore struct {
+type ClusterConfigs struct {
 	*table[ClusterConfig]
 	stateMu        sync.RWMutex
 	appliedVersion int64
 	appliedHash    string
 }
 
-var ClusterConfigs *ClusterConfigStore
-
-func NewClusterConfigStore(db *DB) *ClusterConfigStore {
-	return &ClusterConfigStore{table: &table[ClusterConfig]{db: db}}
+func NewClusterConfigs(db *DB) *ClusterConfigs {
+	return &ClusterConfigs{table: &table[ClusterConfig]{db: db}}
 }
 
-func (s *ClusterConfigStore) SetApplied(revision int64, hash string) {
+func (s *ClusterConfigs) SetApplied(revision int64, hash string) {
 	s.stateMu.Lock()
 	s.appliedVersion = revision
 	s.appliedHash = hash
 	s.stateMu.Unlock()
 }
 
-func (s *ClusterConfigStore) Merged() base.ServerConfig {
+func (s *ClusterConfigs) Merged() base.ServerConfig {
 	row, err := s.Get()
 	if err != nil || row == nil {
 		return *base.GetCfg()
@@ -77,13 +75,16 @@ func (s *ClusterConfigStore) Merged() base.ServerConfig {
 	return cfg
 }
 
-func (s *ClusterConfigStore) Version() (int64, string, error) {
+func (s *ClusterConfigs) Version() (int64, string, error) {
 	row, err := s.Get()
 	if err != nil {
 		return 0, "", err
 	}
 	if row == nil {
-		latest, err := ConfigRevisions.Latest()
+		if s.db == nil || s.db.ConfigRevisions == nil {
+			return 0, "", nil
+		}
+		latest, err := s.db.ConfigRevisions.Latest()
 		if err != nil || latest == nil {
 			return 0, "", err
 		}
@@ -92,14 +93,14 @@ func (s *ClusterConfigStore) Version() (int64, string, error) {
 	return row.Revision, row.ConfigHash, nil
 }
 
-func (s *ClusterConfigStore) Applied() (int64, string) {
+func (s *ClusterConfigs) Applied() (int64, string) {
 	s.stateMu.RLock()
 	defer s.stateMu.RUnlock()
 	return s.appliedVersion, s.appliedHash
 }
 
-func (s *ClusterConfigStore) Get() (*ClusterConfig, error) {
-	engine := s.engine()
+func (s *ClusterConfigs) Get() (*ClusterConfig, error) {
+	engine := s.sql()
 	if engine == nil {
 		return nil, nil
 	}
@@ -111,7 +112,10 @@ func (s *ClusterConfigStore) Get() (*ClusterConfig, error) {
 	return &row, nil
 }
 
-func (s *ClusterConfigStore) Snapshot(row *ClusterConfig) (base.ServerConfig, error) {
+func (s *ClusterConfigs) Snapshot(row *ClusterConfig) (base.ServerConfig, error) {
+	if row == nil {
+		return base.ServerConfig{}, errors.New("集群配置不存在")
+	}
 	var sc SettingServerConfig
 	if err := json.Unmarshal([]byte(row.ConfigJSON), &sc); err != nil {
 		return base.ServerConfig{}, err
@@ -146,7 +150,7 @@ func marshalConfig(cfg base.ServerConfig) (string, error) {
 	return string(b), nil
 }
 
-func (s *ClusterConfigStore) Init(cfg base.ServerConfig, nodeID string) (*ClusterConfig, error) {
+func (s *ClusterConfigs) Init(cfg base.ServerConfig, nodeID string) (*ClusterConfig, error) {
 	if row, err := s.Get(); err != nil || row != nil {
 		return row, err
 	}
@@ -163,7 +167,7 @@ func (s *ClusterConfigStore) Init(cfg base.ServerConfig, nodeID string) (*Cluste
 		Id: 1, Revision: rev, ConfigHash: hash,
 		ConfigJSON: configJSON, UpdatedAt: time.Now().Unix(), UpdatedBy: nodeID,
 	}
-	_, err = s.database().Engine().Insert(row)
+	_, err = s.sql().Insert(row)
 	if err != nil {
 		if isDuplicateRowErr(err) {
 			return s.Get()
@@ -173,8 +177,8 @@ func (s *ClusterConfigStore) Init(cfg base.ServerConfig, nodeID string) (*Cluste
 	return row, nil
 }
 
-func (s *ClusterConfigStore) nextRevision() (int64, error) {
-	latest, err := ConfigRevisions.Latest()
+func (s *ClusterConfigs) nextRevision() (int64, error) {
+	latest, err := s.db.ConfigRevisions.Latest()
 	if err != nil {
 		return 0, err
 	}
@@ -191,27 +195,27 @@ type ConfigSaveResult struct {
 }
 
 type ConfigSaveRequest struct {
-	Fields        map[string]any
-	ExpectedRev   int64
-	ExpectedHash  string
-	NodeID        string
-	Name          string
+	Fields       map[string]any
+	ExpectedRev  int64
+	ExpectedHash string
+	NodeID       string
+	Name         string
 	ApplyRuntime bool
 	AllowHidden  bool
 }
 
-func SaveConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
+func (s *DB) SaveConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 	if len(req.Fields) == 0 {
 		return ConfigSaveResult{}, nil
 	}
-	source, err := activeConfigSource()
+	source, err := s.activeConfigSource()
 	if err != nil {
 		return ConfigSaveResult{}, err
 	}
 	if source == configSourceCluster {
-		return saveClusterConfig(req)
+		return s.saveClusterConfig(req)
 	}
-	return saveLegacyConfig(req)
+	return s.saveLegacyConfig(req)
 }
 
 type configSource int
@@ -221,8 +225,8 @@ const (
 	configSourceCluster
 )
 
-func activeConfigSource() (configSource, error) {
-	row, err := ClusterConfigs.Get()
+func (s *DB) activeConfigSource() (configSource, error) {
+	row, err := s.ClusterConfigs.Get()
 	if err != nil {
 		return configSourceLegacy, err
 	}
@@ -257,7 +261,7 @@ func applyFields(cfg *base.ServerConfig, fields map[string]any, allowHidden bool
 	return restart, nil
 }
 
-func saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
+func (s *DB) saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 	cfg := *base.GetCfg()
 	restart, err := applyFields(&cfg, req.Fields, req.AllowHidden)
 	if err != nil {
@@ -267,23 +271,23 @@ func saveLegacyConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		base.ApplyRuntimeFields(req.Fields)
 		cfg = *base.GetCfg()
 	}
-	if err := Settings.save(&SettingServerConfig{Config: cfg}); err != nil {
+	if err := s.Settings.save(&SettingServerConfig{Config: cfg}); err != nil {
 		return ConfigSaveResult{}, err
 	}
 	hash := ConfigHash(&cfg)
-	rev, err := ConfigRevisions.Append(req.Name, req.NodeID, hash)
+	rev, err := s.ConfigRevisions.Append(req.Name, req.NodeID, hash)
 	if err != nil {
 		return ConfigSaveResult{}, err
 	}
-	ClusterConfigs.SetApplied(rev, hash)
+	s.ClusterConfigs.SetApplied(rev, hash)
 	if cfg.ClusterMode {
-		_, _ = ClusterConfigs.Init(cfg, req.NodeID)
+		_, _ = s.ClusterConfigs.Init(cfg, req.NodeID)
 	}
 	return ConfigSaveResult{Revision: rev, ConfigHash: hash, Restart: restart}, nil
 }
 
-func saveClusterConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
-	engine := ClusterConfigs.engine()
+func (s *DB) saveClusterConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
+	engine := s.ClusterConfigs.sql()
 	if engine == nil {
 		return ConfigSaveResult{}, errors.New("集群配置存储未初始化")
 	}
@@ -311,7 +315,7 @@ func saveClusterConfig(req ConfigSaveRequest) (ConfigSaveResult, error) {
 		return ConfigSaveResult{}, ErrConfigConflict
 	}
 
-	cfg, err := ClusterConfigs.Snapshot(&row)
+	cfg, err := s.ClusterConfigs.Snapshot(&row)
 	if err != nil {
 		_ = sess.Rollback()
 		return ConfigSaveResult{}, err
@@ -371,8 +375,8 @@ func keepLocalConfigFields(target *base.ServerConfig, local base.ServerConfig) {
 	}
 }
 
-func (s *ClusterConfigStore) syncEncoding(cfg base.ServerConfig) error {
-	row, err := ClusterConfigs.Get()
+func (s *ClusterConfigs) syncEncoding(cfg base.ServerConfig) error {
+	row, err := s.Get()
 	if err != nil || row == nil {
 		return err
 	}
@@ -380,7 +384,7 @@ func (s *ClusterConfigStore) syncEncoding(cfg base.ServerConfig) error {
 	if err != nil {
 		return err
 	}
-	_, err = ClusterConfigs.database().Engine().
+	_, err = s.sql().
 		Where("id = ?", 1).Cols("config_json").
 		Update(&ClusterConfig{ConfigJSON: configJSON})
 	return err

@@ -8,7 +8,7 @@ import (
 )
 
 type Group struct {
-	db          *DB             `xorm:"-" json:"-"`
+	db          *Engine         `xorm:"-" json:"-"`
 	Id          int             `json:"id" xorm:"pk autoincr not null"`
 	Name        string          `json:"name" xorm:"varchar(60) not null unique"`
 	Note        string          `json:"note" xorm:"varchar(255)"`
@@ -190,4 +190,14 @@ type Provider struct {
 	Status    int8                                    `json:"status" xorm:"Int default 1"`
 	CreatedAt time.Time                               `json:"created_at" xorm:"DateTime created"`
 	UpdatedAt time.Time                               `json:"updated_at" xorm:"DateTime updated"`
+}
+
+type TrafficSettlement struct {
+	Id           int       `json:"id" xorm:"pk autoincr not null"`
+	SessionToken string    `json:"session_token" xorm:"varchar(64) not null unique(TrafficSettlementKey)"`
+	Period       string    `json:"period" xorm:"varchar(32) not null unique(TrafficSettlementKey)"`
+	Cursor       int64     `json:"cursor" xorm:"BigInt not null unique(TrafficSettlementKey)"`
+	Delta        int64     `json:"delta" xorm:"BigInt not null"`
+	Username     string    `json:"username" xorm:"varchar(60)"`
+	CreatedAt    time.Time `json:"created_at" xorm:"DateTime created"`
 }

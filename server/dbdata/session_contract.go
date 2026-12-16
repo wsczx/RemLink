@@ -5,13 +5,10 @@ import (
 )
 
 // 会话用户查询
-type SessionUsers struct{ stores *Stores }
+type SessionUsers struct{ db *DB }
 
-func (s SessionUsers) users() *UserStore {
-	if s.stores == nil {
-		panic("dbdata session source unbound")
-	}
-	return s.stores.Users
+func (s SessionUsers) users() *Users {
+	return sourceDB(s.db).Users
 }
 
 var sessionUserColumns = []string{"username", "nickname", "mtu", "traffic_used"}
@@ -48,9 +45,8 @@ func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, e
 		return out, nil
 	}
 	var users []User
-	if err := s.users().database().Engine().In("username", unique).
-		Cols(sessionUserColumns...).
-		Find(&users); err != nil {
+	users, err := s.users().FindIn("username", unique, sessionUserColumns...)
+	if err != nil {
 		return out, err
 	}
 	for _, u := range users {
@@ -60,13 +56,10 @@ func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, e
 }
 
 // 会话组查询
-type SessionGroups struct{ stores *Stores }
+type SessionGroups struct{ db *DB }
 
-func (s SessionGroups) groups() *GroupStore {
-	if s.stores == nil {
-		panic("dbdata session source unbound")
-	}
-	return s.stores.Groups
+func (s SessionGroups) groups() *Groups {
+	return sourceDB(s.db).Groups
 }
 
 func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
@@ -84,27 +77,18 @@ func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
 }
 
 // 会话策略查询
-type SessionPolicies struct{ stores *Stores }
+type SessionPolicies struct{ db *DB }
 
-func (s SessionPolicies) groups() *GroupStore {
-	if s.stores == nil {
-		panic("dbdata session source unbound")
-	}
-	return s.stores.Groups
+func (s SessionPolicies) groups() *Groups {
+	return sourceDB(s.db).Groups
 }
 
-func (s SessionPolicies) users() *UserStore {
-	if s.stores == nil {
-		panic("dbdata session source unbound")
-	}
-	return s.stores.Users
+func (s SessionPolicies) users() *Users {
+	return sourceDB(s.db).Users
 }
 
-func (s SessionPolicies) policies() *PolicyStore {
-	if s.stores == nil {
-		panic("dbdata session source unbound")
-	}
-	return s.stores.Policies
+func (s SessionPolicies) policies() *Policies {
+	return sourceDB(s.db).Policies
 }
 
 func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
@@ -179,13 +163,13 @@ func toAclRules(src []GroupLinkAcl) []session.AclRule {
 }
 
 // 组装会话数据源
-func NewSessionSources(stores *Stores, nodeID ...string) *session.Sources {
+func NewSessionSources(db *DB, nodeID ...string) *session.Sources {
 	return &session.Sources{
-		Users:    &SessionUsers{stores: stores},
-		Groups:   &SessionGroups{stores: stores},
-		Policies: &SessionPolicies{stores: stores},
-		Audit:    newSessionAudit(stores),
-		Metrics:  newSessionMetrics(stores, nodeID...),
-		IPMaps:   &SessionIPMaps{stores: stores},
+		Users:    &SessionUsers{db: db},
+		Groups:   &SessionGroups{db: db},
+		Policies: &SessionPolicies{db: db},
+		Audit:    newSessionAudit(db),
+		Metrics:  newSessionMetrics(db, nodeID...),
+		IPMaps:   &SessionIPMaps{db: db},
 	}
 }
