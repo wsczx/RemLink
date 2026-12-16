@@ -14,10 +14,10 @@ type AuthWXwork struct {
 }
 
 // 从企业微信同步用户到本地数据库
-func (a *AuthWXwork) SaveUsers(g *Group) error {
+func (a *AuthWXwork) SaveUsers(g *Group) ([]string, error) {
 	accessToken, err := a.GetAccessToken()
 	if err != nil {
-		return fmt.Errorf("获取企微 access_token 失败: %w", err)
+		return nil, fmt.Errorf("获取企微 access_token 失败: %w", err)
 	}
 
 	needOTP := Groups.HasAuthType(g.AuthProfile, "otp")
@@ -66,7 +66,7 @@ func (a *AuthWXwork) SaveUsers(g *Group) error {
 		}
 	}
 	if len(remote) == 0 {
-		return fmt.Errorf("企微拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
+		return nil, fmt.Errorf("企微拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
 	return syncExternalUsers(a.db, g, "wxwork", "企微", remote, needOTP, isBlocked, false)
@@ -99,11 +99,11 @@ func (st *GroupStore) ResolveWxworkConfig(g *Group) (*AuthWXwork, error) {
 }
 
 // 同步所有企业微信认证源用户（按各企微认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncWXworkUsers() {
-	syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *GroupStore) SyncWXworkUsers() []string {
+	return syncExternalUsersBySource(st.database(), extSyncSource{
 		authType: "wxwork",
 		name:     "企微",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) error, error) {
+		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveWxworkConfig(g)
 			if err != nil {
 				return false, nil, err

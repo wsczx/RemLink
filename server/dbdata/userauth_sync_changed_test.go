@@ -1,0 +1,100 @@
+package dbdata
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// 验证外部同步返回被新增/更新的用户名，供上层失效缓存
+func TestSyncExternalUsersReturnsChanged(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	p := &Policy{Name: "sync-changed-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	require.NoError(t, Policies.SetPolicy(p))
+	g := &Group{Name: "sync-changed-group", Status: 1, PolicyId: p.Id}
+	require.NoError(t, Groups.SetGroup(g))
+	remote := map[string]RemoteUser{
+		"sync-user-a": {ID: "sync-user-a", Name: "用户A"},
+		"sync-user-b": {ID: "sync-user-b", Name: "用户B"},
+	}
+
+	changed, err := syncExternalUsers(getDB(), g, "wxwork", "企微", remote, true, nil, false)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"sync-user-a", "sync-user-b"}, changed, "新增用户应出现在变更列表")
+
+	// 再次同步：更新用户，仍应返回变更列表
+	remote["sync-user-a"] = RemoteUser{ID: "sync-user-a", Name: "用户A改名"}
+	changed, err = syncExternalUsers(getDB(), g, "wxwork", "企微", remote, true, nil, false)
+	require.NoError(t, err)
+	assert.Contains(t, changed, "sync-user-a", "更新用户应出现在变更列表")
+
+	// 移除用户：失联用户应出现在变更列表
+	delete(remote, "sync-user-b")
+	changed, err = syncExternalUsers(getDB(), g, "wxwork", "企微", remote, true, nil, false)
+	require.NoError(t, err)
+	assert.Contains(t, changed, "sync-user-b", "失联用户应出现在变更列表")
+}
+
+// 不需要 OTP 的用户，字段无变化时不应反复生成 secret 并进入 changed
+func TestSyncExternalUsersNoOTPNoSpuriousChange(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	p := &Policy{Name: "sync-no-otp-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	require.NoError(t, Policies.SetPolicy(p))
+	g := &Group{Name: "sync-no-otp-group", Status: 1, PolicyId: p.Id}
+	require.NoError(t, Groups.SetGroup(g))
+	remote := map[string]RemoteUser{
+		"no-otp-user": {ID: "no-otp-user", Name: "无OTP用户"},
+	}
+
+	changed, err := syncExternalUsers(getDB(), g, "wxwork", "企微", remote, false, nil, false)
+	require.NoError(t, err)
+	assert.Contains(t, changed, "no-otp-user", "首次同步应新增用户")
+
+	// 手动清空 secret，模拟"不需要 OTP 的用户没有 secret"的合法状态
+	u := &User{}
+	require.NoError(t, getDB().Get("username", "no-otp-user", u))
+	u.OtpSecret = ""
+	require.NoError(t, getDB().Save(u))
+
+	changed, err = syncExternalUsers(getDB(), g, "wxwork", "企微", remote, false, nil, false)
+	require.NoError(t, err)
+	assert.Empty(t, changed, "不需要 OTP 的用户即使 secret 为空，也不应重新生成并产生变更")
+}
+
+// 单组 panic 不影响其他组的同步
+func TestSyncExternalUsersBySourcePanicIsolatedPerGroup(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	p := &Policy{Name: "panic-isolation-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	require.NoError(t, Policies.SetPolicy(p))
+	profile := json.RawMessage(`{"step":[{"type":"wxwork","provider":"dummy"}]}`)
+	require.NoError(t, Groups.SetGroup(&Group{
+		Name: "panic-group", Status: 1, PolicyId: p.Id, AuthProfile: profile,
+	}))
+	require.NoError(t, Groups.SetGroup(&Group{
+		Name: "normal-group", Status: 1, PolicyId: p.Id, AuthProfile: profile,
+	}))
+
+	src := extSyncSource{
+		authType: "wxwork",
+		name:     "企微",
+		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
+			if g.Name == "panic-group" {
+				panic("构造的同步 panic")
+			}
+			return true, func(*Group) ([]string, error) {
+				return []string{"normal-user"}, nil
+			}, nil
+		},
+	}
+
+	changed := syncExternalUsersBySource(getDB(), src)
+	assert.Contains(t, changed, "normal-user", "panic 组不应阻断后续组同步")
+}

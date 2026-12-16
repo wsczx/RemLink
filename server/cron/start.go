@@ -9,6 +9,10 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
+type UserCache interface {
+	Invalidate(username string)
+}
+
 type Tables struct {
 	Certs       *dbdata.CertStore
 	Groups      *dbdata.GroupStore
@@ -18,6 +22,7 @@ type Tables struct {
 	Policies    *dbdata.PolicyStore
 	Settings    *dbdata.SettingStore
 	StatsInfo   *dbdata.StatsInfo
+	UsersCache  UserCache
 }
 
 type Cron struct {
@@ -33,6 +38,16 @@ func New(stores Tables) (*Cron, error) {
 	return &Cron{scheduler: s, stores: stores}, nil
 }
 
+func (c *Cron) syncUsers(sync func() []string) func() {
+	return func() {
+		for _, username := range sync() {
+			if c.stores.UsersCache != nil {
+				c.stores.UsersCache.Invalidate(username)
+			}
+		}
+	}
+}
+
 // 注册全部定时任务并启动调度器
 func (c *Cron) Start() error {
 	jobs := []struct {
@@ -45,10 +60,10 @@ func (c *Cron) Start() error {
 		{"ClearAdminOpLog", "0 * * * *", c.clearAdminOpLog},
 		{"ClearTrafficSettlement", "0 * * * *", c.clearTrafficSettlement},
 		{"CheckAndRenewCert", "0 0 * * *", c.stores.Certs.CheckAndRenewCert},
-		{"SyncLdapUsers", "0 0 * * *", c.stores.Groups.SyncLdapUsers},
-		{"SyncWXworkUsers", "0 0 * * *", c.stores.Groups.SyncWXworkUsers},
-		{"SyncFeishuUsers", "0 0 * * *", c.stores.Groups.SyncFeishuUsers},
-		{"SyncDingtalkUsers", "0 0 * * *", c.stores.Groups.SyncDingtalkUsers},
+		{"SyncLdapUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncLdapUsers)},
+		{"SyncWXworkUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncWXworkUsers)},
+		{"SyncFeishuUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncFeishuUsers)},
+		{"SyncDingtalkUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncDingtalkUsers)},
 	}
 	for _, j := range jobs {
 		if _, err := c.scheduler.NewJob(gocron.CronJob(j.spec, false), gocron.NewTask(j.task)); err != nil {

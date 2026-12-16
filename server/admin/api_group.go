@@ -254,7 +254,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		base.SafeGo(func() {
-			if err := authLdap.SaveUsers(g); err != nil {
+			if _, err := authLdap.SaveUsers(g); err != nil {
 				base.Error("LDAP用户同步失败:", err)
 			} else {
 				base.Info("LDAP用户同步成功")
@@ -273,7 +273,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		base.SafeGo(func() {
-			if err := authWx.SaveUsers(g); err != nil {
+			if _, err := authWx.SaveUsers(g); err != nil {
 				base.Error("企微用户同步失败, 组:", g.Name, ", err:", err)
 			}
 		})
@@ -290,7 +290,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		base.SafeGo(func() {
-			if err := authDt.SaveUsers(g); err != nil {
+			if _, err := authDt.SaveUsers(g); err != nil {
 				base.Error("钉钉用户同步失败, 组:", g.Name, ", err:", err)
 			}
 		})
@@ -306,7 +306,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base.SafeGo(func() {
-		if err := authFs.SaveUsers(g); err != nil {
+		if _, err := authFs.SaveUsers(g); err != nil {
 			base.Error("飞书用户同步失败, 组:", g.Name, ", err:", err)
 		}
 	})
