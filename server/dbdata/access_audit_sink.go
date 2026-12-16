@@ -4,13 +4,13 @@ import "github.com/wsczx/remlink/tunnel"
 
 // xorm 审计记录适配
 type AccessAuditSink struct {
-	db *DB
+	engine *Engine
 }
 
-func NewAccessAuditSink(db *DB) *AccessAuditSink { return &AccessAuditSink{db: db} }
+func NewAccessAuditSink(engine *Engine) *AccessAuditSink { return &AccessAuditSink{engine: engine} }
 
 func (s *AccessAuditSink) InsertBatch(rows []tunnel.AccessAuditRecord) error {
-	if s == nil || s.db == nil || len(rows) == 0 {
+	if s == nil || s.engine == nil || len(rows) == 0 {
 		return nil
 	}
 	out := make([]AccessAudit, len(rows))
@@ -22,5 +22,5 @@ func (s *AccessAuditSink) InsertBatch(rows []tunnel.AccessAuditRecord) error {
 			AccessProto: row.AccessProto, Info: row.Info, CreatedAt: row.CreatedAt,
 		}
 	}
-	return s.db.InsertBatch(out)
+	return s.engine.InsertBatch(out)
 }

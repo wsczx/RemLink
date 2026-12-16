@@ -70,7 +70,7 @@ func CertMailTemplate() string {
 }
 
 // 返回首次初始化写入的全部默认设置
-func defaultSettings(cfg base.ServerConfig) []any {
+func defaultSettings(db *DB, cfg base.ServerConfig) []any {
 	return []any{
 		&SettingSmtp{
 			Host:       "127.0.0.1",
@@ -78,7 +78,7 @@ func defaultSettings(cfg base.ServerConfig) []any {
 			From:       "vpn@xx.com",
 			Encryption: "None",
 		},
-		Settings.AuditLogDefault(),
+		db.Settings.AuditLogDefault(),
 		&SettingServerConfig{Config: cfg},
 		&SettingProfile{Content: base.DefaultProfileXML},
 		&SettingLetsEncrypt{

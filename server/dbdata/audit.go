@@ -3,26 +3,22 @@ package dbdata
 import (
 	"net/url"
 	"strconv"
-
-	"xorm.io/xorm"
 )
 
 // 访问审计的存储入口
-type AccessAuditStore struct{ *table[AccessAudit] }
-
-// 访问审计与管理日志的存储入口实例，由 SetDB 注入持久化实现
-var Audits *AccessAuditStore
+type Audits struct{ *table[AccessAudit] }
 
 // 创建绑定指定 DB 的存储入口
-func NewAccessAuditStore(db *DB) *AccessAuditStore {
-	return &AccessAuditStore{table: &table[AccessAudit]{db: db}}
+func NewAudits(db *DB) *Audits {
+	return &Audits{table: &table[AccessAudit]{db: db}}
 }
 
-func (st *AccessAuditStore) GetAuditSession(values url.Values) *xorm.Session {
-	session := st.engine().Where("1=1")
+func (st *Audits) Search(values url.Values, limit, page int) ([]AccessAudit, int64, error) {
+	datas := make([]AccessAudit, 0)
+	session := st.sql().Where("1=1")
 	if v := values.Get("search[username]"); v != "" {
 		fuzzy := "%" + v + "%"
-		session.And("username IN (SELECT username FROM "+QuoteIdent("user")+" WHERE username LIKE ? OR nickname LIKE ?)", fuzzy, fuzzy)
+		session.And("username IN (SELECT username FROM "+st.engine().QuoteIdent("user")+" WHERE username LIKE ? OR nickname LIKE ?)", fuzzy, fuzzy)
 	}
 	if v := values.Get("search[group_name]"); v != "" {
 		session.And("group_name = ?", v)
@@ -62,9 +58,11 @@ func (st *AccessAuditStore) GetAuditSession(values url.Values) *xorm.Session {
 		// sort==1 兼容旧前端：倒序
 		session.OrderBy("id desc")
 	}
-	return session
+	count, err := FindAndCount(session, &datas, limit, page)
+	return datas, count, err
 }
-func (st *AccessAuditStore) ClearAccessAudit(ts string) (int64, error) {
-	affected, err := st.engine().Where("created_at < ?", ts).Delete(&AccessAudit{})
+
+func (st *Audits) ClearAccessAudit(ts string) (int64, error) {
+	affected, err := st.DeleteWhere("created_at < ?", ts)
 	return affected, err
 }

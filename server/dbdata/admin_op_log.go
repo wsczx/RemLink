@@ -6,7 +6,6 @@ import (
 
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
-	"xorm.io/xorm"
 )
 
 var (
@@ -15,14 +14,11 @@ var (
 )
 
 // 管理操作日志的存储入口
-type AdminOpLogStore struct{ *table[AdminOpLog] }
-
-// 管理操作日志的存储入口
-var AdminLogs *AdminOpLogStore
+type AdminLogs struct{ *table[AdminOpLog] }
 
 // 创建绑定指定 DB 的存储入口
-func NewAdminOpLogStore(db *DB) *AdminOpLogStore {
-	return &AdminOpLogStore{table: &table[AdminOpLog]{db: db}}
+func NewAdminLogs(db *DB) *AdminLogs {
+	return &AdminLogs{table: &table[AdminOpLog]{db: db}}
 }
 
 // 操作类型中文名
@@ -40,7 +36,7 @@ var AdminOpLogTypes = []string{
 
 // 异步写入管理员操作日志（安全审计）
 // opType: 操作类型, opTarget: 操作目标, detail: 详情, clientIP: 操作者IP
-func (st *AdminOpLogStore) AdminLog(opType, opTarget, detail, clientIP string) {
+func (st *AdminLogs) AdminLog(opType, opTarget, detail, clientIP string) {
 	adminUser := substr(base.GetCfg().AdminUser, 0, 60)
 
 	opType = substr(opType, 0, 60)
@@ -64,14 +60,15 @@ func (st *AdminOpLogStore) AdminLog(opType, opTarget, detail, clientIP string) {
 }
 
 // 清除管理员操作日志
-func (st *AdminOpLogStore) ClearAdminOpLog(ts string) (int64, error) {
-	affected, err := st.engine().Where("created_at < ?", ts).Delete(&AdminOpLog{})
+func (st *AdminLogs) ClearAdminOpLog(ts string) (int64, error) {
+	affected, err := st.DeleteWhere("created_at < ?", ts)
 	return affected, err
 }
 
-// 构建管理员操作日志查询 session
-func (st *AdminOpLogStore) GetAdminOpLogSession(values url.Values) *xorm.Session {
-	session := st.engine().Where("1=1")
+// 后台筛选管理员操作日志
+func (st *AdminLogs) Search(values url.Values, limit, page int) ([]AdminOpLog, int64, error) {
+	datas := make([]AdminOpLog, 0)
+	session := st.sql().Where("1=1")
 	if v := values.Get("op_type"); v != "" {
 		session.And("op_type = ?", v)
 	}
@@ -87,5 +84,6 @@ func (st *AdminOpLogStore) GetAdminOpLogSession(values url.Values) *xorm.Session
 	}
 
 	session.OrderBy("id desc")
-	return session
+	count, err := FindAndCount(session, &datas, limit, page)
+	return datas, count, err
 }

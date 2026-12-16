@@ -10,7 +10,7 @@ import (
 
 // 会话统计投递
 type SessionMetrics struct {
-	stats    *StatsInfo
+	stats    *Stats
 	nodeIDMu sync.RWMutex
 	nodeID   string
 }
@@ -21,15 +21,15 @@ func (s *SessionMetrics) SetNodeID(id string) {
 	s.nodeIDMu.Unlock()
 }
 
-func newSessionMetrics(stores *Stores, nodeID ...string) *SessionMetrics {
+func newSessionMetrics(db *DB, nodeID ...string) *SessionMetrics {
 	id := ""
 	if len(nodeID) > 0 {
 		id = nodeID[0]
 	}
-	if stores == nil {
-		return &SessionMetrics{stats: StatsInfoIns, nodeID: id}
+	if db == nil {
+		return &SessionMetrics{nodeID: id}
 	}
-	return &SessionMetrics{stats: stores.StatsInfo, nodeID: id}
+	return &SessionMetrics{stats: db.Stats, nodeID: id}
 }
 
 func (s *SessionMetrics) Update(save bool, sample session.StatsSample) {
