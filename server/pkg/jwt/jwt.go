@@ -71,19 +71,27 @@ func (m *TokenManager) Revoke(jti string, expiresAt int64) {
 }
 
 // 解析 token 并按 jti 吊销
-func (m *TokenManager) RevokeToken(tokenString string) {
+func (m *TokenManager) RevokeToken(tokenString string) bool {
 	if m == nil {
-		return
+		return false
 	}
 	claims, err := m.parse(tokenString)
 	if err != nil {
-		return
+		return false
 	}
 	jti, _ := claims["jti"].(string)
-	if jti != "" {
-		exp, _ := claims["exp"].(float64)
-		m.Revoke(jti, int64(exp))
+	if jti == "" {
+		return false
 	}
+	exp, _ := claims["exp"].(float64)
+
+	m.mu.Lock()
+	_, already := m.revoked[jti]
+	if !already {
+		m.revoked[jti] = int64(exp)
+	}
+	m.mu.Unlock()
+	return !already
 }
 
 // 登记已签发的登录令牌，仅登录令牌需要登记
