@@ -184,8 +184,8 @@ func NewSessionSources(stores *Stores, nodeID ...string) *session.Sources {
 		Users:    &SessionUsers{stores: stores},
 		Groups:   &SessionGroups{stores: stores},
 		Policies: &SessionPolicies{stores: stores},
-		Audit:    newSessionAudit(stores.DB),
-		Metrics:  newSessionMetrics(stores.DB, nodeID...),
+		Audit:    newSessionAudit(stores),
+		Metrics:  newSessionMetrics(stores, nodeID...),
 		IPMaps:   &SessionIPMaps{stores: stores},
 	}
 }

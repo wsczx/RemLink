@@ -24,7 +24,7 @@ func setupServiceTest(t *testing.T) {
 	base.Test()
 	dbtest.SetupDB(t)
 	db := dbtest.DB()
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(dbdata.WebVpn))
 	stores := dbtest.NewStores(t)
 	testAuthSvc = auth.NewService(dbdata.NewAuthSources(stores))
 	testSvc = New(testAuthSvc, Tables{

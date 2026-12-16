@@ -5,11 +5,11 @@ import "github.com/wsczx/remlink/session"
 // 会话审计投递
 type SessionAudit struct{ logs *UserActLogProcess }
 
-func newSessionAudit(db *DB) *SessionAudit {
-	if db == nil {
+func newSessionAudit(stores *Stores) *SessionAudit {
+	if stores == nil {
 		return &SessionAudit{logs: UserActLogIns}
 	}
-	return &SessionAudit{logs: NewUserActLogProcess(db)}
+	return &SessionAudit{logs: stores.UserActLogs}
 }
 
 func (s SessionAudit) Emit(log session.ActLog, userAgent string) {

@@ -88,7 +88,7 @@ func setupHandlerFixtures(t *testing.T) {
 	testWebAuth.audit = testServices.AuditLog
 	testSources = dbdata.NewAuthSources(dbtest.NewStores(t))
 	testAuthSvc = auth.NewService(testSources)
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(dbdata.WebVpn))
 	userRecords := dbdata.NewUserStore(db)
 	groupRecords := dbdata.NewGroupStore(db)
 	settingRecords := dbdata.NewSettingStore(db)

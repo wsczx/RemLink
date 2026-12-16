@@ -68,11 +68,15 @@ func ParseBackendURL(raw string) (*url.URL, error) {
 
 // 包级例外：应用配置派生缓存，事实源为 DB；Set/Del 后主动失效，TTL 仅兜底
 // Set/Del 后通过 InvalidateAppCache 主动失效；TTL 兜底防止遗漏
-var webVpnAppCache = struct {
-	mu     sync.RWMutex
-	m      map[string]*WebVpnApp
+type cachedWebVpnApp struct {
+	app    *WebVpnApp
 	expire time.Time
-}{m: make(map[string]*WebVpnApp)}
+}
+
+var webVpnAppCache = struct {
+	mu sync.RWMutex
+	m  map[string]cachedWebVpnApp
+}{m: make(map[string]cachedWebVpnApp)}
 
 const webVpnAppCacheTTL = 60 * time.Second
 
@@ -168,7 +172,7 @@ var (
 // 主动失效缓存（配置变更后调用）
 func (st *WebVpnStore) InvalidateAppCache() {
 	webVpnAppCache.mu.Lock()
-	webVpnAppCache.m = make(map[string]*WebVpnApp)
+	webVpnAppCache.m = make(map[string]cachedWebVpnApp)
 	webVpnAppCache.mu.Unlock()
 }
 
@@ -245,29 +249,21 @@ func (st *WebVpnStore) EnabledApps() ([]WebVpnApp, error) {
 
 // 按子域名前缀（Name）查找应用，带进程内缓存
 func (st *WebVpnStore) GetAppByName(name string) (*WebVpnApp, error) {
+	now := time.Now()
 	webVpnAppCache.mu.RLock()
-	hit := webVpnAppCache.m[name]
-	fresh := time.Now().Before(webVpnAppCache.expire)
+	entry, ok := webVpnAppCache.m[name]
 	webVpnAppCache.mu.RUnlock()
-	if hit != nil && fresh {
-		return hit, nil
+	if ok && now.Before(entry.expire) && entry.app != nil {
+		return entry.app, nil
 	}
 
 	a := &WebVpnApp{}
 	if err := st.database().Get("Name", name, a); err != nil {
-		if utils.CheckErrNotFound(err) {
-
-			webVpnAppCache.mu.Lock()
-			webVpnAppCache.m[name] = nil
-			webVpnAppCache.expire = time.Now().Add(webVpnAppCacheTTL)
-			webVpnAppCache.mu.Unlock()
-		}
 		return nil, err
 	}
 
 	webVpnAppCache.mu.Lock()
-	webVpnAppCache.m[name] = a
-	webVpnAppCache.expire = time.Now().Add(webVpnAppCacheTTL)
+	webVpnAppCache.m[name] = cachedWebVpnApp{app: a, expire: time.Now().Add(webVpnAppCacheTTL)}
 	webVpnAppCache.mu.Unlock()
 	return a, nil
 }
@@ -545,8 +541,8 @@ type WebVpnRevocations struct {
 	store *WebVpnStore
 }
 
-func NewWebVpnRevocations(db *DB) *WebVpnRevocations {
-	return &WebVpnRevocations{store: NewWebVpnStore(db)}
+func NewWebVpnRevocations(store *WebVpnStore) *WebVpnRevocations {
+	return &WebVpnRevocations{store: store}
 }
 
 func (r *WebVpnRevocations) RevokeBefore(username string) int64 {
