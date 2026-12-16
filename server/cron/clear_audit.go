@@ -14,6 +14,6 @@ func (c *Cron) clearAudit() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := c.stores.Audits.ClearAccessAudit(getTimeAgo(lifeDay))
+	affected, err := c.tables.Audits.ClearAccessAudit(getTimeAgo(lifeDay))
 	base.Info("Cron ClearAudit: ", affected, err)
 }

@@ -142,11 +142,11 @@ type ConnSession struct {
 }
 
 type DtlsSession struct {
-	isActive     int32
-	CloseChan    chan struct{}
-	closeOnce    sync.Once
-	IpAddr       net.IP
-	boundAddr    net.Addr // 首次 DTLS 握手的远端地址，用于防伪造
+	isActive  int32
+	CloseChan chan struct{}
+	closeOnce sync.Once
+	IpAddr    net.IP
+	boundAddr net.Addr // 首次 DTLS 握手的远端地址，用于防伪造
 }
 
 type Session struct {
@@ -568,7 +568,7 @@ func (cs *ConnSession) ratePeriod() {
 			}
 		}
 
-		// 配额检查：独立周期（QuotaCheckSec），减少 DB 压力
+		// 配额检查：独立周期（QuotaCheckSec），减少 Engine 压力
 		if cs.ConnSettings == nil || cs.ConnSettings.TrafficQuota <= 0 {
 			continue
 		}
@@ -586,7 +586,7 @@ func (cs *ConnSession) ratePeriod() {
 	}
 }
 
-// 把未入库的流量写回 DB，CAS 保证并发安全
+// 把未入库的流量写回 Engine，CAS 保证并发安全
 func (cs *ConnSession) settleTraffic() {
 	if cs.ConnSettings == nil || cs.ConnSettings.TrafficQuota <= 0 {
 		return

@@ -16,15 +16,15 @@ func (c *Cron) clearStatsInfo() {
 		return
 	}
 	ts := getTimeAgo(siLifeDay)
-	for _, item := range c.stores.StatsInfo.Actions {
-		affected, err := c.stores.StatsInfo.ClearStatsInfo(item, ts)
+	for _, item := range c.tables.Stats.Actions {
+		affected, err := c.tables.Stats.ClearStatsInfo(item, ts)
 		base.Info("Cron ClearStatsInfo  "+item+": ", affected, err)
 	}
 }
 
 // 判断是否到达清理时间
 func (c *Cron) isClearTime() (int, bool) {
-	dataLog, err := c.stores.Settings.GetAuditLog()
+	dataLog, err := c.tables.Settings.GetAuditLog()
 	if err != nil {
 		base.Error("Cron SettingGetLog: ", err)
 		return -1, false

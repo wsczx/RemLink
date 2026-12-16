@@ -25,23 +25,23 @@ type LinkAuthService struct {
 	svc          *service.Service
 	audit        *service.AuditLog
 	otpQR        http.HandlerFunc
-	users        *dbdata.UserStore
-	settings     *dbdata.SettingStore
+	users        *dbdata.Users
+	settings     *dbdata.Settings
 }
 
 func NewLinkAuthService(services Services) *LinkAuthService {
 	return &LinkAuthService{
-		tokens:       services.Tokens,
-		sessions:     services.Sessions,
-		authSessions: services.AuthSessions,
-		locks:        services.Locks,
+		tokens:       services.TokenManager,
+		sessions:     services.SessionManager,
+		authSessions: services.AuthSessionManager,
+		locks:        services.LockManager,
 		webAuth:      services.WebAuth,
-		authSvc:      services.AuthSvc,
+		authSvc:      services.AuthService,
 		svc:          services.Service,
 		audit:        services.AuditLog,
 		otpQR:        services.OTPQR,
-		users:        services.Users,
-		settings:     services.Settings,
+		users:        services.DB.Users,
+		settings:     services.DB.Settings,
 	}
 }
 

@@ -12,6 +12,6 @@ func (c *Cron) clearTrafficSettlement() {
 	if !timesUp || lifeDay <= 0 {
 		return
 	}
-	affected, err := c.stores.Policies.ClearSettlements(time.Now().AddDate(0, 0, -lifeDay))
+	affected, err := c.tables.Policies.ClearSettlements(time.Now().AddDate(0, 0, -lifeDay))
 	base.Info("Cron ClearTrafficSettlement: ", affected, err)
 }

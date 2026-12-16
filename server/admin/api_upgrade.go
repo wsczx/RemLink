@@ -84,7 +84,7 @@ func (a *Api) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 		upgradeMux.Unlock()
 	}()
 
-	a.AdminLogs.AdminLog("系统设置", "在线升级", fmt.Sprintf("从 %s 升级到 %s", base.Version(), info.Version), r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "在线升级", fmt.Sprintf("从 %s 升级到 %s", base.Version(), info.Version), r.RemoteAddr)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

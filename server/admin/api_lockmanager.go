@@ -8,12 +8,12 @@ import (
 
 // 查询锁定信息
 func (a *Api) GetLocksInfo(w http.ResponseWriter, r *http.Request) {
-	infos := a.Locks.Info()
+	infos := a.LockManager.Info()
 	names := make([]string, 0, len(infos))
 	for _, info := range infos {
 		names = append(names, info.Username)
 	}
-	nickMap := a.Users.NicknameMap(names)
+	nickMap := a.DB.Users.NicknameMap(names)
 	for i := range infos {
 		infos[i].Nickname = nickMap[infos[i].Username]
 	}
@@ -36,7 +36,7 @@ func (a *Api) UnlockUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lm := a.Locks
+	lm := a.LockManager
 	switch {
 	case req.Username != "" && req.IP != "":
 		// 单用户IP锁定
@@ -49,6 +49,6 @@ func (a *Api) UnlockUser(w http.ResponseWriter, r *http.Request) {
 		lm.UnlockIP(req.IP)
 	}
 
-	a.AdminLogs.AdminLog("用户管理", req.Username, "解锁了用户/IP:"+req.Description, r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", req.Username, "解锁了用户/IP:"+req.Description, r.RemoteAddr)
 	RespSuccess(w, "解锁成功！")
 }

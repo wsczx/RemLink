@@ -18,44 +18,44 @@ type WebVPNGrants interface {
 
 // 管理域编排
 type Service struct {
-	authSvc      *auth.Service
-	tokens       *jwt.TokenManager
-	sessions     *session.SessionManager
-	groups       *dbdata.GroupStore
-	users        *dbdata.UserStore
-	webvpn       *dbdata.WebVpnStore
-	usersCache   UserCache
-	webvpnGrants WebVPNGrants
-	settings     *dbdata.SettingStore
-	policies     *dbdata.PolicyStore
-	providers    *dbdata.ProviderStore
+	authService    *auth.Service
+	tokenManager   *jwt.TokenManager
+	sessionManager *session.SessionManager
+	groups         *dbdata.Groups
+	users          *dbdata.Users
+	webVPNManager  *dbdata.WebVpn
+	userCache      UserCache
+	webvpnGrants   WebVPNGrants
+	settings       *dbdata.Settings
+	policies       *dbdata.Policies
+	providers      *dbdata.Providers
 }
 
 type Tables struct {
-	Groups    *dbdata.GroupStore
-	Users     *dbdata.UserStore
-	WebVpn    *dbdata.WebVpnStore
-	Settings  *dbdata.SettingStore
-	Policies  *dbdata.PolicyStore
-	Providers *dbdata.ProviderStore
+	Groups    *dbdata.Groups
+	Users     *dbdata.Users
+	WebVpn    *dbdata.WebVpn
+	Settings  *dbdata.Settings
+	Policies  *dbdata.Policies
+	Providers *dbdata.Providers
 }
 
-func New(authSvc *auth.Service, stores Tables, sessions *session.SessionManager, tokens *jwt.TokenManager, usersCache UserCache, webvpnGrants WebVPNGrants) *Service {
-	if stores.Groups == nil || stores.Users == nil || stores.WebVpn == nil ||
-		stores.Settings == nil || stores.Policies == nil || stores.Providers == nil {
-		panic("service stores unbound")
+func New(authService *auth.Service, tables Tables, sessionManager *session.SessionManager, tokenManager *jwt.TokenManager, userCache UserCache, webvpnGrants WebVPNGrants) *Service {
+	if tables.Groups == nil || tables.Users == nil || tables.WebVpn == nil ||
+		tables.Settings == nil || tables.Policies == nil || tables.Providers == nil {
+		panic("service tables unbound")
 	}
 	return &Service{
-		authSvc:      authSvc,
-		tokens:       tokens,
-		usersCache:   usersCache,
-		webvpnGrants: webvpnGrants,
-		sessions:     sessions,
-		groups:       stores.Groups,
-		users:        stores.Users,
-		webvpn:       stores.WebVpn,
-		settings:     stores.Settings,
-		policies:     stores.Policies,
-		providers:    stores.Providers,
+		authService:    authService,
+		tokenManager:   tokenManager,
+		userCache:      userCache,
+		webvpnGrants:   webvpnGrants,
+		sessionManager: sessionManager,
+		groups:         tables.Groups,
+		users:          tables.Users,
+		webVPNManager:  tables.WebVpn,
+		settings:       tables.Settings,
+		policies:       tables.Policies,
+		providers:      tables.Providers,
 	}
 }

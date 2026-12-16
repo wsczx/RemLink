@@ -21,16 +21,18 @@ type ClusterActions struct {
 	upgrader     *base.Upgrader
 	nodeID       string
 	manager      *cluster.Manager
-	clusterNodes *dbdata.ClusterNodeStore
+	clusterNodes *dbdata.ClusterNodes
 }
 
-func NewClusterActions(sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodeStore) *ClusterActions {
+func NewClusterActions(sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodes) *ClusterActions {
 	if nodes == nil {
 		panic("cluster node store unbound")
 	}
 	return &ClusterActions{
-		sessions: sessions, upgrader: upgrader, nodeID: nodeID,
-		manager: manager, clusterNodes: nodes,
+		sessions: sessions,
+		upgrader: upgrader,
+		nodeID:   nodeID,
+		manager:  manager, clusterNodes: nodes,
 	}
 }
 

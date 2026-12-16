@@ -14,35 +14,35 @@ type UserCache interface {
 }
 
 type Tables struct {
-	Certs       *dbdata.CertStore
-	Groups      *dbdata.GroupStore
-	AdminLogs   *dbdata.AdminOpLogStore
-	Audits      *dbdata.AccessAuditStore
-	UserActLogs *dbdata.UserActLogProcess
-	Policies    *dbdata.PolicyStore
-	Settings    *dbdata.SettingStore
-	StatsInfo   *dbdata.StatsInfo
-	UsersCache  UserCache
+	Certs       *dbdata.Certs
+	Groups      *dbdata.Groups
+	AdminLogs   *dbdata.AdminLogs
+	Audits      *dbdata.Audits
+	UserActLogs *dbdata.UserActLogs
+	Policies    *dbdata.Policies
+	Settings    *dbdata.Settings
+	Stats       *dbdata.Stats
+	UserCache   UserCache
 }
 
 type Cron struct {
 	scheduler gocron.Scheduler
-	stores    Tables
+	tables    Tables
 }
 
-func New(stores Tables) (*Cron, error) {
+func New(tables Tables) (*Cron, error) {
 	s, err := gocron.NewScheduler(gocron.WithLocation(time.Local))
 	if err != nil {
 		return nil, err
 	}
-	return &Cron{scheduler: s, stores: stores}, nil
+	return &Cron{scheduler: s, tables: tables}, nil
 }
 
 func (c *Cron) syncUsers(sync func() []string) func() {
 	return func() {
 		for _, username := range sync() {
-			if c.stores.UsersCache != nil {
-				c.stores.UsersCache.Invalidate(username)
+			if c.tables.UserCache != nil {
+				c.tables.UserCache.Invalidate(username)
 			}
 		}
 	}
@@ -59,11 +59,11 @@ func (c *Cron) Start() error {
 		{"ClearUserActLog", "0 * * * *", c.clearUserActLog},
 		{"ClearAdminOpLog", "0 * * * *", c.clearAdminOpLog},
 		{"ClearTrafficSettlement", "0 * * * *", c.clearTrafficSettlement},
-		{"CheckAndRenewCert", "0 0 * * *", c.stores.Certs.CheckAndRenewCert},
-		{"SyncLdapUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncLdapUsers)},
-		{"SyncWXworkUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncWXworkUsers)},
-		{"SyncFeishuUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncFeishuUsers)},
-		{"SyncDingtalkUsers", "0 0 * * *", c.syncUsers(c.stores.Groups.SyncDingtalkUsers)},
+		{"CheckAndRenewCert", "0 0 * * *", c.tables.Certs.CheckAndRenewCert},
+		{"SyncLdapUsers", "0 0 * * *", c.syncUsers(c.tables.Groups.SyncLdapUsers)},
+		{"SyncWXworkUsers", "0 0 * * *", c.syncUsers(c.tables.Groups.SyncWXworkUsers)},
+		{"SyncFeishuUsers", "0 0 * * *", c.syncUsers(c.tables.Groups.SyncFeishuUsers)},
+		{"SyncDingtalkUsers", "0 0 * * *", c.syncUsers(c.tables.Groups.SyncDingtalkUsers)},
 	}
 	for _, j := range jobs {
 		if _, err := c.scheduler.NewJob(gocron.CronJob(j.spec, false), gocron.NewTask(j.task)); err != nil {

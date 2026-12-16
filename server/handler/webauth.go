@@ -42,7 +42,7 @@ type WebAuthService struct {
 }
 
 func NewWebAuthService(services Services) *WebAuthService {
-	return &WebAuthService{tokens: services.Tokens, sessions: services.AuthSessions, locks: services.Locks, webvpn: services.Webvpn, sso: services.SSO, authSvc: services.AuthSvc, svc: services.Service, audit: services.AuditLog}
+	return &WebAuthService{tokens: services.TokenManager, sessions: services.AuthSessionManager, locks: services.LockManager, webvpn: services.WebVPNManager, sso: services.SSO, authSvc: services.AuthService, svc: services.Service, audit: services.AuditLog}
 }
 
 // AnyConnect 弹出系统浏览器打开认证页面 sso-v2-login URL 指向 WebAuth 认证地址

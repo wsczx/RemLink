@@ -13,7 +13,7 @@ import (
 )
 
 func (a *Api) setOtherGet(data any, w http.ResponseWriter) {
-	err := a.Settings.Get(data)
+	err := a.DB.Settings.Get(data)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -37,13 +37,13 @@ func (a *Api) setOtherEdit(data any, w http.ResponseWriter, r *http.Request) {
 	case *dbdata.SettingSmtp:
 		if v.Password.IsPlaceholder() {
 			old := &dbdata.SettingSmtp{}
-			if err := a.Settings.Get(old); err == nil {
+			if err := a.DB.Settings.Get(old); err == nil {
 				v.Password = old.Password
 			}
 		}
 	case *dbdata.SettingSms:
 		old := &dbdata.SettingSms{}
-		if err := a.Settings.Get(old); err == nil {
+		if err := a.DB.Settings.Get(old); err == nil {
 			if v.Provider == "" {
 				// 关闭短信：仅置空 provider，保留其余已配置字段，避免清空已填配置
 				v.AliAccessKeyId = old.AliAccessKeyId
@@ -67,7 +67,7 @@ func (a *Api) setOtherEdit(data any, w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := a.Settings.Save(data); err != nil {
+	if err := a.DB.Settings.Save(data); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -89,7 +89,7 @@ func (a *Api) SetOtherSmtp(w http.ResponseWriter, r *http.Request) {
 func (a *Api) SetOtherSmtpEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSmtp{}
 	a.setOtherEdit(data, w, r)
-	a.AdminLogs.AdminLog("系统设置", "SMTP配置", "修改了SMTP配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "SMTP配置", "修改了SMTP配置", r.RemoteAddr)
 }
 
 func (a *Api) SetOtherSmtpTest(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +105,7 @@ func (a *Api) SetOtherSmtpTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	smtpCfg := &dbdata.SettingSmtp{}
-	if err := a.Settings.Get(smtpCfg); err != nil {
+	if err := a.DB.Settings.Get(smtpCfg); err != nil {
 		RespError(w, RespInternalErr, errors.New("SMTP配置未找到"))
 		return
 	}
@@ -129,11 +129,11 @@ func (a *Api) SetOther(w http.ResponseWriter, r *http.Request) {
 func (a *Api) SetOtherEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingOther{}
 	a.setOtherEdit(data, w, r)
-	a.AdminLogs.AdminLog("系统设置", "通用设置", "修改了通用设置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "通用设置", "修改了通用设置", r.RemoteAddr)
 }
 
 func (a *Api) SetOtherAuditLog(w http.ResponseWriter, r *http.Request) {
-	data, err := a.Settings.GetAuditLog()
+	data, err := a.DB.Settings.GetAuditLog()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -162,11 +162,11 @@ func (a *Api) SetOtherAuditLogEdit(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, errors.New("每天清理时间填写有误"))
 		return
 	}
-	if err := a.Settings.Save(data); err != nil {
+	if err := a.DB.Settings.Save(data); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", "审计日志设置", "修改了审计日志设置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "审计日志设置", "修改了审计日志设置", r.RemoteAddr)
 	RespSuccess(w, data)
 }
 
@@ -178,7 +178,7 @@ func (a *Api) SetOtherSms(w http.ResponseWriter, r *http.Request) {
 func (a *Api) SetOtherSmsEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingSms{}
 	a.setOtherEdit(data, w, r)
-	a.AdminLogs.AdminLog("系统设置", "短信配置", "修改了短信配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "短信配置", "修改了短信配置", r.RemoteAddr)
 }
 
 func (a *Api) SetPortalBrand(w http.ResponseWriter, r *http.Request) {
@@ -189,11 +189,11 @@ func (a *Api) SetPortalBrand(w http.ResponseWriter, r *http.Request) {
 func (a *Api) SetPortalBrandEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalBrand{}
 	a.setOtherEdit(data, w, r)
-	a.AdminLogs.AdminLog("系统设置", "品牌展示", "修改了品牌展示配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "品牌展示", "修改了品牌展示配置", r.RemoteAddr)
 }
 func (a *Api) SetPortalDashboard(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalDashboard{}
-	err := a.Settings.Get(data)
+	err := a.DB.Settings.Get(data)
 	if err != nil {
 		if !utils.CheckErrNotFound(err) {
 			RespError(w, RespInternalErr, err)
@@ -208,7 +208,7 @@ func (a *Api) SetPortalDashboard(w http.ResponseWriter, r *http.Request) {
 func (a *Api) SetPortalDashboardEdit(w http.ResponseWriter, r *http.Request) {
 	data := &dbdata.SettingPortalDashboard{}
 	a.setOtherEdit(data, w, r)
-	a.AdminLogs.AdminLog("系统设置", "门户首页", "修改了门户首页配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "门户首页", "修改了门户首页配置", r.RemoteAddr)
 }
 
 func (a *Api) SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +225,7 @@ func (a *Api) SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	smsCfg := &dbdata.SettingSms{}
-	if err := a.Settings.Get(smsCfg); err != nil {
+	if err := a.DB.Settings.Get(smsCfg); err != nil {
 		RespError(w, RespInternalErr, errors.New("短信配置未找到"))
 		return
 	}
@@ -245,7 +245,7 @@ func (a *Api) SetOtherSmsTest(w http.ResponseWriter, r *http.Request) {
 func (a *Api) AdminPortalLoginConfig(w http.ResponseWriter, r *http.Request) {
 	brand := dbdata.SettingPortalBrand{}
 	// 品牌配置缺失时用零值
-	_ = a.Settings.Get(&brand)
+	_ = a.DB.Settings.Get(&brand)
 	RespSuccess(w, map[string]any{
 		"title":   brand.Title,
 		"logo":    brand.Logo,

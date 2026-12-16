@@ -10,7 +10,7 @@ import (
 // 返回所有策略的分页列表
 func (a *Api) PolicyList(w http.ResponseWriter, r *http.Request) {
 	page, pageSize := parsePaging(r)
-	datas, count, err := a.Policies.FindPage(page, pageSize, "")
+	datas, count, err := a.DB.Policies.FindPage(page, pageSize, "")
 	if !checkPageError(w, err) {
 		return
 	}
@@ -25,16 +25,16 @@ func (a *Api) PolicyList(w http.ResponseWriter, r *http.Request) {
 	for i, p := range datas {
 		result[i] = PolicyWithStats{
 			Policy:     p,
-			GroupCount: a.Groups.CountByPolicy(p.Id),
-			UserCount:  a.Users.CountByPolicy(p.Id),
+			GroupCount: a.DB.Groups.CountByPolicy(p.Id),
+			UserCount:  a.DB.Users.CountByPolicy(p.Id),
 		}
 	}
 
 	// 统计卡片按"全量数据"聚合，不受分页影响
-	statActive := a.Policies.CountActive()
+	statActive := a.DB.Policies.CountActive()
 	var all []dbdata.Policy
 	// 全量查询失败时统计按 0 计
-	_ = a.Policies.FindAll(&all)
+	_ = a.DB.Policies.FindAll(&all)
 	statFakeDNS, statBandwidth, statQuota := 0, 0, 0
 	for _, p := range all {
 		if p.EnableFakeDNS {
@@ -63,13 +63,13 @@ func (a *Api) PolicyList(w http.ResponseWriter, r *http.Request) {
 
 // 返回已启用策略的 ID-名称列表（供用户/组编辑下拉选择）
 func (a *Api) PolicyNames(w http.ResponseWriter, r *http.Request) {
-	names := a.Policies.GetPolicyNames()
+	names := a.DB.Policies.GetPolicyNames()
 	listResp(w, len(names), 0, names)
 }
 
 // 返回全部策略的 ID-名称列表（含停用，供管理列表筛选使用）
 func (a *Api) AllPolicyNames(w http.ResponseWriter, r *http.Request) {
-	names := a.Policies.GetAllPolicyNames()
+	names := a.DB.Policies.GetAllPolicyNames()
 	listResp(w, len(names), 0, names)
 }
 
@@ -79,7 +79,7 @@ func (a *Api) PolicyDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := a.Policies.GetByID(id)
+	data, err := a.DB.Policies.GetByID(id)
 	detailResp(w, data, err, "Id错误")
 }
 
@@ -93,7 +93,7 @@ func (a *Api) PolicySet(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("策略管理", v.Name, "创建/修改了策略", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", v.Name, "创建/修改了策略", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -105,27 +105,27 @@ func (a *Api) PolicyDel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 检查是否被用户组引用
-	groupCount := a.Groups.CountByPolicy(id)
+	groupCount := a.DB.Groups.CountByPolicy(id)
 	if groupCount > 0 {
 		RespError(w, RespParamErr, "该策略被 "+strconv.Itoa(groupCount)+" 个用户组引用，无法删除")
 		return
 	}
 
 	// 检查是否被用户引用
-	userCount := a.Users.CountByPolicy(id)
+	userCount := a.DB.Users.CountByPolicy(id)
 	if userCount > 0 {
 		RespError(w, RespParamErr, "该策略被 "+strconv.Itoa(userCount)+" 个用户引用，无法删除")
 		return
 	}
 
 	p := &dbdata.Policy{}
-	a.Policies.FindByID(id, p)
+	a.DB.Policies.FindByID(id, p)
 
 	if err := a.Service.DeletePolicy(id); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("策略管理", p.Name, "删除了策略", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", p.Name, "删除了策略", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -137,7 +137,7 @@ func (a *Api) PolicyCopy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var orig dbdata.Policy
-	err := a.Policies.FindByID(id, &orig)
+	err := a.DB.Policies.FindByID(id, &orig)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -153,7 +153,7 @@ func (a *Api) PolicyCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("策略管理", orig.Name, "复制了策略→"+copy.Name, r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", orig.Name, "复制了策略→"+copy.Name, r.RemoteAddr)
 	RespSuccess(w, copy)
 }
 
@@ -176,7 +176,7 @@ func (a *Api) PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := a.Policies.GetByID(req.PolicyId)
+	p, err := a.DB.Policies.GetByID(req.PolicyId)
 	if err != nil {
 		RespError(w, RespParamErr, err.Error())
 		return
@@ -191,7 +191,7 @@ func (a *Api) PolicyApplyToGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("策略管理", p.Name, "将策略应用到"+strconv.Itoa(successCount)+"个用户组", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", p.Name, "将策略应用到"+strconv.Itoa(successCount)+"个用户组", r.RemoteAddr)
 	RespSuccess(w, "已成功应用到 "+strconv.Itoa(successCount)+" 个用户组")
 }
 
@@ -214,7 +214,7 @@ func (a *Api) PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := a.Policies.GetByID(req.PolicyId)
+	p, err := a.DB.Policies.GetByID(req.PolicyId)
 	if err != nil {
 		RespError(w, RespParamErr, err.Error())
 		return
@@ -229,7 +229,7 @@ func (a *Api) PolicyApplyToUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("策略管理", p.Name, "将策略应用到"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", p.Name, "将策略应用到"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)
 	RespSuccess(w, "已成功应用到 "+strconv.Itoa(successCount)+" 个用户")
 }
 
@@ -240,8 +240,8 @@ func (a *Api) PolicyUsedBy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups := a.Policies.UsedByGroups(id)
-	users := a.Policies.UsedByUsers(id)
+	groups := a.DB.Policies.UsedByGroups(id)
+	users := a.DB.Policies.UsedByUsers(id)
 
 	data := map[string]any{
 		"groups": groups,
@@ -269,7 +269,7 @@ func (a *Api) PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := a.Policies.GetByID(req.PolicyId)
+	p, err := a.DB.Policies.GetByID(req.PolicyId)
 	if err != nil {
 		RespError(w, RespParamErr, err.Error())
 		return
@@ -281,7 +281,7 @@ func (a *Api) PolicyRemoveFromGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("策略管理", p.Name, "将"+strconv.Itoa(successCount)+"个用户组移出策略", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", p.Name, "将"+strconv.Itoa(successCount)+"个用户组移出策略", r.RemoteAddr)
 	RespSuccess(w, "已成功移出 "+strconv.Itoa(successCount)+" 个用户组")
 }
 
@@ -304,7 +304,7 @@ func (a *Api) PolicyRemoveFromUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := a.Policies.GetByID(req.PolicyId)
+	p, err := a.DB.Policies.GetByID(req.PolicyId)
 	if err != nil {
 		RespError(w, RespParamErr, err.Error())
 		return
@@ -316,6 +316,6 @@ func (a *Api) PolicyRemoveFromUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("策略管理", p.Name, "将"+strconv.Itoa(successCount)+"个用户移出策略", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("策略管理", p.Name, "将"+strconv.Itoa(successCount)+"个用户移出策略", r.RemoteAddr)
 	RespSuccess(w, "已成功移出 "+strconv.Itoa(successCount)+" 个用户")
 }

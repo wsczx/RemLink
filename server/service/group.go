@@ -31,7 +31,7 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 		return err
 	}
 	if oldExisted && groupSessionFieldsChanged(&old, v) {
-		s.sessions.CloseGroupSessions(oldName, dbdata.UserLogoutAdmin)
+		s.sessionManager.CloseGroupSessions(oldName, dbdata.UserLogoutAdmin)
 	}
 
 	// 组配置变化后成员 Token 中固化的组信息可能过期，统一在 service 触发撤回
@@ -42,7 +42,7 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 	s.groups.InvalidateCertAuthCache()
 	if (old.ClientCidr != "" || old.ClientCidr6 != "") &&
 		(old.ClientCidr != v.ClientCidr || old.ClientCidr6 != v.ClientCidr6 || old.OutDev != v.OutDev) {
-		s.sessions.RemoveGroupNAT(old.ClientCidr, old.ClientCidr6, old.OutDev)
+		s.sessionManager.RemoveGroupNAT(old.ClientCidr, old.ClientCidr6, old.OutDev)
 	}
 	s.groups.SyncExternalUsersForOTP(v)
 	return nil
@@ -68,7 +68,7 @@ func (s *Service) DeleteGroup(g *dbdata.Group) error {
 		return err
 	}
 	s.groups.InvalidateCertAuthCache()
-	s.sessions.RemoveGroupNAT(g.ClientCidr, g.ClientCidr6, g.OutDev)
+	s.sessionManager.RemoveGroupNAT(g.ClientCidr, g.ClientCidr6, g.OutDev)
 	affected := usersInGroup(s.users, g.Name)
 	base.SafeGo(func() {
 		s.refreshUserAuth(affected, "用户组变更吊销持久化失败:")
@@ -79,7 +79,7 @@ func (s *Service) DeleteGroup(g *dbdata.Group) error {
 	return nil
 }
 
-func usersInGroup(users *dbdata.UserStore, group string) []string {
+func usersInGroup(users *dbdata.Users, group string) []string {
 	rows, err := users.InGroups([]string{group})
 	if err != nil {
 		base.Error("查询组成员失败:", group, err)

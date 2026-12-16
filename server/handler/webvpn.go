@@ -13,7 +13,7 @@ import (
 
 // 处理 WebVPN 子域请求，返回是否已消费该请求
 func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bool {
-	mgr := services.Webvpn
+	mgr := services.WebVPNManager
 	if base.GetCfg().WebVpnDomain == "" {
 		return false
 	}
@@ -57,7 +57,7 @@ func WebVpnHandler(services Services, w http.ResponseWriter, r *http.Request) bo
 	}
 
 	// 认证优先：已登录 WebVPN 会话用户直接放行
-	user, ok := services.Webvpn.CurrentUser(r)
+	user, ok := services.WebVPNManager.CurrentUser(r)
 	grantRedirect := r.URL.Query().Get(webvpnGrantQuery) != ""
 	if !ok || user == nil {
 		// 门户登录后下发的 webvpn_grant 一次性换取正式会话（并写入会话 cookie）

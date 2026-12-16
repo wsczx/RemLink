@@ -51,12 +51,12 @@ func (s *Service) ApplyUserChange(data *dbdata.User, pwdChanged bool) error {
 }
 
 func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged bool) error {
-	if s.usersCache != nil {
-		s.usersCache.Invalidate(data.Username)
+	if s.userCache != nil {
+		s.userCache.Invalidate(data.Username)
 	}
-	s.sessions.UpdateUserLimitTime(data.Username, data.LimitTime)
+	s.sessionManager.UpdateUserLimitTime(data.Username, data.LimitTime)
 	if data.Status != 1 {
-		s.sessions.CloseUserSessions(data.Username, dbdata.UserLogoutAdmin)
+		s.sessionManager.CloseUserSessions(data.Username, dbdata.UserLogoutAdmin)
 	}
 	if pwdChanged || groupsChanged || data.Status != 1 {
 		s.revokeUserTokens([]string{data.Username}, "用户口令/状态变更吊销持久化失败:")
@@ -66,21 +66,21 @@ func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged b
 
 // 单个删除：WebVPN 吊销同步落库（失败记录不阻断），JWT 与在线会话同步联动
 func (s *Service) revokeUser(user *dbdata.User) error {
-	if s.usersCache != nil {
-		s.usersCache.Invalidate(user.Username)
+	if s.userCache != nil {
+		s.userCache.Invalidate(user.Username)
 	}
 	s.revokeUserTokens([]string{user.Username}, "用户删除成功但会话吊销持久化失败:")
-	s.sessions.CloseUserSessions(user.Username, dbdata.UserLogoutAdmin)
+	s.sessionManager.CloseUserSessions(user.Username, dbdata.UserLogoutAdmin)
 	return nil
 }
 
 // 失效用户缓存
 func (s *Service) invalidateUserCache(usernames []string) {
-	if s.usersCache == nil || len(usernames) == 0 {
+	if s.userCache == nil || len(usernames) == 0 {
 		return
 	}
 	for _, username := range usernames {
-		s.usersCache.Invalidate(username)
+		s.userCache.Invalidate(username)
 	}
 }
 
@@ -89,7 +89,7 @@ func (s *Service) revokeUserTokens(usernames []string, reason string) {
 	if len(usernames) == 0 {
 		return
 	}
-	if err := s.tokens.RevokeSubjects(usernames); err != nil {
+	if err := s.tokenManager.RevokeSubjects(usernames); err != nil {
 		base.Error(reason, err)
 	}
 }
@@ -107,7 +107,7 @@ func (s *Service) RevokeDeletedUsers(usernames []string) {
 	}
 	s.refreshUserAuth(usernames, "批量删除用户后会话吊销持久化失败:")
 	for _, username := range usernames {
-		s.sessions.CloseUserSessions(username, dbdata.UserLogoutAdmin)
+		s.sessionManager.CloseUserSessions(username, dbdata.UserLogoutAdmin)
 	}
 }
 
@@ -172,6 +172,6 @@ func (s *Service) DeleteUsers(ids []int) (usernames []string, affected int, err 
 
 // 踢出用户全部会话
 func (s *Service) KickUser(username string) error {
-	_, err := s.tokens.RevokeSubject(username)
+	_, err := s.tokenManager.RevokeSubject(username)
 	return err
 }

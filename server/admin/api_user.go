@@ -37,11 +37,11 @@ func (a *Api) UserList(w http.ResponseWriter, r *http.Request) {
 	var args []any
 	if len(prefix) > 0 {
 		fuzzy := "%" + prefix + "%"
-		wheres = append(wheres, "(username LIKE ? OR nickname LIKE ? OR email LIKE ? OR "+dbdata.QuoteIdent("type")+" LIKE ?)")
+		wheres = append(wheres, "(username LIKE ? OR nickname LIKE ? OR email LIKE ? OR "+a.DB.Engine().QuoteIdent("type")+" LIKE ?)")
 		args = append(args, fuzzy, fuzzy, fuzzy, fuzzy)
 	}
 	if userType != "" {
-		wheres = append(wheres, dbdata.QuoteIdent("type")+" = ?")
+		wheres = append(wheres, a.DB.Engine().QuoteIdent("type")+" = ?")
 		args = append(args, userType)
 	}
 	if status != "" {
@@ -61,12 +61,12 @@ func (a *Api) UserList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if group != "" {
-		wheres = append(wheres, dbdata.QuoteIdent("groups")+" LIKE ? ESCAPE ?")
+		wheres = append(wheres, a.DB.Engine().QuoteIdent("groups")+" LIKE ? ESCAPE ?")
 		args = append(args, "%\""+utils.EscapeLike(group)+"\"%", "\\")
 	}
 
 	where := strings.Join(wheres, " AND ")
-	datas, count, err := a.Users.FindPage(page, pageSize, where, args...)
+	datas, count, err := a.DB.Users.FindPage(page, pageSize, where, args...)
 	if !checkPageError(w, err) {
 		return
 	}
@@ -98,7 +98,7 @@ func (a *Api) userListStats(wheres []string, args []any) (dbdata.UserStats, erro
 	if len(wheres) > 0 {
 		where = strings.Join(wheres, " AND ")
 	}
-	return a.Users.StatsWhere(where, args...)
+	return a.DB.Users.StatsWhere(where, args...)
 }
 
 func (a *Api) UserDetail(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +106,7 @@ func (a *Api) UserDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := a.Users.GetByID(id)
+	data, err := a.DB.Users.GetByID(id)
 	detailResp(w, data, err, "用户名错误")
 }
 
@@ -132,7 +132,7 @@ func (a *Api) UserSet(w http.ResponseWriter, r *http.Request) {
 	plainpwd, pwdChanged := change.PlainPwd, change.PwdChanged
 
 	// 审计日志
-	a.AdminLogs.AdminLog("用户管理", data.Username, "创建/修改了用户", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", data.Username, "创建/修改了用户", r.RemoteAddr)
 
 	// 发送邮件（邮件中包含明文密码）；仅在密码确实变更（新建或显式改密）时下发
 	if data.SendEmail && pwdChanged {
@@ -155,7 +155,7 @@ func (a *Api) UserDel(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "用户id错误")
 		return
 	}
-	a.AdminLogs.AdminLog("用户管理", user.Username, "删除了用户", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", user.Username, "删除了用户", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -178,7 +178,7 @@ func (a *Api) UserOtpQr(w http.ResponseWriter, r *http.Request) {
 
 func (a *Api) userOtpQr(uid int, b64 bool) (string, error) {
 	var user dbdata.User
-	err := a.Users.FindByID(uid, &user)
+	err := a.DB.Users.FindByID(uid, &user)
 	if err != nil {
 		return "", err
 	}
@@ -208,7 +208,7 @@ func (a *Api) UserOnline(w http.ResponseWriter, r *http.Request) {
 	search_text := r.FormValue("search_text")
 	show_sleeper := r.FormValue("show_sleeper")
 	showSleeper, _ := strconv.ParseBool(show_sleeper)
-	datas := a.Sessions.ListOnline(search_cate, search_text, showSleeper)
+	datas := a.SessionManager.ListOnline(search_cate, search_text, showSleeper)
 
 	data := map[string]any{
 		"count":     len(datas),
@@ -222,16 +222,16 @@ func (a *Api) UserOnline(w http.ResponseWriter, r *http.Request) {
 func (a *Api) UserOffline(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	token := r.FormValue("token")
-	a.AdminLogs.AdminLog("用户管理", token, "踢用户下线", r.RemoteAddr)
-	a.Sessions.CloseSess(token, dbdata.UserLogoutAdmin)
+	a.DB.AdminLogs.AdminLog("用户管理", token, "踢用户下线", r.RemoteAddr)
+	a.SessionManager.CloseSess(token, dbdata.UserLogoutAdmin)
 	RespSuccess(w, nil)
 }
 
 func (a *Api) UserReline(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	token := r.FormValue("token")
-	a.AdminLogs.AdminLog("用户管理", token, "断开用户连接", r.RemoteAddr)
-	a.Sessions.CloseCSess(token)
+	a.DB.AdminLogs.AdminLog("用户管理", token, "断开用户连接", r.RemoteAddr)
+	a.SessionManager.CloseCSess(token)
 	RespSuccess(w, nil)
 }
 
@@ -244,19 +244,19 @@ func (a *Api) UserResetTraffic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u := &dbdata.User{}
-	if err := a.Users.GetByUsername(username, u); err != nil {
+	if err := a.DB.Users.GetByUsername(username, u); err != nil {
 		RespError(w, RespParamErr, "用户不存在")
 		return
 	}
 
 	// 重置流量计数和重置时间
-	err := a.Users.ResetUserTraffic(username)
+	err := a.DB.Users.ResetUserTraffic(username)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
 
-	a.AdminLogs.AdminLog("用户管理", username, "重置流量配额", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", username, "重置流量配额", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -292,7 +292,7 @@ func (a *Api) UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-concurrencyLimiter }()
 
 			user := &dbdata.User{}
-			err := a.Users.FindByID(uid, user)
+			err := a.DB.Users.FindByID(uid, user)
 			if err != nil {
 				base.Error("批量发送邮件失败，获取用户信息错误:", uid, err)
 				mu.Lock()
@@ -316,7 +316,7 @@ func (a *Api) UserBatchSendEmail(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	msg := fmt.Sprintf("批量发送邮件完成，成功：%d，失败：%d", successCount, failCount)
-	a.AdminLogs.AdminLog("用户管理", "批量操作", "批量发送邮件(成功:"+strconv.Itoa(successCount)+",失败:"+strconv.Itoa(failCount)+")", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", "批量操作", "批量发送邮件(成功:"+strconv.Itoa(successCount)+",失败:"+strconv.Itoa(failCount)+")", r.RemoteAddr)
 
 	if successCount > 0 {
 		RespSuccess(w, msg)
@@ -355,7 +355,7 @@ func (a *Api) UserBatchDelete(w http.ResponseWriter, r *http.Request) {
 	// 列表里不在库中的（已删除/重复提交）计入跳过
 	skipCount = len(req.UserIds) - successCount
 
-	a.AdminLogs.AdminLog("用户管理", "批量操作", "批量删除了"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户管理", "批量操作", "批量删除了"+strconv.Itoa(successCount)+"个用户", r.RemoteAddr)
 
 	// 已删除（跳过）的用户不计入失败，避免整批被误报为“删除失败”
 	if successCount == 0 && failCount == 0 {
@@ -397,7 +397,7 @@ func (a *Api) userAccountMail(user *dbdata.User) error {
 </html>
 `
 	dataOther := &dbdata.SettingOther{}
-	err := a.Settings.Get(dataOther)
+	err := a.DB.Settings.Get(dataOther)
 	if err != nil {
 		base.Error(err)
 		return err
@@ -407,13 +407,13 @@ func (a *Api) userAccountMail(user *dbdata.User) error {
 	// token有效期3天
 	expiresAt := time.Now().Unix() + jwt.UserResetTTL
 	jwtData := map[string]any{"id": user.Id}
-	tokenString, err := a.Tokens.Issue(jwtData, expiresAt)
+	tokenString, err := a.TokenManager.Issue(jwtData, expiresAt)
 	if err != nil {
 		return err
 	}
 
 	setting := &dbdata.SettingOther{}
-	err = a.Settings.Get(setting)
+	err = a.DB.Settings.Get(setting)
 	if err != nil {
 		base.Error(err)
 		return err

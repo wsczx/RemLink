@@ -16,7 +16,7 @@ type SessionIndexer struct {
 	nodeIDMu        sync.RWMutex
 	nodeID          string
 	sessions        *session.SessionManager
-	nodeSessions    *dbdata.ClusterSessionStore
+	nodeSessions    *dbdata.ClusterSessions
 	configHash      atomic.Value
 	events          chan sessionEvent
 	configRevision  atomic.Int64
@@ -29,7 +29,7 @@ type sessionEvent struct {
 	closed bool
 }
 
-func NewSessionIndexer(nodeID string, sessions *session.SessionManager, nodeSessions *dbdata.ClusterSessionStore) *SessionIndexer {
+func NewSessionIndexer(nodeID string, sessions *session.SessionManager, nodeSessions *dbdata.ClusterSessions) *SessionIndexer {
 	if nodeSessions == nil {
 		panic("cluster session store unbound")
 	}

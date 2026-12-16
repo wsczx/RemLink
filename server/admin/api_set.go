@@ -32,13 +32,13 @@ var serverStartTime = time.Now()
 func (a *Api) SetHome(w http.ResponseWriter, r *http.Request) {
 	data := make(map[string]any)
 
-	sess := a.Sessions.ListOnline("", "", false)
+	sess := a.SessionManager.ListOnline("", "", false)
 
 	data["counts"] = map[string]int{
 		"online": len(sess),
-		"user":   a.Users.Count(),
-		"group":  a.Groups.Count(),
-		"ip_map": a.IpMaps.Count(),
+		"user":   a.DB.Users.Count(),
+		"group":  a.DB.Groups.Count(),
+		"ip_map": a.DB.IpMaps.Count(),
 	}
 
 	data["show_fakedns"] = base.GetCfg().ShowFakeDNS
@@ -108,8 +108,8 @@ func (a *Api) SetSystem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) SetSoft(w http.ResponseWriter, r *http.Request) {
-	data := base.ConfigMetaFor(a.ClusterConfigs.Merged())
-	if rev, hash, err := a.ClusterConfigs.Version(); err == nil {
+	data := base.ConfigMetaFor(a.DB.ClusterConfigs.Merged())
+	if rev, hash, err := a.DB.ClusterConfigs.Version(); err == nil {
 		w.Header().Set("X-Config-Revision", fmt.Sprint(rev))
 		w.Header().Set("X-Config-Hash", hash)
 	}
@@ -191,7 +191,7 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == "cluster_mode" {
-		if row, err := a.ClusterConfigs.Get(); err == nil && row != nil {
+		if row, err := a.DB.ClusterConfigs.Get(); err == nil && row != nil {
 			RespError(w, RespParamErr, "集群模式切换需要停机修改配置，不能在运行时关闭")
 			return
 		}
@@ -235,7 +235,7 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "集群模式下本机参数请在启动参数中配置")
 		return
 	}
-	result, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+	result, err := a.DB.SaveConfig(dbdata.ConfigSaveRequest{
 		Fields: map[string]any{req.Name: req.Data}, ExpectedRev: req.BaseRevision,
 		ExpectedHash: req.ConfigHash, NodeID: base.GetCfg().NodeID,
 		Name: req.Name, ApplyRuntime: true,
@@ -247,13 +247,13 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 	// 热加载：IP 白名单/黑名单变更时重新解析
 	switch req.Name {
 	case "ip_whitelist":
-		a.Locks.LoadIPList(auth.IPWhiteList, base.GetCfg().IPWhiteList)
+		a.LockManager.LoadIPList(auth.IPWhiteList, base.GetCfg().IPWhiteList)
 	case "ip_blacklist":
-		a.Locks.LoadIPList(auth.IPBlackList, base.GetCfg().IPBlackList)
+		a.LockManager.LoadIPList(auth.IPBlackList, base.GetCfg().IPBlackList)
 	case "show_sql":
-		dbdata.SetShowSQL(base.GetCfg().ShowSQL)
+		a.DB.Engine().SetShowSQL(base.GetCfg().ShowSQL)
 	}
-	a.AdminLogs.AdminLog("系统设置", req.Name, "修改了系统配置: "+req.Name+"="+formatConfigValue(req.Name, req.Data), r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", req.Name, "修改了系统配置: "+req.Name+"="+formatConfigValue(req.Name, req.Data), r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"restart":     result.Restart,
 		"revision":    result.Revision,
@@ -290,7 +290,7 @@ func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 	for name, value := range fields {
 		values[name] = value
 	}
-	result, err := dbdata.SaveConfig(dbdata.ConfigSaveRequest{
+	result, err := a.DB.SaveConfig(dbdata.ConfigSaveRequest{
 		Fields: values, ExpectedRev: req.BaseRevision, ExpectedHash: req.ConfigHash,
 		NodeID: base.GetCfg().NodeID, Name: "ipv4_config", ApplyRuntime: true,
 	})
@@ -299,7 +299,7 @@ func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("系统设置", "ipv4_config", "修改了 IPv4 网络配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "ipv4_config", "修改了 IPv4 网络配置", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"restart":     result.Restart,
 		"revision":    result.Revision,
@@ -308,12 +308,12 @@ func (a *Api) SetIPv4Config(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) SetProfile(w http.ResponseWriter, r *http.Request) {
-	profile, err := a.Settings.GetProfile()
+	profile, err := a.DB.Settings.GetProfile()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	hash, err := a.Settings.GetProfileHash()
+	hash, err := a.DB.Settings.GetProfileHash()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -333,16 +333,16 @@ func (a *Api) SetProfileEdit(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "profile内容不能为空")
 		return
 	}
-	if err := a.Settings.Save(&dbdata.SettingProfile{Content: req.Content}); err != nil {
+	if err := a.DB.Settings.Save(&dbdata.SettingProfile{Content: req.Content}); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	hash, err := a.Settings.GetProfileHash()
+	hash, err := a.DB.Settings.GetProfileHash()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", "Profile", "修改了Profile配置", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "Profile", "修改了Profile配置", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"hash": hash,
 	})
@@ -363,15 +363,15 @@ func (a *Api) SetRestart(w http.ResponseWriter, r *http.Request) {
 	restarting = true
 	restartMux.Unlock()
 
-	a.AdminLogs.AdminLog("系统设置", "系统重启", "触发了系统重启", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "系统重启", "触发了系统重启", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"message": "restart scheduled",
 	})
 	base.SafeGo(func() {
 		time.Sleep(time.Second)
 		// 重启前清理所有后端防火墙规则并关闭数据库
-		a.Sessions.CleanupAllNatRules()
-		a.Sessions.StopFakeDNS()
+		a.SessionManager.CleanupAllNatRules()
+		a.SessionManager.StopFakeDNS()
 		// 清理残留的 macvtap 网卡，防止重启后撞名
 		destroyLvtap()
 		if err := dbdata.Stop(); err != nil {
@@ -388,7 +388,7 @@ func (a *Api) SetRestart(w http.ResponseWriter, r *http.Request) {
 
 // 返回各表行数，供前端展示并决定排除哪些大表
 func (a *Api) SetDbTableSizes(w http.ResponseWriter, r *http.Request) {
-	sizes := a.Backups.GetTableSizes()
+	sizes := a.DB.Backups.GetTableSizes()
 	RespSuccess(w, sizes)
 }
 
@@ -410,7 +410,7 @@ func (a *Api) SetDbBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Type == "full" {
-		validNames := a.Backups.AllTableNames()
+		validNames := a.DB.Backups.AllTableNames()
 		validSet := make(map[string]bool, len(validNames))
 		for _, n := range validNames {
 			validSet[n] = true
@@ -423,18 +423,18 @@ func (a *Api) SetDbBackup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	filename, err := a.Backups.Exporter().Create(req.Type, req.IncludeTables)
+	filename, err := a.DB.Backups.Exporter().Create(req.Type, req.IncludeTables)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", filename, "创建了数据库备份", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", filename, "创建了数据库备份", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"filename": filename})
 }
 
 // 列出备份文件
 func (a *Api) SetDbBackups(w http.ResponseWriter, r *http.Request) {
-	list, err := a.Backups.ListBackups()
+	list, err := a.DB.Backups.ListBackups()
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -461,11 +461,11 @@ func (a *Api) SetDbRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.Backups.Restore(req.File); err != nil {
+	if err := a.DB.Backups.Restore(req.File); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", req.File, "从备份还原了数据库", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", req.File, "从备份还原了数据库", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"message":       "还原成功",
 		"needs_restart": true,
@@ -488,11 +488,11 @@ func (a *Api) SetDbBackupDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.Backups.DeleteBackup(req.File); err != nil {
+	if err := a.DB.Backups.DeleteBackup(req.File); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("系统设置", req.File, "删除了备份文件", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", req.File, "删除了备份文件", r.RemoteAddr)
 	RespSuccess(w, map[string]string{"message": "已删除"})
 }
 
@@ -535,7 +535,7 @@ func (a *Api) SetDbTestConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.AdminLogs.AdminLog("系统设置", "数据库切换", "测试了新数据库连接("+req.DbType+")", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "数据库切换", "测试了新数据库连接("+req.DbType+")", r.RemoteAddr)
 	RespSuccess(w, map[string]string{
 		"message": "连接测试成功",
 	})
@@ -597,7 +597,7 @@ func (a *Api) SetDbSwitch(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Migration {
 	case "backup_only":
-		filename, err := a.Backups.Exporter().Create("full", a.Backups.AllTableNames())
+		filename, err := a.DB.Backups.Exporter().Create("full", a.DB.Backups.AllTableNames())
 		if err != nil {
 			testEngine.Close()
 			cleanup()
@@ -608,7 +608,7 @@ func (a *Api) SetDbSwitch(w http.ResponseWriter, r *http.Request) {
 		base.Info("db switch: backup created", filename)
 
 	case "auto_migrate":
-		backupFilename, err := a.Backups.Exporter().Create("full", a.Backups.AllTableNames())
+		backupFilename, err := a.DB.Backups.Exporter().Create("full", a.DB.Backups.AllTableNames())
 		if err != nil {
 			testEngine.Close()
 			cleanup()
@@ -625,7 +625,7 @@ func (a *Api) SetDbSwitch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if err := a.Backups.NewImporter(testEngine).RestoreToEngine(backupFilename); err != nil {
+		if err := a.DB.Backups.NewImporter(testEngine).RestoreToEngine(backupFilename); err != nil {
 			testEngine.Close()
 			cleanup()
 			RespError(w, RespInternalErr, "数据迁移到新库失败: ", err)
@@ -640,21 +640,21 @@ func (a *Api) SetDbSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 写入 db.json（在备份/迁移完成之后）
-	if err := a.Backups.SaveDbConfig(req.DbType, req.DbSource); err != nil {
+	if err := a.DB.Backups.SaveDbConfig(req.DbType, req.DbSource); err != nil {
 		cleanup()
 		RespError(w, RespInternalErr, "写入 db.json 失败: ", err)
 		return
 	}
 
-	a.AdminLogs.AdminLog("系统设置", "数据库切换", "执行了数据库切换", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("系统设置", "数据库切换", "执行了数据库切换", r.RemoteAddr)
 	RespSuccess(w, map[string]any{
 		"message":       "数据库切换成功，即将重启",
 		"needs_restart": true,
 	})
 	base.SafeGo(func() {
 		time.Sleep(time.Second)
-		a.Sessions.CleanupAllNatRules()
-		a.Sessions.StopFakeDNS()
+		a.SessionManager.CleanupAllNatRules()
+		a.SessionManager.StopFakeDNS()
 		destroyLvtap()
 		if err := dbdata.Stop(); err != nil {
 			base.Warn("db stop before switch restart:", err)

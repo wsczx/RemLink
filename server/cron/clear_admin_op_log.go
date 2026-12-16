@@ -14,6 +14,6 @@ func (c *Cron) clearAdminOpLog() {
 	if lifeDay <= 0 {
 		return
 	}
-	affected, err := c.stores.AdminLogs.ClearAdminOpLog(getTimeAgo(lifeDay))
+	affected, err := c.tables.AdminLogs.ClearAdminOpLog(getTimeAgo(lifeDay))
 	base.Info("Cron ClearAdminOpLog: ", affected, err)
 }

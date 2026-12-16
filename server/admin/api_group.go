@@ -14,20 +14,20 @@ import (
 func (a *Api) GroupList(w http.ResponseWriter, r *http.Request) {
 	page, pageSize := parsePaging(r)
 
-	datas, count, err := a.Groups.FindPage(page, pageSize, "")
+	datas, count, err := a.DB.Groups.FindPage(page, pageSize, "")
 	if !checkPageError(w, err) {
 		return
 	}
 	// 统计卡片按"全量数据"聚合，不受分页影响
-	statActive := a.Groups.CountActive()
-	statWithPolicy := a.Groups.CountWithPolicy()
+	statActive := a.DB.Groups.CountActive()
+	statWithPolicy := a.DB.Groups.CountWithPolicy()
 	// 多因子认证需解析 AuthProfile，组表量小，仅拉组本身（不拉用户等大表）
 	var all []dbdata.Group
 	// 全量查询失败时统计按 0 计
-	_ = a.Groups.FindAll(&all)
+	_ = a.DB.Groups.FindAll(&all)
 	statWithAuth := 0
 	for _, g := range all {
-		if a.Groups.HasMultiAuth(g.AuthProfile) {
+		if a.DB.Groups.HasMultiAuth(g.AuthProfile) {
 			statWithAuth++
 		}
 	}
@@ -46,13 +46,13 @@ func (a *Api) GroupList(w http.ResponseWriter, r *http.Request) {
 
 // 返回所有用户组名称列表
 func (a *Api) GroupNames(w http.ResponseWriter, r *http.Request) {
-	names := a.Groups.GetGroupNames()
+	names := a.DB.Groups.GetGroupNames()
 	listResp(w, len(names), 0, names)
 }
 
 // 返回所有用户组的 ID-名称映射
 func (a *Api) GroupNamesIds(w http.ResponseWriter, r *http.Request) {
-	names := a.Groups.GetGroupNamesIds()
+	names := a.DB.Groups.GetGroupNamesIds()
 	listResp(w, len(names), 0, names)
 }
 
@@ -64,7 +64,7 @@ func (a *Api) GroupDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var data dbdata.Group
-	err := a.Groups.FindByID(id, &data)
+	err := a.DB.Groups.FindByID(id, &data)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -85,7 +85,7 @@ func (a *Api) GroupDetail(w http.ResponseWriter, r *http.Request) {
 	resp := GroupDetailResp{Group: data}
 	if data.PolicyId > 0 {
 		var policy dbdata.Policy
-		if err := a.Policies.FindByID(data.PolicyId, &policy); err == nil {
+		if err := a.DB.Policies.FindByID(data.PolicyId, &policy); err == nil {
 			resp.PolicyName = policy.Name
 		}
 	}
@@ -104,7 +104,7 @@ func (a *Api) GroupSet(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("用户组管理", v.Name, "创建/修改了用户组", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户组管理", v.Name, "创建/修改了用户组", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -114,7 +114,7 @@ func (a *Api) GroupDel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := a.Groups.GetByID(id)
+	g, err := a.DB.Groups.GetByID(id)
 	if err != nil {
 		RespError(w, RespParamErr, "Id错误")
 		return
@@ -123,7 +123,7 @@ func (a *Api) GroupDel(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.AdminLogs.AdminLog("用户组管理", g.Name, "删除了用户组", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户组管理", g.Name, "删除了用户组", r.RemoteAddr)
 	RespSuccess(w, nil)
 }
 
@@ -140,17 +140,17 @@ func (a *Api) GroupAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 接入防暴力破解：测试接口携带真实凭据，须受 LockManager 约束
-	if !a.Locks.Check(v.Name, r.RemoteAddr) {
+	if !a.LockManager.Check(v.Name, r.RemoteAddr) {
 		RespError(w, RespParamErr, "尝试次数过多，请稍后再试")
 		return
 	}
-	if err := a.Groups.VerifyAuth(v.Name, v.Pwd, v.AuthProfile); err != nil {
-		a.Locks.Fail(v.Name, r.RemoteAddr)
+	if err := a.DB.Groups.VerifyAuth(v.Name, v.Pwd, v.AuthProfile); err != nil {
+		a.LockManager.Fail(v.Name, r.RemoteAddr)
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.Locks.Success(v.Name, r.RemoteAddr)
-	a.AdminLogs.AdminLog("用户组管理", v.Name, "测试了用户组认证登录", r.RemoteAddr)
+	a.LockManager.Success(v.Name, r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户组管理", v.Name, "测试了用户组认证登录", r.RemoteAddr)
 	RespSuccess(w, "ok")
 }
 
@@ -169,7 +169,7 @@ func (a *Api) ProviderAuthLogin(w http.ResponseWriter, r *http.Request) {
 
 	// 获取 Provider
 	p := &dbdata.Provider{}
-	if err := a.Providers.GetByID(req.Id, p); err != nil {
+	if err := a.DB.Providers.GetByID(req.Id, p); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -196,17 +196,17 @@ func (a *Api) ProviderAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 接入防暴力破解：Provider 测试登录同样携带真实凭据
-	if !a.Locks.Check(req.Name, r.RemoteAddr) {
+	if !a.LockManager.Check(req.Name, r.RemoteAddr) {
 		RespError(w, RespParamErr, "尝试次数过多，请稍后再试")
 		return
 	}
-	if err := a.Groups.VerifyAuth(req.Name, req.Pwd, profileJSON); err != nil {
-		a.Locks.Fail(req.Name, r.RemoteAddr)
+	if err := a.DB.Groups.VerifyAuth(req.Name, req.Pwd, profileJSON); err != nil {
+		a.LockManager.Fail(req.Name, r.RemoteAddr)
 		RespError(w, RespInternalErr, err)
 		return
 	}
-	a.Locks.Success(req.Name, r.RemoteAddr)
-	a.AdminLogs.AdminLog("Provider管理", p.Name, "测试了Provider认证登录("+p.Type+")", r.RemoteAddr)
+	a.LockManager.Success(req.Name, r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("Provider管理", p.Name, "测试了Provider认证登录("+p.Type+")", r.RemoteAddr)
 	RespSuccess(w, "ok")
 }
 
@@ -224,7 +224,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 
 	// 获取 Provider
 	p := &dbdata.Provider{}
-	if err := a.Providers.GetByID(req.Id, p); err != nil {
+	if err := a.DB.Providers.GetByID(req.Id, p); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -234,7 +234,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	g := &dbdata.Group{}
-	if err := a.Groups.GetByName(req.GroupName, g); err != nil {
+	if err := a.DB.Groups.GetByName(req.GroupName, g); err != nil {
 		RespError(w, RespParamErr, "用户组不存在")
 		return
 	}
@@ -242,13 +242,13 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "用户组已停用")
 		return
 	}
-	if !a.Groups.UsesProvider(g, p.Name) {
+	if !a.DB.Groups.UsesProvider(g, p.Name) {
 		RespError(w, RespParamErr, "该用户组未引用此 Provider")
 		return
 	}
 
 	if p.Type == "ldap" {
-		authLdap, err := a.Groups.ResolveLdapConfig(g)
+		authLdap, err := a.DB.Groups.ResolveLdapConfig(g)
 		if err != nil {
 			RespError(w, RespInternalErr, err)
 			return
@@ -260,14 +260,14 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 				base.Info("LDAP用户同步成功")
 			}
 		})
-		a.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步LDAP用户", r.RemoteAddr)
+		a.DB.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步LDAP用户", r.RemoteAddr)
 		RespSuccess(w, "正在后台同步 LDAP 用户，请查看后台日志确认同步结果")
 		return
 	}
 
 	// wxwork
 	if p.Type == "wxwork" {
-		authWx, err := a.Groups.ResolveWxworkConfig(g)
+		authWx, err := a.DB.Groups.ResolveWxworkConfig(g)
 		if err != nil {
 			RespError(w, RespInternalErr, err)
 			return
@@ -277,14 +277,14 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 				base.Error("企微用户同步失败, 组:", g.Name, ", err:", err)
 			}
 		})
-		a.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步企微用户", r.RemoteAddr)
+		a.DB.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步企微用户", r.RemoteAddr)
 		RespSuccess(w, "正在后台同步企业微信用户，请查看后台日志确认同步结果")
 		return
 	}
 
 	// dingtalk
 	if p.Type == "dingtalk" {
-		authDt, err := a.Groups.ResolveDingtalkConfig(g)
+		authDt, err := a.DB.Groups.ResolveDingtalkConfig(g)
 		if err != nil {
 			RespError(w, RespInternalErr, err)
 			return
@@ -294,13 +294,13 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 				base.Error("钉钉用户同步失败, 组:", g.Name, ", err:", err)
 			}
 		})
-		a.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步钉钉用户", r.RemoteAddr)
+		a.DB.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步钉钉用户", r.RemoteAddr)
 		RespSuccess(w, "正在后台同步钉钉用户，请查看后台日志确认同步结果")
 		return
 	}
 
 	// feishu
-	authFs, err := a.Groups.ResolveFeishuConfig(g)
+	authFs, err := a.DB.Groups.ResolveFeishuConfig(g)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -310,7 +310,7 @@ func (a *Api) ProviderSyncUsers(w http.ResponseWriter, r *http.Request) {
 			base.Error("飞书用户同步失败, 组:", g.Name, ", err:", err)
 		}
 	})
-	a.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步飞书用户", r.RemoteAddr)
+	a.DB.AdminLogs.AdminLog("用户组管理", req.GroupName, "同步飞书用户", r.RemoteAddr)
 	RespSuccess(w, "正在后台同步飞书用户，请查看后台日志确认同步结果")
 }
 
@@ -324,7 +324,7 @@ func (a *Api) GroupCertCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	count, err := a.Certs.CountByGroupName(groupname)
+	count, err := a.DB.Certs.CountByGroupName(groupname)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -346,7 +346,7 @@ func (a *Api) GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := a.Groups.FindByName(groupname)
+	g, err := a.DB.Groups.FindByName(groupname)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			RespError(w, RespParamErr, "组不存在")
@@ -356,7 +356,7 @@ func (a *Api) GroupCertAuthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hasCertAuth := a.Groups.HasAuthType(g.AuthProfile, "cert")
+	hasCertAuth := a.DB.Groups.HasAuthType(g.AuthProfile, "cert")
 
 	RespSuccess(w, map[string]any{
 		"groupname":     groupname,
