@@ -17,6 +17,9 @@ func LinkDTLS(conn net.Conn, cSess *session.ConnSession) {
 		return
 	}
 
+	// 绑定首次握手的远端地址，防止 UDP 伪造注入
+	dSess.BindAddr(conn.RemoteAddr())
+
 	defer func() {
 		// 解析畸形报文等异常不应带崩整个进程
 		if err := recover(); err != nil {
@@ -84,6 +87,12 @@ type dtlsDecoder struct {
 
 func (d *dtlsDecoder) decode(pl *session.Payload, n int) bool {
 	sess, conn := d.sess, d.conn
+
+	// 校验 UDP 源地址是否与首次握手一致，防止伪造包注入
+	if !d.dSess.VerifyAddr(conn.RemoteAddr()) {
+		base.Warn("DTLS 源地址不匹配，拒绝处理:", sess.Username, "got:", conn.RemoteAddr())
+		return false
+	}
 
 	switch pl.Data[0] {
 	case 0x07: // KEEPALIVE

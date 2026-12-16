@@ -142,10 +142,11 @@ type ConnSession struct {
 }
 
 type DtlsSession struct {
-	isActive  int32
-	CloseChan chan struct{}
-	closeOnce sync.Once
-	IpAddr    net.IP
+	isActive     int32
+	CloseChan    chan struct{}
+	closeOnce    sync.Once
+	IpAddr       net.IP
+	boundAddr    net.Addr // 首次 DTLS 握手的远端地址，用于防伪造
 }
 
 type Session struct {
@@ -493,6 +494,21 @@ func (cs *ConnSession) NewDtlsConn() *DtlsSession {
 	cs.dSess.Store(dSess)
 	atomic.StoreInt32(&ds.isActive, -1)
 	return dSess
+}
+
+// 绑定 DTLS 远端地址（首次握手时调用）
+func (ds *DtlsSession) BindAddr(addr net.Addr) {
+	if ds.boundAddr == nil {
+		ds.boundAddr = addr
+	}
+}
+
+// 校验 DTLS 远端地址是否与首次握手一致
+func (ds *DtlsSession) VerifyAddr(addr net.Addr) bool {
+	if ds.boundAddr == nil {
+		return true // 未绑定则允许（兼容旧逻辑，首次握手会绑定）
+	}
+	return ds.boundAddr.String() == addr.String()
 }
 
 // 关闭dtls链接
