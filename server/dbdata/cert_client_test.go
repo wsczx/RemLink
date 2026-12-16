@@ -241,17 +241,18 @@ func TestClientCertConcurrency(t *testing.T) {
 		return successCount <= int32(maxDevices)
 	}, fmt.Sprintf("并发绑定成功的数量不应超过 MaxDevices，期望<= %d，实际 %d", maxDevices, successCount))
 
-	latestCert, _ := Certs.GetClientCert(username, group)
-	ast.Condition(func() bool {
-		return len(latestCert.DeviceId) <= maxDevices
-	},
-		fmt.Sprintf("数据库中绑定的设备数量不应超过最大值，期望<= %d，实际 %d", maxDevices, len(latestCert.DeviceId)))
+	latestCert, err := Certs.GetClientCert(username, group)
+	req.NoError(err)
+	ast.LessOrEqual(len(latestCert.DeviceId), maxDevices,
+		fmt.Sprintf("数据库中绑定的设备数量不应超过最大值，期望<= %d", maxDevices))
 
-	stopChan := make(chan bool)
+	stopChan := make(chan struct{})
+	stopped := make(chan struct{})
 	wg.Add(2)
 
 	go func() {
 		defer wg.Done()
+		defer close(stopped)
 		for {
 			select {
 			case <-stopChan:
@@ -265,18 +266,20 @@ func TestClientCertConcurrency(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		time.Sleep(100 * time.Millisecond)
+		close(stopChan)
+		<-stopped
 		currentCert, err := Certs.GetClientCert(username, group)
 		if err != nil {
 			t.Errorf("获取证书失败: %v", err)
 			return
 		}
 		_ = currentCert.Disable()
-		stopChan <- true
 	}()
 
 	wg.Wait()
 
-	finalCert, _ := Certs.GetClientCert(username, group)
+	finalCert, err := Certs.GetClientCert(username, group)
+	req.NoError(err)
 	ast.Equal(CertStatusDisabled, finalCert.GetStatus(), "证书应该已被禁用")
 	ast.False(Certs.ValidateClientCert(cert, "device-0"), "证书禁用后，验证不应通过")
 }
