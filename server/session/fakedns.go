@@ -798,6 +798,7 @@ func (m *FakeDNSManager) resolve(domain, upstreamDNS string, qType uint16) (stri
 	const maxRetries = 2
 	var lastErr error
 	for i := range maxRetries {
+		msg.Id = dns.Id()
 		realIP, ttl, err := m.queryDNS(msg, upstreamDNS)
 		if err == nil {
 			return realIP, ttl, nil
