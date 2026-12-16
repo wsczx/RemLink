@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -34,29 +35,26 @@ type Servers struct {
 }
 
 type Services struct {
-	AuthSvc      *auth.Service
-	AuditLog     *service.AuditLog
-	OTPQR        http.HandlerFunc
-	Tokens       *jwt.TokenManager
-	SyslogHub    *SyslogHub
-	AccessAudit  *tunnel.AccessAudit
-	Sessions     *session.SessionManager
-	Locks        *auth.LockManager
-	Webvpn       *webvpn.WebVPNManager
-	AuthSessions *AuthSessionManager
-	Tunnel       *tunnel.Tunnel
-	Tap          *tunnel.TapLink
-	DTLSLimiter  *tunnel.DTLSHandshakeLimiter
-	Portal       *PortalService
-	LinkAuth     *LinkAuthService
-	WebAuth      *WebAuthService
-	SSO          *SSOHandler
-	Service      *service.Service
-	Users        *dbdata.UserStore
-	Settings     *dbdata.SettingStore
-	Providers    *dbdata.ProviderStore
-	Certs        *dbdata.CertStore
-	Admin        *admin.Api
+	DB                 *dbdata.DB
+	AuthService        *auth.Service
+	AuditLog           *service.AuditLog
+	OTPQR              http.HandlerFunc
+	TokenManager       *jwt.TokenManager
+	SyslogHub          *SyslogHub
+	AccessAudit        *tunnel.AccessAudit
+	SessionManager     *session.SessionManager
+	LockManager        *auth.LockManager
+	WebVPNManager      *webvpn.WebVPNManager
+	AuthSessionManager *AuthSessionManager
+	Tunnel             *tunnel.Tunnel
+	Tap                *tunnel.TapLink
+	DTLSLimiter        *tunnel.DTLSHandshakeLimiter
+	Portal             *PortalService
+	LinkAuth           *LinkAuthService
+	WebAuth            *WebAuthService
+	SSO                *SSOHandler
+	Service            *service.Service
+	Admin              *admin.Api
 }
 
 // 优雅关闭全部监听服务，超时由 ctx 控制
@@ -75,9 +73,50 @@ func (s *Servers) Shutdown(ctx context.Context) {
 	}
 }
 
+func (s Services) validate() error {
+	missing := make([]string, 0, 8)
+	require := func(name string, ok bool) {
+		if !ok {
+			missing = append(missing, name)
+		}
+	}
+	require("DB", s.DB != nil)
+	require("DB.Users", s.DB != nil && s.DB.Users != nil)
+	require("DB.Settings", s.DB != nil && s.DB.Settings != nil)
+	require("DB.Providers", s.DB != nil && s.DB.Providers != nil)
+	require("DB.Certs", s.DB != nil && s.DB.Certs != nil)
+	require("DB.UserActLogs", s.DB != nil && s.DB.UserActLogs != nil)
+	require("AuthService", s.AuthService != nil)
+	require("AuditLog", s.AuditLog != nil)
+	require("TokenManager", s.TokenManager != nil)
+	require("OTPQR", s.OTPQR != nil)
+	require("SessionManager", s.SessionManager != nil)
+	require("LockManager", s.LockManager != nil)
+	require("AuthSessionManager", s.AuthSessionManager != nil)
+	require("WebVPNManager", s.WebVPNManager != nil)
+	require("AccessAudit", s.AccessAudit != nil)
+	require("SyslogHub", s.SyslogHub != nil)
+	require("Tunnel", s.Tunnel != nil)
+	require("Tap", s.Tap != nil)
+	require("DTLSLimiter", s.DTLSLimiter != nil)
+	require("Service", s.Service != nil)
+	require("Admin", s.Admin != nil)
+	require("Portal", s.Portal != nil)
+	require("WebAuth", s.WebAuth != nil)
+	require("LinkAuth", s.LinkAuth != nil)
+	require("SSO", s.SSO != nil)
+	if len(missing) > 0 {
+		return fmt.Errorf("handler 依赖未注入: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 // 初始化并启动所有服务组件：定时任务、认证会话、IP转发、管理后台等
 // 依赖由 App 构造并经 services 注入；前置条件不满足时返回 error
 func Start(ctx context.Context, services Services) (*Servers, error) {
+	if err := services.validate(); err != nil {
+		return nil, err
+	}
 	if started.Swap(true) {
 		return nil, errors.New("服务已启动")
 	}
@@ -100,27 +139,27 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 			_ = adminSrv.Close()
 		}
 		cancel()
-		services.Sessions.CloseAll()
+		services.SessionManager.CloseAll()
 		auditWg.Wait()
-		services.AuthSessions.Stop()
-		services.Locks.Stop()
-		services.Webvpn.Stop()
+		services.AuthSessionManager.Stop()
+		services.LockManager.Stop()
+		services.WebVPNManager.Stop()
 		tunnel.DestroyVtap()
-		services.Sessions.StopFakeDNS()
-		if fw := services.Sessions.Firewall().Instance(); fw != nil {
+		services.SessionManager.StopFakeDNS()
+		if fw := services.SessionManager.Firewall().Instance(); fw != nil {
 			fw.CleanupGlobal()
 		}
 		started.Store(false)
 		return nil, err
 	}
-	if err := session.Start(runCtx, services.Sessions); err != nil {
+	if err := session.Start(runCtx, services.SessionManager); err != nil {
 		return fail(err)
 	}
 
-	services.Locks.Init()                  // 初始化防爆破定时器和IP白名单
-	services.AuthSessions.Start()          // 启动认证会话管理器
-	services.Sessions.CleanupAllNatRules() // 清理所有防火墙残留规则
-	services.Webvpn.Start()                // 启动 WebVPN 子系统（吊销阈值加载 + 审计批处理）
+	services.LockManager.Init()                  // 初始化防爆破定时器和IP白名单
+	services.AuthSessionManager.Start()          // 启动认证会话管理器
+	services.SessionManager.CleanupAllNatRules() // 清理所有防火墙残留规则
+	services.WebVPNManager.Start()               // 启动 WebVPN 子系统（吊销阈值加载 + 审计批处理）
 
 	// 开启服务器转发
 	var err error
@@ -136,7 +175,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	var linkErr error
 	switch base.GetCfg().LinkMode {
 	case base.LinkModeTUN:
-		linkErr = tunnel.TestTun(services.Sessions.Firewall().Get())
+		linkErr = tunnel.TestTun(services.SessionManager.Firewall().Get())
 	case base.LinkModeTAP:
 		linkErr = services.Tap.CheckAndSetGateway()
 	case base.LinkModeMacvtap:
@@ -166,7 +205,7 @@ func Start(ctx context.Context, services Services) (*Servers, error) {
 	if err != nil {
 		return fail(err)
 	}
-	dtlsLn, err = tunnel.StartDTLS(runCtx, tunnel.DTLSServices{Sessions: services.Sessions, DTLSLimiter: services.DTLSLimiter})
+	dtlsLn, err = tunnel.StartDTLS(runCtx, tunnel.DTLSServices{Sessions: services.SessionManager, DTLSLimiter: services.DTLSLimiter})
 	if err != nil {
 		return fail(err)
 	}
@@ -182,15 +221,15 @@ func Stop(services Services) {
 		stopCtxCancel()
 		stopCtxCancel = nil
 	}
-	services.AuthSessions.Stop() // 停止认证会话管理器
-	services.Locks.Stop()        // 停止防暴力破解清理协程
-	services.Webvpn.Stop()       // 停止 WebVPN 子系统
-	services.Sessions.CloseAll() // 关闭 VPN 会话，完成流量结算与登出审计
-	auditWg.Wait()               // 等审计协程刷盘完成，避免写已关闭的库
-	tunnel.DestroyVtap()         // 销毁虚拟网卡
-	services.Sessions.StopFakeDNS()
+	services.AuthSessionManager.Stop() // 停止认证会话管理器
+	services.LockManager.Stop()        // 停止防暴力破解清理协程
+	services.WebVPNManager.Stop()      // 停止 WebVPN 子系统
+	services.SessionManager.CloseAll() // 关闭 VPN 会话，完成流量结算与登出审计
+	auditWg.Wait()                     // 等审计协程刷盘完成，避免写已关闭的库
+	tunnel.DestroyVtap()               // 销毁虚拟网卡
+	services.SessionManager.StopFakeDNS()
 	// 清理全局NAT规则
-	if fw := services.Sessions.Firewall().Instance(); fw != nil {
+	if fw := services.SessionManager.Firewall().Instance(); fw != nil {
 		fw.CleanupGlobal()
 	}
 }
