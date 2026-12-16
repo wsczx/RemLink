@@ -72,3 +72,21 @@ func FuzzPayloadFormatDecode(f *testing.F) {
 		}
 	})
 }
+
+func FuzzPayloadFormatDecompress(f *testing.F) {
+	f.Add([]byte{0x08, 0x00})
+	f.Add([]byte{'S', 'T', 'F', 1, 0, 2, 0x08, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > session.PayloadBufferSize {
+			data = data[:session.PayloadBufferSize]
+		}
+		pl := session.Payloads.GetPayload()
+		defer session.Payloads.PutPayload(pl)
+		copy(pl.Data, data)
+
+		for _, format := range []*PayloadFormat{cstpFormat, dtlsFormat} {
+			_, _ = format.Decompress(session.LzsgoCmp{}, pl, len(data))
+		}
+	})
+}

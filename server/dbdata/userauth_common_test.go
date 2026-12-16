@@ -258,3 +258,22 @@ func TestResolveExternalConfig_HasDB(t *testing.T) {
 		})
 	}
 }
+
+func TestSetUserKeepsOtpSecretWhenBlank(t *testing.T) {
+	assert := assert.New(t)
+	setupUserAuthTest(t)
+
+	g := &Group{Name: "otp-keep-group"}
+	assert.NoError(getDB().Insert(g))
+
+	u := &User{Username: "otp-keep-user", Groups: []string{g.Name}, OtpSecret: "old-secret"}
+	assert.NoError(Users.SetUser(u))
+	assert.NotEmpty(u.Id)
+
+	edited := &User{Id: u.Id, Username: u.Username, Groups: []string{g.Name}}
+	assert.NoError(Users.SetUser(edited))
+
+	got, err := Users.GetByID(u.Id)
+	assert.NoError(err)
+	assert.Equal("old-secret", got.OtpSecret)
+}

@@ -27,9 +27,17 @@ func (f *fakeSessionGroups) Get(name string) (SessionGroup, error) {
 	return g, nil
 }
 
-type fakeSessionPolicies struct{ settings *ConnSettings }
+type fakeSessionPolicies struct {
+	settings *ConnSettings
+	err      error
+}
 
-func (f *fakeSessionPolicies) Get(_, _ string) (*ConnSettings, error) { return f.settings, nil }
+func (f *fakeSessionPolicies) Get(_, _ string) (*ConnSettings, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.settings, nil
+}
 func (f *fakeSessionPolicies) QuotaExceeded(*ConnSettings) (bool, int64) {
 	return false, 0
 }

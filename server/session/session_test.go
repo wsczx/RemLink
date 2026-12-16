@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -91,6 +92,37 @@ func TestConnSession(t *testing.T) {
 	ast.Equal(0, len(cSess.PayloadIn))
 	ast.Equal(0, len(cSess.PayloadOutCstp))
 	ast.Equal(0, len(cSess.PayloadOutDtls))
+}
+
+func TestNewConnReleasesIPWhenPolicyLoadFails(t *testing.T) {
+	base.Test()
+	base.SetCfgForTest(&base.ServerConfig{
+		Ipv4CIDR:      "192.168.3.0/24",
+		Ipv4Gateway:   "192.168.3.1",
+		Ipv4Start:     "192.168.3.100",
+		Ipv4End:       "192.168.3.100",
+		MaxClient:     100,
+		MaxUserClient: 3,
+	})
+
+	src := testSources()
+	src.Groups.(*fakeSessionGroups).data["group1"] = SessionGroup{Id: 1, Name: "group1"}
+	policies := src.Policies.(*fakeSessionPolicies)
+	policies.err = errors.New("policy load failed")
+
+	m := NewSessionManager(src)
+	require.NoError(t, m.Pools().Init())
+	sess := m.Add(&Session{})
+	sess.Username = "user-test"
+	sess.Group = "group1"
+	sess.MacAddr = "00:15:5d:50:14:44"
+
+	require.Nil(t, sess.NewConn())
+
+	policies.err = nil
+	cSess := sess.NewConn()
+	require.NotNil(t, cSess, "策略失败后 IP 必须释放，否则单 IP 池无法重新分配")
+	cSess.Close()
 }
 
 func TestNewDtlsConnConcurrent(t *testing.T) {

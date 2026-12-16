@@ -28,7 +28,7 @@ func (s *batchUsersStub) GetMany(names []string) (map[string]SessionUser, error)
 func TestListOnlineUsesBatchUsers(t *testing.T) {
 	users := &batchUsersStub{}
 	m := NewSessionManager(&Sources{Users: users})
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		sess := &Session{
 			Username: fmt.Sprintf("user-%d", i),
 			Group:    "group",
