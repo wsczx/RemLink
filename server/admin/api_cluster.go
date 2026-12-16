@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -557,9 +558,7 @@ func clusterSessionMap(row dbdata.ClusterSession) map[string]any {
 	if row.Payload != "" {
 		var snap map[string]any
 		if json.Unmarshal([]byte(row.Payload), &snap) == nil {
-			for k, v := range snap {
-				dst[k] = v
-			}
+			maps.Copy(dst, snap)
 		}
 	}
 	fallback := map[string]any{

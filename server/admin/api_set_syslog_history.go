@@ -199,10 +199,7 @@ func (a *Api) SyslogHistoryList(w http.ResponseWriter, r *http.Request) {
 
 	responsePage := page
 	if lastPage {
-		responsePage = (total + pageSize - 1) / pageSize
-		if responsePage < 1 {
-			responsePage = 1
-		}
+		responsePage = max((total+pageSize-1)/pageSize, 1)
 	}
 	RespSuccess(w, map[string]any{
 		"count":     total,
