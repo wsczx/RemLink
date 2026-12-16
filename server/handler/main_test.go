@@ -3,6 +3,7 @@ package handler
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/dbdata"
@@ -11,11 +12,22 @@ import (
 	"github.com/wsczx/remlink/session"
 	"github.com/wsczx/remlink/tunnel"
 	"github.com/wsczx/remlink/webvpn"
+	"github.com/xlzd/gotp"
 )
+
+type fixtureOTPChecker struct{}
+
+func (fixtureOTPChecker) CheckOtp(_, otp, secret string) bool {
+	totp := gotp.NewDefaultTOTP(secret)
+	now := time.Now().Unix()
+	return totp.Verify(otp, now) ||
+		totp.Verify(otp, now-30) || totp.Verify(otp, now+30) ||
+		totp.Verify(otp, now-60) || totp.Verify(otp, now+60)
+}
 
 var testSvc *service.Service
 
-// 测试共享服务实例（生产代码已无全局，测试包内自建完整装配）
+// 测试共享服务实例
 var (
 	testSessions    *session.SessionManager
 	testAuthSession *AuthSessionManager
@@ -33,6 +45,9 @@ var (
 
 func TestMain(m *testing.M) {
 	auth.SetRegistry(auth.NewProviderRegistry())
+	auth.Registry.Register("otp", func() auth.Authenticator {
+		return auth.NewOTPAuth(nil, fixtureOTPChecker{}, nil)
+	})
 	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
 
