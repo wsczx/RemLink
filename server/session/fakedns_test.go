@@ -113,6 +113,44 @@ func bigEndianUint32(b []byte) uint32 {
 	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
 }
 
+func TestResolveUsesRandomDNSID(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	ids := make(chan uint16, 2)
+	srv := &dns.Server{
+		PacketConn: pc,
+		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
+			ids <- req.Id
+			resp := new(dns.Msg)
+			resp.SetReply(req)
+			rr, rrErr := dns.NewRR("example.test. 60 IN A 203.0.113.10")
+			if rrErr == nil {
+				resp.Answer = append(resp.Answer, rr)
+			}
+			_ = w.WriteMsg(resp)
+		}),
+	}
+	go func() { _ = srv.ActivateAndServe() }()
+	defer srv.Shutdown()
+
+	m := newTestManager(t)
+	ip, ttl, err := m.resolve("example.test", pc.LocalAddr().String(), dns.TypeA)
+	assert.NoError(t, err)
+	assert.Equal(t, "203.0.113.10", ip)
+	assert.Equal(t, uint32(60), ttl)
+	assert.NotZero(t, <-ids)
+}
+
+func FuzzDNSResponseUnpack(f *testing.F) {
+	f.Add([]byte{})
+	f.Add([]byte{0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var msg dns.Msg
+		_ = msg.Unpack(data)
+	})
+}
+
 func TestAcquireFakeIP_NewDomain(t *testing.T) {
 	m := newTestManager(t)
 	ip := m.AcquireFakeIP("example.com")
