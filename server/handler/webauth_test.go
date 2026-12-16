@@ -83,7 +83,7 @@ func TestWebAuthStart_Success(t *testing.T) {
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	err := dbdata.Policies.SetPolicy(pt)
+	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	assert.New(t).Nil(err)
 
 	g := &dbdata.Group{
@@ -92,7 +92,7 @@ func TestWebAuthStart_Success(t *testing.T) {
 		PolicyId:    pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}
-	err = dbdata.Groups.SetGroup(g)
+	err = dbtest.DB(t).Groups.SetGroup(g)
 	assert.New(t).Nil(err)
 
 	state := createWebAuthSession(t, "webauth-group")
@@ -168,7 +168,7 @@ func TestWebAuthSelectGroup_Success(t *testing.T) {
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	err := dbdata.Policies.SetPolicy(pt)
+	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
 	g := &dbdata.Group{
@@ -177,7 +177,7 @@ func TestWebAuthSelectGroup_Success(t *testing.T) {
 		PolicyId:    pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}
-	err = dbdata.Groups.SetGroup(g)
+	err = dbtest.DB(t).Groups.SetGroup(g)
 	ast.Nil(err)
 
 	state := createWebAuthSession(t, "select-group")
@@ -287,14 +287,14 @@ func TestWebAuthStepPhoneIgnoresRequestUsername(t *testing.T) {
 		Status:    1,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 	}
-	require.NoError(t, dbdata.Policies.SetPolicy(policy))
-	require.NoError(t, dbdata.Groups.SetGroup(&dbdata.Group{
+	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
+	require.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "sms-identity",
 		Status:      1,
 		PolicyId:    policy.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"sms"}]}`),
 	}))
-	require.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+	require.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: "phone-owner",
 		Status:   1,
 		Phone:    "13800000001",
@@ -424,20 +424,20 @@ func createWebAuthSessionWithCert(t *testing.T, groupName, certCN, certOU string
 // 且不应把证书 CN 写入响应（防用户名锁死）
 func TestWebAuthStart_CertGuardDisabled(t *testing.T) {
 	setupHandlerFixtures(t)
-	defer dbdata.Groups.InvalidateCertAuthCache()
+	defer dbtest.DB(t).Groups.InvalidateCertAuthCache()
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
 		c.EnableWebAuthGroupFilter = false
 	})
 
 	pt := &dbdata.Policy{Name: "plcy-guard", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
-	assert.New(t).Nil(dbdata.Policies.SetPolicy(pt))
-	assert.New(t).Nil(dbdata.Groups.SetGroup(&dbdata.Group{
+	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
+	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "guard-group", Status: 1, PolicyId: pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}))
-	dbdata.Groups.InvalidateCertAuthCache()
-	assert.False(t, dbdata.Groups.AnyGroupHasCertAuth(), "无 cert 组应返回 false")
+	dbtest.DB(t).Groups.InvalidateCertAuthCache()
+	assert.False(t, dbtest.DB(t).Groups.AnyGroupHasCertAuth(), "无 cert 组应返回 false")
 
 	state := createWebAuthSessionWithCert(t, "guard-group", "test", "guard-group")
 
@@ -458,7 +458,7 @@ func TestWebAuthStart_CertGuardDisabled(t *testing.T) {
 // 且清空临时写入的证书 CN
 func TestWebAuthStart_CertAutoAuthFallback(t *testing.T) {
 	setupHandlerFixtures(t)
-	defer dbdata.Groups.InvalidateCertAuthCache()
+	defer dbtest.DB(t).Groups.InvalidateCertAuthCache()
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableWebAuth = true
 		c.EnableWebAuthGroupFilter = false
@@ -467,14 +467,14 @@ func TestWebAuthStart_CertAutoAuthFallback(t *testing.T) {
 	// 建一个纯 cert 首步组（触发 AnyGroupHasCertAuth()==true 且 CertAutoAuth 返回 true），
 	// 但测试用的自签名证书未登记到签发记录 → 证书认证失败 → 验证回退与清空逻辑
 	pt := &dbdata.Policy{Name: "plcy-cfall", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
-	assert.New(t).Nil(dbdata.Policies.SetPolicy(pt))
-	assert.New(t).Nil(dbdata.Groups.SetGroup(&dbdata.Group{
+	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
+	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "cert-fallback", Status: 1, PolicyId: pt.Id,
 		// 纯 cert 首步组：CertAutoAuth 返回 true，但自签名证书未登记 → auto-login 失败回退
 		AuthProfile: json.RawMessage(`{"step":[{"type":"cert"}]}`),
 	}))
-	dbdata.Groups.InvalidateCertAuthCache()
-	assert.True(t, dbdata.Groups.AnyGroupHasCertAuth(), "含 cert 组应返回 true")
+	dbtest.DB(t).Groups.InvalidateCertAuthCache()
+	assert.True(t, dbtest.DB(t).Groups.AnyGroupHasCertAuth(), "含 cert 组应返回 true")
 
 	state := createWebAuthSessionWithCert(t, "cert-fallback", "test", "cert-fallback")
 
@@ -500,8 +500,8 @@ func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
 	})
 
 	pt := &dbdata.Policy{Name: "plcy-prefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
-	assert.New(t).Nil(dbdata.Policies.SetPolicy(pt))
-	assert.New(t).Nil(dbdata.Groups.SetGroup(&dbdata.Group{
+	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
+	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "prefill-group", Status: 1, PolicyId: pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}))
@@ -537,8 +537,8 @@ func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
 	})
 
 	pt := &dbdata.Policy{Name: "plcy-noprefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
-	assert.New(t).Nil(dbdata.Policies.SetPolicy(pt))
-	assert.New(t).Nil(dbdata.Groups.SetGroup(&dbdata.Group{
+	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
+	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "noprefill-group", Status: 1, PolicyId: pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}))
@@ -723,14 +723,14 @@ func TestWebAuthStepSyncsRequestCredentialsIntoContext(t *testing.T) {
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
 	pt := &dbdata.Policy{Name: "sync-cred-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	require.NoError(t, dbdata.Policies.SetPolicy(pt))
-	require.NoError(t, dbdata.Groups.SetGroup(&dbdata.Group{
+	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
+	require.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "sync-cred-group", Status: 1, PolicyId: pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}))
 	hash, err := utils.PasswordHash("TestPass@123")
 	require.NoError(t, err)
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{
 		Username: "sync-cred-user", Type: "local", Status: 1,
 		Groups: []string{"sync-cred-group"}, PinCode: hash,
 	}))

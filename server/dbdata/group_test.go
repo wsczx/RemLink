@@ -17,14 +17,14 @@ func TestGetGroupNames(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	err := Providers.Set(&Provider{
+	err := testDB(t).Providers.Set(&Provider{
 		Name:   "test-radius",
 		Type:   "radius",
 		Status: 1,
 		Config: security.EncryptedJSON[json.RawMessage]{Data: json.RawMessage(`{"addr":"192.168.8.12:1044","secret":"43214132"}`)},
 	})
 	ast.Nil(err)
-	err = Providers.Set(&Provider{
+	err = testDB(t).Providers.Set(&Provider{
 		Name:   "test-ldap",
 		Type:   "ldap",
 		Status: 1,
@@ -37,23 +37,23 @@ func TestGetGroupNames(t *testing.T) {
 		ClientDns: []ValData{{Val: "114.114.114.114"}},
 		Status:    1,
 	}
-	err = Policies.SetPolicy(defaultPolicy)
+	err = testDB(t).Policies.SetPolicy(defaultPolicy)
 	ast.Nil(err)
 	pid := defaultPolicy.Id
 
 	g1 := Group{Name: "g1", PolicyId: pid}
-	err = Groups.SetGroup(&g1)
+	err = testDB(t).Groups.SetGroup(&g1)
 	ast.Nil(err)
 	g2 := Group{Name: "g2", PolicyId: pid}
-	err = Groups.SetGroup(&g2)
+	err = testDB(t).Groups.SetGroup(&g2)
 	ast.Nil(err)
 	g3 := Group{Name: "g3", PolicyId: pid}
-	err = Groups.SetGroup(&g3)
+	err = testDB(t).Groups.SetGroup(&g3)
 	ast.Nil(err)
 
 	g4 := Group{Name: "g4", PolicyId: pid,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"radius","provider":"test-radius"}]}`)}
-	err = Groups.SetGroup(&g4)
+	err = testDB(t).Groups.SetGroup(&g4)
 	ast.Nil(err)
 
 	p5 := &Policy{
@@ -63,10 +63,10 @@ func TestGetGroupNames(t *testing.T) {
 		DsIncludeDomains: "baidu.com,163.com",
 		Status:           1,
 	}
-	err = Policies.SetPolicy(p5)
+	err = testDB(t).Policies.SetPolicy(p5)
 	ast.Nil(err)
 	g5 := Group{Name: "g5", PolicyId: p5.Id}
-	err = Groups.SetGroup(&g5)
+	err = testDB(t).Groups.SetGroup(&g5)
 	ast.Nil(err)
 
 	p6 := &Policy{
@@ -75,24 +75,24 @@ func TestGetGroupNames(t *testing.T) {
 		DsExcludeDomains: "com.cn,qq.com",
 		Status:           1,
 	}
-	err = Policies.SetPolicy(p6)
+	err = testDB(t).Policies.SetPolicy(p6)
 	ast.Nil(err)
 	g6 := Group{Name: "g6", PolicyId: p6.Id}
-	err = Groups.SetGroup(&g6)
+	err = testDB(t).Groups.SetGroup(&g6)
 	ast.Nil(err)
 
 	g7 := Group{Name: "g7", PolicyId: pid,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"ldap","provider":"test-ldap"}]}`)}
-	err = Groups.SetGroup(&g7)
+	err = testDB(t).Groups.SetGroup(&g7)
 	ast.Nil(err)
 
 	gAll := []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"}
-	gs := Groups.GetGroupNames()
+	gs := testDB(t).Groups.GetGroupNames()
 	for _, v := range gs {
 		ast.Equal(true, slices.Contains(gAll, v))
 	}
 
-	gni := Groups.GetGroupNamesIds()
+	gni := testDB(t).Groups.GetGroupNamesIds()
 	for _, v := range gni {
 		ast.NotEqual(0, v.Id)
 		ast.Equal(true, slices.Contains(gAll, v.Name))
@@ -106,18 +106,18 @@ func TestGetGroupNamesNormal_Hidden(t *testing.T) {
 	defer closeIpdata()
 
 	pt := &Policy{Name: "hidden-test-policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}
-	ast.Nil(Policies.SetPolicy(pt))
+	ast.Nil(testDB(t).Policies.SetPolicy(pt))
 
 	vis := &Group{Name: "hidden-vis", Status: 1, PolicyId: pt.Id}
-	ast.Nil(Groups.SetGroup(vis))
+	ast.Nil(testDB(t).Groups.SetGroup(vis))
 	hid := &Group{Name: "hidden-hid", Status: 1, PolicyId: pt.Id, Hidden: 1}
-	ast.Nil(Groups.SetGroup(hid))
+	ast.Nil(testDB(t).Groups.SetGroup(hid))
 
-	normal := Groups.GetGroupNamesNormal()
+	normal := testDB(t).Groups.GetGroupNamesNormal()
 	ast.True(slices.Contains(normal, "hidden-vis"), "可见组应出现在 GetGroupNamesNormal")
 	ast.False(slices.Contains(normal, "hidden-hid"), "隐藏组不应出现在 GetGroupNamesNormal")
 
-	all := Groups.GetGroupNames()
+	all := testDB(t).Groups.GetGroupNames()
 	ast.True(slices.Contains(all, "hidden-hid"), "隐藏组仍应被 GetGroupNames 列出(后台可用)")
 }
 
@@ -125,59 +125,59 @@ func TestGetGroupNamesNormal_Hidden(t *testing.T) {
 func TestAnyGroupHasCertAuth(t *testing.T) {
 	t.Run("有cert组返回true", func(t *testing.T) {
 		ast := assert.New(t)
-		defer Groups.InvalidateCertAuthCache()
 		preIpData(t)
 		defer closeIpdata()
+		defer testDB(t).Groups.InvalidateCertAuthCache()
 
 		pt := &Policy{Name: "cert-auth-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
-		ast.Nil(Policies.SetPolicy(pt))
-		ast.Nil(Groups.SetGroup(&Group{Name: "cert-yes", Status: 1, PolicyId: pt.Id,
+		ast.Nil(testDB(t).Policies.SetPolicy(pt))
+		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-yes", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"cert"},{"type":"local"}]}`)}))
-		Groups.InvalidateCertAuthCache()
-		ast.True(Groups.AnyGroupHasCertAuth(), "含 cert 组应返回 true")
+		testDB(t).Groups.InvalidateCertAuthCache()
+		ast.True(testDB(t).Groups.AnyGroupHasCertAuth(), "含 cert 组应返回 true")
 	})
 
 	t.Run("无cert组返回false", func(t *testing.T) {
 		ast := assert.New(t)
-		defer Groups.InvalidateCertAuthCache()
 		preIpData(t)
 		defer closeIpdata()
+		defer testDB(t).Groups.InvalidateCertAuthCache()
 
 		pt := &Policy{Name: "cert-auth-none", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
-		ast.Nil(Policies.SetPolicy(pt))
-		ast.Nil(Groups.SetGroup(&Group{Name: "cert-no", Status: 1, PolicyId: pt.Id,
+		ast.Nil(testDB(t).Policies.SetPolicy(pt))
+		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-no", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`)}))
-		Groups.InvalidateCertAuthCache()
-		ast.False(Groups.AnyGroupHasCertAuth(), "无 cert 组应返回 false")
+		testDB(t).Groups.InvalidateCertAuthCache()
+		ast.False(testDB(t).Groups.AnyGroupHasCertAuth(), "无 cert 组应返回 false")
 	})
 }
 
 func TestInvalidateCertAuthCache(t *testing.T) {
 	t.Run("失效后反映最新配置", func(t *testing.T) {
 		ast := assert.New(t)
-		defer Groups.InvalidateCertAuthCache()
 		preIpData(t)
 		defer closeIpdata()
+		defer testDB(t).Groups.InvalidateCertAuthCache()
 
 		pt := &Policy{Name: "cert-inv-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
-		ast.Nil(Policies.SetPolicy(pt))
-		ast.Nil(Groups.SetGroup(&Group{Name: "cert-inv", Status: 1, PolicyId: pt.Id,
+		ast.Nil(testDB(t).Policies.SetPolicy(pt))
+		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-inv", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"cert"}]}`)}))
 		_ = pt.Id
-		Groups.InvalidateCertAuthCache()
-		ast.True(Groups.AnyGroupHasCertAuth(), "有 cert 组应返回 true")
+		testDB(t).Groups.InvalidateCertAuthCache()
+		ast.True(testDB(t).Groups.AnyGroupHasCertAuth(), "有 cert 组应返回 true")
 	})
 
 	t.Run("并发失效安全", func(t *testing.T) {
 		ast := assert.New(t)
-		defer Groups.InvalidateCertAuthCache()
+		defer testDB(t).Groups.InvalidateCertAuthCache()
 
 		for range 50 {
-			go Groups.InvalidateCertAuthCache()
+			go testDB(t).Groups.InvalidateCertAuthCache()
 		}
-		Groups.InvalidateCertAuthCache()
+		testDB(t).Groups.InvalidateCertAuthCache()
 
-		v := Groups.AnyGroupHasCertAuth()
+		v := testDB(t).Groups.AnyGroupHasCertAuth()
 		ast.True(v || !v, "并发失效后调用不应 panic")
 	})
 }
@@ -185,11 +185,11 @@ func TestInvalidateCertAuthCache(t *testing.T) {
 func TestHasAuthType(t *testing.T) {
 	ast := assert.New(t)
 
-	ast.True(Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"cert"},{"type":"local"}]}`), "cert"))
-	ast.True(Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"local"}]}`), "local"))
-	ast.False(Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"local"}]}`), "cert"))
-	ast.False(Groups.HasAuthType(json.RawMessage(`not-json`), "cert"))
-	ast.False(Groups.HasAuthType(nil, "cert"))
+	ast.True(testDB(t).Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"cert"},{"type":"local"}]}`), "cert"))
+	ast.True(testDB(t).Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"local"}]}`), "local"))
+	ast.False(testDB(t).Groups.HasAuthType(json.RawMessage(`{"step":[{"type":"local"}]}`), "cert"))
+	ast.False(testDB(t).Groups.HasAuthType(json.RawMessage(`not-json`), "cert"))
+	ast.False(testDB(t).Groups.HasAuthType(nil, "cert"))
 }
 
 // 覆盖 IPv4/IPv6 网段的相交、包含和版本不匹配场景
@@ -247,7 +247,7 @@ func TestCheckCidrOverlap(t *testing.T) {
 	}
 
 	setGlobal("10.8.0.0/24", "")
-	g := &Group{db: getDB(), Name: "g1"}
+	g := &Group{db: getEngine(), Name: "g1"}
 	mustOverlap("10.8.0.128/25", g, false)
 
 	mustOK("192.168.100.0/24", g, false)
@@ -256,19 +256,19 @@ func TestCheckCidrOverlap(t *testing.T) {
 	mustOverlap("127.1.2.0/24", g, false)
 
 	setGlobal("10.8.0.0/24", "")
-	ast.NoError(getDB().Insert(&Group{Name: "g2", ClientCidr: "172.16.0.0/24"}))
-	other := &Group{db: getDB(), Id: 0, Name: "g3"}
+	ast.NoError(testDB(t).Groups.Insert(&Group{Name: "g2", ClientCidr: "172.16.0.0/24"}))
+	other := &Group{db: getEngine(), Id: 0, Name: "g3"}
 	mustOverlap("172.16.0.128/25", other, false)
 	mustOK("172.17.0.0/24", other, false)
 
 	existing := &Group{Name: "g4", ClientCidr: "172.18.0.0/24"}
-	ast.NoError(getDB().Insert(existing))
-	self, err := Groups.FindByName("g4")
+	ast.NoError(testDB(t).Groups.Insert(existing))
+	self, err := testDB(t).Groups.FindByName("g4")
 	ast.NoError(err)
 	mustOK("172.18.0.0/24", self, false)
 
 	setGlobal("10.8.0.0/24", "fd00:1::/32")
-	g6 := &Group{db: getDB(), Name: "g6"}
+	g6 := &Group{db: getEngine(), Name: "g6"}
 	mustOverlap("fd00:1:0:1::/48", g6, true)
 	mustOverlap("::1/128", g6, true)
 	mustOK("fd00:2::/48", g6, true)
@@ -289,24 +289,24 @@ func TestCheckCidrOverlapMasterDev(t *testing.T) {
 	}
 
 	setGlobal("10.8.0.0/24", "", "lo")
-	g := &Group{db: getDB(), Name: "g_lo"}
+	g := &Group{db: getEngine(), Name: "g_lo"}
 	_, ipNet, err := net.ParseCIDR("127.1.2.0/24")
 	ast.NoError(err)
 	ast.Error(g.checkCidrOverlap(ipNet, false), "MasterDev=lo 应拦截与母网卡物理段重叠")
 
 	setGlobal("10.8.0.0/24", "", "")
-	g2 := &Group{db: getDB(), Name: "g_empty"}
+	g2 := &Group{db: getEngine(), Name: "g_empty"}
 	_, ipNet2, err := net.ParseCIDR("127.1.2.0/24")
 	ast.NoError(err)
 	ast.NoError(g2.checkCidrOverlap(ipNet2, false), "MasterDev 为空时不应拦截母网卡段")
 
 	setGlobal("10.8.0.0/24", "fd00:1::/32", "lo")
-	gv6 := &Group{db: getDB(), Name: "g_v6"}
+	gv6 := &Group{db: getEngine(), Name: "g_v6"}
 	_, v6Net, err := net.ParseCIDR("fd00:2::/48")
 	ast.NoError(err)
 	ast.NoError(gv6.checkCidrOverlap(v6Net, true), "v6 组网段不应误判")
 
-	gv4 := &Group{db: getDB(), Name: "g_v4"}
+	gv4 := &Group{db: getEngine(), Name: "g_v4"}
 	_, v4Net, err := net.ParseCIDR("192.168.200.0/24")
 	ast.NoError(err)
 	ast.NoError(gv4.checkCidrOverlap(v4Net, false), "v4 组网段不与 lo/v6 池重叠不应拦")

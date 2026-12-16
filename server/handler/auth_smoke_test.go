@@ -11,6 +11,7 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -19,11 +20,11 @@ import (
 func setupSmokeGroupUser(t *testing.T, group, username, password string) {
 	t.Helper()
 	pt := &dbdata.Policy{Name: group + "-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	if err := dbdata.Policies.SetPolicy(pt); err != nil {
+	if err := dbtest.DB(t).Policies.SetPolicy(pt); err != nil {
 		t.Fatalf("SetPolicy: %v", err)
 	}
 	profile, _ := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}}})
-	if err := dbdata.Groups.SetGroup(&dbdata.Group{
+	if err := dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: group, Status: 1, PolicyId: pt.Id, AuthProfile: profile,
 	}); err != nil {
 		t.Fatalf("SetGroup: %v", err)
@@ -32,7 +33,7 @@ func setupSmokeGroupUser(t *testing.T, group, username, password string) {
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
-	if err := dbdata.Users.SetUser(&dbdata.User{
+	if err := dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1, PinCode: hashed,
 	}); err != nil {
 		t.Fatalf("SetUser: %v", err)
@@ -114,14 +115,14 @@ func TestSmoke_BreakpointResume(t *testing.T) {
 	const password = "SmokePass@123"
 
 	pt := &dbdata.Policy{Name: "smoke-otp-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	assert.NoError(t, dbdata.Policies.SetPolicy(pt))
+	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	profile, _ := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}, {Type: "otp"}}})
-	assert.NoError(t, dbdata.Groups.SetGroup(&dbdata.Group{
+	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: group, Status: 1, PolicyId: pt.Id, AuthProfile: profile,
 	}))
 	hashed, err := utils.PasswordHash(password)
 	assert.NoError(t, err)
-	assert.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+	assert.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		PinCode: hashed, OtpSecret: "JBSWY3DPEHPK3PXP",
 	}))

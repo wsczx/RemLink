@@ -8,6 +8,7 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -29,7 +30,7 @@ func TestSaveUser_NewGeneratesPassword(t *testing.T) {
 	ast.True(changed, "新建用户的随机口令应视为变更")
 	ast.Len(plain, 8, "默认口令长度应为 8")
 	var saved dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &saved))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &saved))
 	ast.True(utils.VerifyPassword(plain, saved.PinCode), "保存的口令应能校验通过")
 }
 
@@ -43,7 +44,7 @@ func TestSaveUser_EditKeepsExistingPassword(t *testing.T) {
 	ast.NoError(err)
 
 	var stored dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &stored))
 	edit := &dbdata.User{Id: u.Id, Username: u.Username, Status: 1, Groups: []string{group}}
 	plain, changed, err := testSvc.storeUser(edit)
 
@@ -108,7 +109,7 @@ func seedPolicy(t *testing.T, name string, status int8) int {
 		Name: name, Status: status,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 	}
-	if err := dbdata.Policies.SetPolicy(p); err != nil {
+	if err := dbtest.DB(t).Policies.SetPolicy(p); err != nil {
 		t.Fatal(err)
 	}
 	return p.Id
@@ -119,7 +120,7 @@ func seedUserGroup(t *testing.T, suffix string) string {
 	t.Helper()
 	name := "svc-user-group-" + suffix
 	policyID := seedPolicy(t, "svc-user-plcy-"+suffix, 1)
-	if err := dbdata.Groups.SetGroup(&dbdata.Group{Name: name, Status: 1, PolicyId: policyID}); err != nil {
+	if err := dbtest.DB(t).Groups.SetGroup(&dbdata.Group{Name: name, Status: 1, PolicyId: policyID}); err != nil {
 		t.Fatal(err)
 	}
 	return name
@@ -133,7 +134,7 @@ func seedAuthGroup(t *testing.T, name string, steps ...auth.AuthMethodConfig) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := dbdata.Groups.SetGroup(&dbdata.Group{
+	if err := dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: name, Status: 1, PolicyId: policyID, AuthProfile: profile,
 	}); err != nil {
 		t.Fatal(err)

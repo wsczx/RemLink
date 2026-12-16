@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 )
 
 func TestPolicyChanged(t *testing.T) {
@@ -33,10 +34,10 @@ func TestSavePolicyInvalidatesSessions(t *testing.T) {
 		Name: "p-invalidate", Status: 1, TrafficQuota: 100,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 	}
-	assert.NoError(t, dbdata.Policies.SetPolicy(pt))
+	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	g := &dbdata.Group{Name: "g-invalidate", Status: 1, PolicyId: pt.Id}
-	assert.NoError(t, dbdata.Groups.SetGroup(g))
-	assert.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(g))
+	assert.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: "u-invalidate", Groups: []string{"g-invalidate"}, PolicyId: pt.Id, Status: 1,
 	}))
 
@@ -44,20 +45,20 @@ func TestSavePolicyInvalidatesSessions(t *testing.T) {
 	assert.NoError(t, testSvc.SavePolicy(pt))
 
 	var g2 dbdata.Group
-	assert.NoError(t, dbdata.Groups.FindByID(g.Id, &g2))
+	assert.NoError(t, dbtest.DB(t).Groups.FindByID(g.Id, &g2))
 	assert.Equal(t, pt.Id, g2.PolicyId, "策略应已应用到组")
 
 	var u2 dbdata.User
-	assert.NoError(t, dbdata.Users.GetByUsername("u-invalidate", &u2))
+	assert.NoError(t, dbtest.DB(t).Users.GetByUsername("u-invalidate", &u2))
 	assert.Equal(t, pt.Id, u2.PolicyId, "策略应已应用到用户")
 
 	pt.Note = "only note"
 	assert.NoError(t, testSvc.SavePolicy(pt))
 
-	assert.NoError(t, dbdata.Groups.FindByID(g.Id, &g2))
+	assert.NoError(t, dbtest.DB(t).Groups.FindByID(g.Id, &g2))
 	assert.Equal(t, pt.Id, g2.PolicyId, "改备注不应改变策略关联")
 
-	assert.NoError(t, dbdata.Users.GetByUsername("u-invalidate", &u2))
+	assert.NoError(t, dbtest.DB(t).Users.GetByUsername("u-invalidate", &u2))
 	assert.Equal(t, pt.Id, u2.PolicyId, "改备注不应改变策略关联")
 }
 
@@ -68,14 +69,14 @@ func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
 	pB := &dbdata.Policy{Name: "p-personal-b", Status: 1, TrafficQuota: 200,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	assert.NoError(t, dbdata.Policies.SetPolicy(pA))
-	assert.NoError(t, dbdata.Policies.SetPolicy(pB))
+	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pA))
+	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pB))
 	g := &dbdata.Group{Name: "g-personal", Status: 1, PolicyId: pA.Id}
-	assert.NoError(t, dbdata.Groups.SetGroup(g))
-	assert.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(g))
+	assert.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: "u-personal-a", Groups: []string{"g-personal"}, PolicyId: pA.Id, Status: 1,
 	}))
-	assert.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+	assert.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: "u-personal-b", Groups: []string{"g-personal"}, PolicyId: pB.Id, Status: 1,
 	}))
 
@@ -84,24 +85,24 @@ func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 	assert.NoError(t, testSvc.SavePolicy(pA))
 
 	var g2 dbdata.Group
-	assert.NoError(t, dbdata.Groups.FindByID(g.Id, &g2))
+	assert.NoError(t, dbtest.DB(t).Groups.FindByID(g.Id, &g2))
 	assert.Equal(t, pA.Id, g2.PolicyId, "策略 A 应关联到组")
 }
 
 func TestApplyUserPolicy(t *testing.T) {
 	setupServiceTest(t)
 	pt := &dbdata.Policy{Name: "p-apply", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	assert.NoError(t, dbdata.Policies.SetPolicy(pt))
+	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	g := &dbdata.Group{Name: "g-apply", Status: 1, PolicyId: pt.Id}
-	assert.NoError(t, dbdata.Groups.SetGroup(g))
+	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(g))
 	for _, name := range []string{"u-apply-1", "u-apply-2"} {
-		assert.NoError(t, dbdata.Users.SetUser(&dbdata.User{
+		assert.NoError(t, dbtest.DB(t).Users.SetUser(&dbdata.User{
 			Username: name, Groups: []string{"g-apply"}, Status: 1,
 		}))
 	}
 
 	var all []dbdata.User
-	assert.NoError(t, dbdata.Users.FindAll(&all))
+	assert.NoError(t, dbtest.DB(t).Users.FindAll(&all))
 	var targetIDs []int
 	for _, u := range all {
 		if u.Username == "u-apply-1" {
@@ -113,7 +114,7 @@ func TestApplyUserPolicy(t *testing.T) {
 	assert.Equal(t, 1, count)
 
 	var u dbdata.User
-	assert.NoError(t, dbdata.Users.GetByUsername("u-apply-1", &u))
+	assert.NoError(t, dbtest.DB(t).Users.GetByUsername("u-apply-1", &u))
 	assert.Equal(t, pt.Id, u.PolicyId, "策略应已应用到用户")
 }
 

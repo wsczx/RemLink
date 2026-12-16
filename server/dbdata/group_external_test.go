@@ -2,12 +2,11 @@ package dbdata_test
 
 import (
 	"encoding/json"
-	"testing"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
+	"testing"
 )
 
 func TestSetGroupErrorMessages(t *testing.T) {
@@ -18,7 +17,7 @@ func TestSetGroupErrorMessages(t *testing.T) {
 	newPolicy := func(name string, status int8) int {
 		t.Helper()
 		p := &dbdata.Policy{Name: name, Status: status, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-		ast.NoError(dbdata.Policies.SetPolicy(p))
+		ast.NoError(dbtest.DB(t).Policies.SetPolicy(p))
 		return p.Id
 	}
 	enabledPolicy := newPolicy("group-validate-plcy", 1)
@@ -91,7 +90,7 @@ func TestSetGroupErrorMessages(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			g := valid()
 			c.mutate(g)
-			err := dbdata.Groups.SetGroup(g)
+			err := dbtest.DB(t).Groups.SetGroup(g)
 			if !assert.Error(t, err, "应被校验拒绝") {
 				return
 			}
@@ -106,13 +105,13 @@ func TestSetGroupDefaults(t *testing.T) {
 	ast := assert.New(t)
 
 	p := &dbdata.Policy{Name: "group-default-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	ast.NoError(dbdata.Policies.SetPolicy(p))
+	ast.NoError(dbtest.DB(t).Policies.SetPolicy(p))
 
 	g := &dbdata.Group{
 		Name: "group-default", Status: 1, PolicyId: p.Id,
 		SplitDns: []dbdata.ValData{{Val: "  a.example.com  "}, {Val: ""}},
 	}
-	ast.NoError(dbdata.Groups.SetGroup(g))
+	ast.NoError(dbtest.DB(t).Groups.SetGroup(g))
 	ast.JSONEq(`{"step":[{"type":"local"}]}`, string(g.AuthProfile), "未配置时应补本地口令认证")
 	if ast.Len(g.SplitDns, 1) {
 		ast.Equal("a.example.com", g.SplitDns[0].Val, "拆分域名应被 trim 并去空")

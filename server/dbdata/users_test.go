@@ -1,26 +1,159 @@
 package dbdata
 
 import (
+	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/pkg/utils"
 	"net/url"
 	"testing"
 )
+
+func TestRemoveGroupFromUsers(t *testing.T) {
+	ast := assert.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	u0 := User{Type: "local", Username: "rgf-u0", Groups: []string{"todelete", "keep0"}, Status: 1}
+	u1 := User{Type: "local", Username: "rgf-u1", Groups: []string{"keep1", "todelete"}, Status: 1}
+	u2 := User{Type: "local", Username: "rgf-u2", Groups: []string{"keep2", "todelete"}, Status: 1}
+	u3 := User{Type: "local", Username: "rgf-u3", Groups: []string{"other"}, Status: 1}
+	for _, u := range []*User{&u0, &u1, &u2, &u3} {
+		ast.Nil(testDB(t).Users.Insert(u))
+	}
+
+	ast.Nil(testDB(t).Users.RemoveGroupFromUsers("todelete"))
+
+	check := func(username string, want []string) {
+		var u User
+		ast.Nil(testDB(t).Users.GetByUsername(username, &u))
+		ast.Equal(want, u.Groups, username+" 的组关系应被正确清理")
+	}
+	check("rgf-u0", []string{"keep0"})
+	check("rgf-u1", []string{"keep1"})
+	check("rgf-u2", []string{"keep2"})
+	check("rgf-u3", []string{"other"})
+}
+
+// 唯一组被移除后 Groups 为空，delByID 回调据此删除用户而非留空组名残留
+func TestRemoveGroupFromUsers_LastGroup(t *testing.T) {
+	ast := assert.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	u := User{Type: "local", Username: "rgf-solo", Groups: []string{"todelete"}, Status: 1}
+	ast.Nil(testDB(t).Users.Insert(&u))
+
+	ast.Nil(testDB(t).Users.RemoveGroupFromUsers("todelete"))
+
+	var got User
+	ast.Nil(testDB(t).Users.GetByUsername("rgf-solo", &got))
+	ast.Empty(got.Groups, "唯一组被移除后 Groups 应为空")
+}
+
+func TestUserGroupFilterSQL(t *testing.T) {
+	preIpData(t)
+	ast := assert.New(t)
+
+	cases := []struct {
+		username string
+		groups   []string
+	}{
+		{"u-default", []string{"default"}},
+		{"u-dev", []string{"dev"}},
+		{"u-devops", []string{"devops"}},
+		{"u-both", []string{"default", "dev"}},
+		{"u-dev2", []string{"dev2"}},
+	}
+	for _, c := range cases {
+		u := &User{Username: c.username, Groups: c.groups, Status: 1}
+		ast.NoError(testDB(t).Users.Insert(u), "插入测试用户失败: "+c.username)
+	}
+
+	groupWhere := func(group string) (string, []any) {
+		return getEngine().QuoteIdent("groups") + " LIKE ? ESCAPE ?", []any{"%\"" + utils.EscapeLike(group) + "\"%", "\\"}
+	}
+
+	query := func(group string) []string {
+		where, args := groupWhere(group)
+		var users []User
+		ast.NoError(getEngine().FindWhere(&users, 0, 0, where, args...))
+		names := make([]string, 0, len(users))
+		for _, u := range users {
+			names = append(names, u.Username)
+		}
+		return names
+	}
+
+	ast.ElementsMatch([]string{"u-dev", "u-both"}, query("dev"), "dev 不得误中同名前缀的组")
+
+	ast.ElementsMatch([]string{"u-default", "u-both"}, query("default"))
+
+	ast.ElementsMatch([]string{"u-devops"}, query("devops"))
+	where, args := groupWhere("dev")
+	ast.Equal(2, getEngine().CountWhere(&User{}, where, args...), "计数应与查询结果一致")
+}
+
+func TestUserPagingSQL(t *testing.T) {
+	preIpData(t)
+	ast := assert.New(t)
+
+	const total = 25
+	for i := range total {
+		u := &User{Username: "pager-" + pad3(i), Groups: []string{"default"}, Status: 1}
+		ast.NoError(testDB(t).Users.Insert(u))
+	}
+
+	ast.Equal(total, getEngine().CountWhere(&User{}, "username LIKE ?", "pager-%"), "总数应正确")
+
+	seen := map[string]bool{}
+	pageSize := 10
+	for page := 1; page <= 3; page++ {
+		var users []User
+		ast.NoError(getEngine().FindWhere(&users, pageSize, page, "username LIKE ?", "pager-%"))
+		ast.LessOrEqual(len(users), pageSize)
+		for _, u := range users {
+			ast.False(seen[u.Username], "不应出现重复记录: "+u.Username)
+			seen[u.Username] = true
+		}
+	}
+	ast.Len(seen, total, "分页应完整覆盖全部记录")
+}
+
+func pad3(i int) string {
+	s := itoa(i)
+	for len(s) < 3 {
+		s = "0" + s
+	}
+	return s
+}
+
+func itoa(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	var b []byte
+	for i > 0 {
+		b = append([]byte{byte('0' + i%10)}, b...)
+		i /= 10
+	}
+	return string(b)
+}
 
 func TestUserActLogSessionSearchesByNickname(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
 	user := User{Username: "act_log_search_user", Nickname: "活动日志用户"}
-	if err := getDB().Insert(&user); err != nil {
+	if err := testDB(t).Users.Insert(&user); err != nil {
 		t.Fatal(err)
 	}
 	log := UserActLog{Username: user.Username}
-	if err := getDB().Insert(&log); err != nil {
+	if err := getEngine().Insert(&log); err != nil {
 		t.Fatal(err)
 	}
 
 	values := url.Values{}
 	values.Set("username", user.Nickname)
-	count, err := UserActLogIns.GetSession(values).Count(&UserActLog{})
+	_, count, err := testDB(t).UserActLogs.Search(values, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +326,7 @@ func TestParseUserAgent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if os_idx, client_idx, ver := UserActLogIns.ParseUserAgent(tt.args.userAgent); os_idx != tt.want.os_idx || client_idx != tt.want.client_idx || ver != tt.want.ver {
+			if os_idx, client_idx, ver := testDB(t).UserActLogs.ParseUserAgent(tt.args.userAgent); os_idx != tt.want.os_idx || client_idx != tt.want.client_idx || ver != tt.want.ver {
 				t.Errorf("ParseUserAgent() = %v, %v, %v, want %v, %v, %v", os_idx, client_idx, ver, tt.want.os_idx, tt.want.client_idx, tt.want.ver)
 			}
 		})

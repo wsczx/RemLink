@@ -1,12 +1,13 @@
 package dbdata
 
 import (
-	"path"
-	"testing"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"path"
+	"testing"
+	"xorm.io/xorm"
 )
 
 type testAuthStub struct {
@@ -32,17 +33,17 @@ func preIpData(t *testing.T) {
 		c.DbType = "sqlite3"
 		c.DbSource = tmpDb
 	})
-	ResetTestDB()
+	ResetTestEngine()
 	db, err := connectDatabase()
 	if err != nil {
 		t.Fatal(err)
 	}
-	SetTestDB(db)
+	SetTestEngine(db)
 }
 
 func closeIpdata() {
-	getDB().Engine().Close()
-	// DB 文件由 t.TempDir() 自动清理
+	getEngine().Engine().Close()
+	// 数据库文件由 t.TempDir() 自动清理
 }
 
 func TestDb(t *testing.T) {
@@ -51,8 +52,39 @@ func TestDb(t *testing.T) {
 	defer closeIpdata()
 
 	u := User{Username: "a"}
-	err := getDB().Insert(&u)
+	err := testDB(t).Users.Insert(&u)
 	ast.Nil(err)
 
 	ast.Equal(u.Id, 1)
+}
+
+func TestSetEngineSameInstanceKeepsLoadedConfigState(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	db := getEngine()
+	require.NotNil(t, db)
+
+	testDB(t).ClusterConfigs.SetApplied(42, "test-hash")
+	defer testDB(t).ClusterConfigs.SetApplied(0, "")
+
+	SetEngine(db)
+
+	rev, hash := testDB(t).ClusterConfigs.Applied()
+	assert.Equal(t, int64(42), rev)
+	assert.Equal(t, "test-hash", hash)
+}
+
+func TestSetEngineRejectsRuntimeRebind(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	original := getEngine()
+	e, err := xorm.NewEngine("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer e.Close()
+	replacement := NewEngine(e)
+
+	SetEngine(replacement)
+	assert.Same(t, original, getEngine())
 }

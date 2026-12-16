@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -60,7 +61,7 @@ func createPortalLoginSetup(t *testing.T, username, password, groupName string) 
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	err := dbdata.Policies.SetPolicy(pt)
+	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
 	g := &dbdata.Group{
@@ -69,7 +70,7 @@ func createPortalLoginSetup(t *testing.T, username, password, groupName string) 
 		PolicyId:    pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}
-	err = dbdata.Groups.SetGroup(g)
+	err = dbtest.DB(t).Groups.SetGroup(g)
 	ast.Nil(err)
 
 	hashedPwd, err := utils.PasswordHash(password)
@@ -81,7 +82,7 @@ func createPortalLoginSetup(t *testing.T, username, password, groupName string) 
 		Status:     1,
 		DisableOtp: true,
 	}
-	err = dbdata.Users.SetUser(u)
+	err = dbtest.DB(t).Users.SetUser(u)
 	ast.Nil(err)
 }
 
@@ -175,7 +176,7 @@ func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	_ = dbdata.Policies.SetPolicy(pt)
+	_ = dbtest.DB(t).Policies.SetPolicy(pt)
 
 	g := &dbdata.Group{
 		Name:        "default",
@@ -183,7 +184,7 @@ func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.
 		PolicyId:    pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}
-	_ = dbdata.Groups.SetGroup(g)
+	_ = dbtest.DB(t).Groups.SetGroup(g)
 
 	hashedPwd, err := utils.PasswordHash(password)
 	ast.Nil(err)
@@ -195,7 +196,7 @@ func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.
 		Status:     1,
 		DisableOtp: true,
 	}
-	err = dbdata.Users.SetUser(u)
+	err = dbtest.DB(t).Users.SetUser(u)
 	ast.Nil(err)
 
 	token, err := testSvc.IssuePortalToken(u)
@@ -349,8 +350,8 @@ func TestPortalChangePassword_ExternalUser(t *testing.T) {
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	_ = dbdata.Policies.SetPolicy(pt)
-	_ = dbdata.Groups.SetGroup(&dbdata.Group{
+	_ = dbtest.DB(t).Policies.SetPolicy(pt)
+	_ = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "default",
 		Status:      1,
 		PolicyId:    pt.Id,
@@ -364,7 +365,7 @@ func TestPortalChangePassword_ExternalUser(t *testing.T) {
 		Groups:   []string{"default"},
 		Status:   1,
 	}
-	err := dbdata.Users.SetUser(u)
+	err := dbtest.DB(t).Users.SetUser(u)
 	ast.Nil(err)
 
 	token, err := testSvc.IssuePortalToken(u)
@@ -439,7 +440,7 @@ func TestPortalResetPassword_Success(t *testing.T) {
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	err := dbdata.Policies.SetPolicy(pt)
+	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
 	g := &dbdata.Group{
@@ -448,7 +449,7 @@ func TestPortalResetPassword_Success(t *testing.T) {
 		PolicyId:    pt.Id,
 		AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`),
 	}
-	err = dbdata.Groups.SetGroup(g)
+	err = dbtest.DB(t).Groups.SetGroup(g)
 	ast.Nil(err)
 
 	hashedPwd, _ := utils.PasswordHash("oldpass123")
@@ -459,7 +460,7 @@ func TestPortalResetPassword_Success(t *testing.T) {
 		Status:     1,
 		DisableOtp: true,
 	}
-	err = dbdata.Users.SetUser(u)
+	err = dbtest.DB(t).Users.SetUser(u)
 	ast.Nil(err)
 
 	token, err := testTokens.Issue(map[string]any{
@@ -531,7 +532,7 @@ func TestPortalLogin_ForcePassword(t *testing.T) {
 
 	createPortalLoginSetup(t, "forceuser", "oldpass123", "default")
 	ast := assert.New(t)
-	err := dbdata.Users.SetForcePwd("forceuser", true)
+	err := dbtest.DB(t).Users.SetForcePwd("forceuser", true)
 	ast.Nil(err)
 
 	// 首次登录应返回 change_pwd 挑战（走管道 forcepwd 步骤）
@@ -574,8 +575,8 @@ func TestPortalLogin_OTP(t *testing.T) {
 	})
 
 	pt := &dbdata.Policy{Name: "plcy-otp", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
-	_ = dbdata.Policies.SetPolicy(pt)
-	_ = dbdata.Groups.SetGroup(&dbdata.Group{
+	_ = dbtest.DB(t).Policies.SetPolicy(pt)
+	_ = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "otpgrp",
 		Status:      1,
 		PolicyId:    pt.Id,
@@ -589,7 +590,7 @@ func TestPortalLogin_OTP(t *testing.T) {
 		Status:    1,
 		OtpSecret: "JBSWY3DPEHPK3PXP",
 	}
-	_ = dbdata.Users.SetUser(u)
+	_ = dbtest.DB(t).Users.SetUser(u)
 
 	ast := assert.New(t)
 	loginReq := httptest.NewRequest("POST", "/portal/login", strings.NewReader(`{"username":"otpuser","password":"oldpass123"}`))
