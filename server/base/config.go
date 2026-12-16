@@ -4,6 +4,7 @@ package base
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 
@@ -514,6 +515,35 @@ func ValidateConfigMetas() {
 				" (" + field.Type.Kind().String() + ")，会破坏 update 的无锁并发安全：请改用值类型或实现深拷贝")
 		}
 	}
+
+}
+
+func ValidateJwtSecret() error {
+	secret := GetCfg().JwtSecret
+	if len(secret) < 32 {
+		return fmt.Errorf("JWT 密钥长度不足，至少需要 32 字节，当前 %d 字节", len(secret))
+	}
+	if entropy := shannonEntropy(secret); entropy < 3.5 {
+		return fmt.Errorf("JWT 密钥熵值过低 (%.2f < 3.5)，请使用高随机性密钥", entropy)
+	}
+	return nil
+}
+
+func shannonEntropy(s string) float64 {
+	if s == "" {
+		return 0
+	}
+	freq := make(map[byte]int, len(s))
+	for i := range len(s) {
+		freq[s[i]]++
+	}
+	var entropy float64
+	l := float64(len(s))
+	for _, count := range freq {
+		p := float64(count) / l
+		entropy -= p * math.Log2(p)
+	}
+	return entropy
 }
 
 func buildFieldMeta(field reflect.StructField, index int) configFieldMeta {

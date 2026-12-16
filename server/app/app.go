@@ -85,6 +85,9 @@ func (a *App) SetDB(s *dbdata.DB) {
 }
 
 func (a *App) Start(ctx context.Context) error {
+	if err := base.ValidateJwtSecret(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.servers != nil {
