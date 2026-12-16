@@ -85,6 +85,11 @@ func (s *AppStore) ForUser(user *dbdata.User) ([]dbdata.WebVpnApp, error) {
 	return result, nil
 }
 
+// 判断用户是否有权访问应用
+func (s *AppStore) UserAllowed(app *dbdata.WebVpnApp, user *dbdata.User) bool {
+	return s.records.UserAllowed(app, user)
+}
+
 // 判断跨域来源是否在应用白名单内
 func (s *AppStore) CorsOriginAllowed(app *dbdata.WebVpnApp, origin string) bool {
 	if app == nil || !app.AllowCrossSite || origin == "" {

@@ -70,7 +70,7 @@ func newLinkAuthLog(cr *ClientRequest, remoteAddr string) *dbdata.UserActLog {
 		Status:          dbdata.UserAuthSuccess,
 		DeviceType:      cr.DeviceId.Type(),
 		PlatformVersion: cr.DeviceId.PlatformVersion,
-		Os:              dbdata.UserActLogIns.OSIdx(cr.DeviceId.OS()),
+		Os:              dbdata.OSIdx(cr.DeviceId.OS()),
 	}
 }
 

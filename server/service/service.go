@@ -28,19 +28,21 @@ type Service struct {
 	webvpnGrants WebVPNGrants
 	settings     *dbdata.SettingStore
 	policies     *dbdata.PolicyStore
+	providers    *dbdata.ProviderStore
 }
 
-type Stores struct {
-	Groups   *dbdata.GroupStore
-	Users    *dbdata.UserStore
-	WebVpn   *dbdata.WebVpnStore
-	Settings *dbdata.SettingStore
-	Policies *dbdata.PolicyStore
+type Tables struct {
+	Groups    *dbdata.GroupStore
+	Users     *dbdata.UserStore
+	WebVpn    *dbdata.WebVpnStore
+	Settings  *dbdata.SettingStore
+	Policies  *dbdata.PolicyStore
+	Providers *dbdata.ProviderStore
 }
 
-func New(authSvc *auth.Service, stores Stores, sessions *session.SessionManager, tokens *jwt.TokenManager, usersCache UserCache, webvpnGrants WebVPNGrants) *Service {
+func New(authSvc *auth.Service, stores Tables, sessions *session.SessionManager, tokens *jwt.TokenManager, usersCache UserCache, webvpnGrants WebVPNGrants) *Service {
 	if stores.Groups == nil || stores.Users == nil || stores.WebVpn == nil ||
-		stores.Settings == nil || stores.Policies == nil {
+		stores.Settings == nil || stores.Policies == nil || stores.Providers == nil {
 		panic("service stores unbound")
 	}
 	return &Service{
@@ -54,5 +56,6 @@ func New(authSvc *auth.Service, stores Stores, sessions *session.SessionManager,
 		webvpn:       stores.WebVpn,
 		settings:     stores.Settings,
 		policies:     stores.Policies,
+		providers:    stores.Providers,
 	}
 }

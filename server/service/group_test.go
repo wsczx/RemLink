@@ -25,12 +25,13 @@ func setupServiceTest(t *testing.T) {
 	dbtest.SetupDB(t)
 	db := dbtest.DB()
 	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db))
-	testAuthSvc = auth.NewService(dbdata.NewAuthSources(db))
-	testSvc = New(testAuthSvc, Stores{
+	stores := dbtest.NewStores(t)
+	testAuthSvc = auth.NewService(dbdata.NewAuthSources(stores))
+	testSvc = New(testAuthSvc, Tables{
 		Groups: dbdata.NewGroupStore(db), Users: dbdata.NewUserStore(db),
 		WebVpn: dbdata.NewWebVpnStore(db), Settings: dbdata.NewSettingStore(db),
-		Policies: dbdata.NewPolicyStore(db),
-	}, session.NewSessionManager(dbdata.NewSessionSources(db)), testTokens, nil, nil)
+		Policies: dbdata.NewPolicyStore(db), Providers: dbdata.NewProviderStore(db),
+	}, session.NewSessionManager(dbdata.NewSessionSources(stores)), testTokens, nil, nil)
 }
 
 // 填全组的独立 v4 网段配置（SetGroup 要求四项同时填写）

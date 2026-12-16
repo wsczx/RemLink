@@ -20,8 +20,10 @@ func TestSourcesBindToOwnDB(t *testing.T) {
 
 	db1, db2 := NewDB(e1), NewDB(e2)
 	original := getDB()
-	authSources := NewAuthSources(db1)
-	sessionSources := NewSessionSources(db1)
+	stores1 := NewStores(db1)
+	defer stores1.Release()
+	authSources := NewAuthSources(stores1)
+	sessionSources := NewSessionSources(stores1)
 
 	// 全局切到 db2，已构造的适配器仍应读 db1
 	SetTestDB(db2)
@@ -38,7 +40,9 @@ func TestSourcesBindToOwnDB(t *testing.T) {
 	assert.Same(t, db1, sessionSources.Metrics.(*SessionMetrics).stats.database())
 
 	// 适配器绑定独立数据库
-	fresh := NewAuthSources(db2)
+	stores2 := NewStores(db2)
+	defer stores2.Release()
+	fresh := NewAuthSources(stores2)
 	assert.Same(t, db2, fresh.Users.(*AuthUsers).users().database())
 	assert.Panics(t, func() { AuthUsers{}.users() })
 
@@ -63,7 +67,9 @@ var (
 func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
-	sources := NewSessionSources(getDB())
+	stores := NewStores(getDB())
+	defer stores.Release()
+	sources := NewSessionSources(stores)
 	sources.Metrics.Update(false, session.StatsSample{
 		At:        1,
 		Online:    "7",

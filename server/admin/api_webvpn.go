@@ -23,7 +23,7 @@ func (a *Api) WebVpnAppList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, pageSize := parsePaging(r)
 
-	datas, count, err := dbdata.WebVpn.AppList(pageSize, page, r.FormValue("name"))
+	datas, count, err := a.WebVpn.AppList(pageSize, page, r.FormValue("name"))
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -40,7 +40,7 @@ func (a *Api) WebVpnAppDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var data dbdata.WebVpnApp
-	if err := dbdata.WebVpn.GetApp(id, &data); err != nil {
+	if err := a.WebVpn.GetApp(id, &data); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -94,7 +94,7 @@ func (a *Api) WebVpnAppDel(w http.ResponseWriter, r *http.Request) {
 	id := req.Id
 
 	app := &dbdata.WebVpnApp{}
-	if err := dbdata.WebVpn.GetApp(id, app); err != nil {
+	if err := a.WebVpn.GetApp(id, app); err != nil {
 		RespError(w, RespInternalErr, err)
 		return
 	}
@@ -125,7 +125,7 @@ func (a *Api) WebVpnAuditList(w http.ResponseWriter, r *http.Request) {
 		search.Date = []string{d, end}
 	}
 
-	datas, count, err := dbdata.WebVpn.AuditList(pageSize, page, search)
+	datas, count, err := a.WebVpn.AuditList(pageSize, page, search)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
 		return
@@ -170,7 +170,7 @@ func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var datas []dbdata.WebVpnAudit
-	count, err := dbdata.WebVpn.AuditExportCount(search)
+	count, err := a.WebVpn.AuditExportCount(search)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return
@@ -183,7 +183,7 @@ func (a *Api) WebVpnAuditExport(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "你导出的数据量超过100万条，请调整搜索条件，再导出")
 		return
 	}
-	datas, err = dbdata.WebVpn.AuditExportList(search)
+	datas, err = a.WebVpn.AuditExportList(search)
 	if err != nil {
 		RespError(w, RespInternalErr, err)
 		return

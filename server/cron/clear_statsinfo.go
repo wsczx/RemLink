@@ -10,21 +10,21 @@ import (
 const siLifeDay = 30
 
 // 清理图表数据
-func ClearStatsInfo() {
-	_, timesUp := isClearTime()
+func (c *Cron) clearStatsInfo() {
+	_, timesUp := c.isClearTime()
 	if !timesUp {
 		return
 	}
 	ts := getTimeAgo(siLifeDay)
-	for _, item := range dbdata.StatsInfoIns.Actions {
-		affected, err := dbdata.StatsInfoIns.ClearStatsInfo(item, ts)
+	for _, item := range c.stores.StatsInfo.Actions {
+		affected, err := c.stores.StatsInfo.ClearStatsInfo(item, ts)
 		base.Info("Cron ClearStatsInfo  "+item+": ", affected, err)
 	}
 }
 
 // 判断是否到达清理时间
-func isClearTime() (int, bool) {
-	dataLog, err := dbdata.Settings.GetAuditLog()
+func (c *Cron) isClearTime() (int, bool) {
+	dataLog, err := c.stores.Settings.GetAuditLog()
 	if err != nil {
 		base.Error("Cron SettingGetLog: ", err)
 		return -1, false

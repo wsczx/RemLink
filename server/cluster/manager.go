@@ -29,6 +29,8 @@ type Manager struct {
 	clusterNodes    *dbdata.ClusterNodeStore
 	clusterCommands *dbdata.ClusterCommandStore
 	clusterLocks    *dbdata.ClusterLockStore
+	clusterConfigs  *dbdata.ClusterConfigStore
+	identities      *dbdata.ClusterIdentityStore
 	indexer         *SessionIndexer
 	locks           *auth.LockManager
 	actions         NodeActions
@@ -42,18 +44,21 @@ type Manager struct {
 	wg              sync.WaitGroup
 }
 
-type Stores struct {
-	Nodes    *dbdata.ClusterNodeStore
-	Commands *dbdata.ClusterCommandStore
-	Locks    *dbdata.ClusterLockStore
-	Sessions *dbdata.ClusterSessionStore
+type Tables struct {
+	Nodes      *dbdata.ClusterNodeStore
+	Commands   *dbdata.ClusterCommandStore
+	Locks      *dbdata.ClusterLockStore
+	Sessions   *dbdata.ClusterSessionStore
+	Configs    *dbdata.ClusterConfigStore
+	Identities *dbdata.ClusterIdentityStore
 }
 
-func NewManager(nodeID string, sessions *session.SessionManager, stores Stores) *Manager {
+func NewManager(nodeID string, sessions *session.SessionManager, stores Tables) *Manager {
 	if strings.TrimSpace(nodeID) == "" {
 		nodeID = "local"
 	}
-	if stores.Nodes == nil || stores.Commands == nil || stores.Locks == nil || stores.Sessions == nil {
+	if stores.Nodes == nil || stores.Commands == nil || stores.Locks == nil || stores.Sessions == nil ||
+		stores.Configs == nil || stores.Identities == nil {
 		panic("cluster stores unbound")
 	}
 	m := &Manager{
@@ -62,6 +67,8 @@ func NewManager(nodeID string, sessions *session.SessionManager, stores Stores) 
 		clusterNodes:    stores.Nodes,
 		clusterCommands: stores.Commands,
 		clusterLocks:    stores.Locks,
+		clusterConfigs:  stores.Configs,
+		identities:      stores.Identities,
 		bootTime:        time.Now().Unix(),
 	}
 	m.indexer = NewSessionIndexer(nodeID, sessions, stores.Sessions)
@@ -136,7 +143,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	if !strings.EqualFold(cfg.DbType, "mysql") && !strings.EqualFold(cfg.DbType, "postgres") {
 		return errors.New("集群模式仅支持 MySQL/PostgreSQL")
 	}
-	identity, err := dbdata.ClusterIdentities.Token()
+	identity, err := m.identities.Token()
 	if err != nil {
 		return err
 	}
@@ -151,9 +158,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err := m.clusterCommands.Recover(m.NodeID()); err != nil {
 		base.Warn("恢复集群操作失败:", err)
 	}
-	if rev, hash := dbdata.ClusterConfigs.Applied(); rev > 0 {
+	if rev, hash := m.clusterConfigs.Applied(); rev > 0 {
 		m.indexer.SetConfigVersion(rev, hash)
-	} else if rev, hash, err := dbdata.ClusterConfigs.Version(); err == nil && rev > 0 {
+	} else if rev, hash, err := m.clusterConfigs.Version(); err == nil && rev > 0 {
 		m.indexer.SetConfigVersion(rev, hash)
 	}
 	m.indexer.Start(ctx)
@@ -184,7 +191,7 @@ func (m *Manager) heartbeat(ctx context.Context) {
 		if m.nodeIDChanged.Load() {
 			return
 		}
-		if identity, err := dbdata.ClusterIdentities.Token(); err == nil {
+		if identity, err := m.identities.Token(); err == nil {
 			m.databaseIDMu.Lock()
 			m.databaseID = identity
 			m.databaseIDMu.Unlock()
@@ -363,7 +370,7 @@ func (m *Manager) ExecuteOperation(ctx context.Context, req OperationRequest) er
 }
 
 func (m *Manager) configBehind() bool {
-	rev, hash, err := dbdata.ClusterConfigs.Version()
+	rev, hash, err := m.clusterConfigs.Version()
 	if err != nil {
 		return false
 	}

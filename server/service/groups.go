@@ -51,7 +51,7 @@ func (s *Service) SSOGroup(ssoType string) (string, error) {
 		}
 	}
 	for _, group := range groups {
-		if dbdata.Groups.HasAuthType(group.AuthProfile, ssoType) {
+		if s.groups.HasAuthType(group.AuthProfile, ssoType) {
 			return group.Name, nil
 		}
 	}
@@ -75,12 +75,12 @@ func (s *Service) DingtalkConfig(group string) (*dbdata.AuthDingtalk, error) {
 
 // 返回认证源名称
 func (s *Service) ProviderNames(typ string) []string {
-	return dbdata.Providers.NamesByType(typ)
+	return s.providers.NamesByType(typ)
 }
 
 // 解析认证源配置
 func (s *Service) ProviderConfig(name, typ string) (map[string]any, error) {
-	return dbdata.Providers.ResolveConfig(name, typ)
+	return s.providers.ResolveConfig(name, typ)
 }
 
 // 返回已配置的 SSO 类型

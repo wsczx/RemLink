@@ -108,8 +108,8 @@ func (a *Api) SetSystem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Api) SetSoft(w http.ResponseWriter, r *http.Request) {
-	data := base.ConfigMetaFor(dbdata.ClusterConfigs.Merged())
-	if rev, hash, err := dbdata.ClusterConfigs.Version(); err == nil {
+	data := base.ConfigMetaFor(a.ClusterConfigs.Merged())
+	if rev, hash, err := a.ClusterConfigs.Version(); err == nil {
 		w.Header().Set("X-Config-Revision", fmt.Sprint(rev))
 		w.Header().Set("X-Config-Hash", hash)
 	}
@@ -191,7 +191,7 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == "cluster_mode" {
-		if row, err := dbdata.ClusterConfigs.Get(); err == nil && row != nil {
+		if row, err := a.ClusterConfigs.Get(); err == nil && row != nil {
 			RespError(w, RespParamErr, "集群模式切换需要停机修改配置，不能在运行时关闭")
 			return
 		}

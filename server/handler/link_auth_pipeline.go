@@ -88,6 +88,7 @@ func (s *LinkAuthService) handlePipelineResult(w http.ResponseWriter, r *http.Re
 		locks:        s.locks,
 		authSessions: s.authSessions,
 		authSvc:      s.authSvc,
+		audit:        s.audit,
 		Callbacks: FlowCallbacks{
 			OnPass: func(fl *Flow, w http.ResponseWriter, r *http.Request) {
 				// 恢复场景：清除旧认证会话（新建会话在 CreateSession 内另发 cookie）

@@ -8,7 +8,7 @@ import (
 
 func TestNewCreatesScheduler(t *testing.T) {
 	base.Test()
-	c, err := New()
+	c, err := New(Tables{})
 	if err != nil {
 		t.Fatalf("New 应成功: %v", err)
 	}
@@ -19,7 +19,7 @@ func TestNewCreatesScheduler(t *testing.T) {
 
 func TestStartAndStop(t *testing.T) {
 	base.Test()
-	c, err := New()
+	c, err := New(Tables{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestStartAndStop(t *testing.T) {
 
 func TestStopOnNotStarted(t *testing.T) {
 	base.Test()
-	c, err := New()
+	c, err := New(Tables{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

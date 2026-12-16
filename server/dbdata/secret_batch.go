@@ -17,7 +17,7 @@ import (
 type SecretStore struct{ *table[Setting] }
 
 // 敏感字段加密开关的存储入口实例，由 SetDB 注入持久化实现
-var Secrets = &SecretStore{}
+var Secrets *SecretStore
 
 // 创建绑定指定 DB 的存储入口
 func NewSecretStore(db *DB) *SecretStore {

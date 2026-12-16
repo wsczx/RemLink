@@ -9,13 +9,13 @@ import (
 )
 
 // 认证用户查询
-type AuthUsers struct{ db *DB }
+type AuthUsers struct{ stores *Stores }
 
 func (a AuthUsers) users() *UserStore {
-	if a.db == nil {
+	if a.stores == nil {
 		panic("dbdata auth source unbound")
 	}
-	return NewUserStore(a.db)
+	return a.stores.Users
 }
 
 func (a AuthUsers) Get(name string) (auth.LoginUser, error) {
@@ -48,13 +48,13 @@ func (a AuthUsers) UserNamesInGroups(groups []string) ([]string, error) {
 }
 
 // 认证组查询
-type AuthGroups struct{ db *DB }
+type AuthGroups struct{ stores *Stores }
 
 func (a AuthGroups) groups() *GroupStore {
-	if a.db == nil {
+	if a.stores == nil {
 		panic("dbdata auth source unbound")
 	}
-	return NewGroupStore(a.db)
+	return a.stores.Groups
 }
 
 func (a AuthGroups) Enabled(name string) (bool, error) {
@@ -112,20 +112,20 @@ func (a AuthGroups) HasAuthType(profile json.RawMessage, typ string) bool {
 }
 
 // 认证源配置查询
-type AuthProviders struct{ db *DB }
+type AuthProviders struct{ stores *Stores }
 
 func (a AuthProviders) providers() *ProviderStore {
-	if a.db == nil {
+	if a.stores == nil {
 		panic("dbdata auth source unbound")
 	}
-	return NewProviderStore(a.db)
+	return a.stores.Providers
 }
 
 func (a AuthProviders) groups() *GroupStore {
-	if a.db == nil {
+	if a.stores == nil {
 		panic("dbdata auth source unbound")
 	}
-	return NewGroupStore(a.db)
+	return a.stores.Groups
 }
 
 func (a AuthProviders) Config(name, typ string) (map[string]any, error) {
@@ -157,13 +157,13 @@ func (a AuthProviders) DingtalkConfig(name string) (*auth.DingtalkConfig, error)
 }
 
 // 证书信任查询
-type AuthCertificates struct{ db *DB }
+type AuthCertificates struct{ stores *Stores }
 
 func (a AuthCertificates) certs() *CertStore {
-	if a.db == nil {
+	if a.stores == nil {
 		panic("dbdata auth source unbound")
 	}
-	return NewCertStore(a.db)
+	return a.stores.Certs
 }
 
 func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool {
@@ -171,11 +171,11 @@ func (a AuthCertificates) Trusted(cert *x509.Certificate, deviceID string) bool 
 }
 
 // 组装认证数据源
-func NewAuthSources(db *DB) *auth.Sources {
+func NewAuthSources(stores *Stores) *auth.Sources {
 	return &auth.Sources{
-		Users:        &AuthUsers{db: db},
-		Groups:       &AuthGroups{db: db},
-		Providers:    &AuthProviders{db: db},
-		Certificates: &AuthCertificates{db: db},
+		Users:        &AuthUsers{stores: stores},
+		Groups:       &AuthGroups{stores: stores},
+		Providers:    &AuthProviders{stores: stores},
+		Certificates: &AuthCertificates{stores: stores},
 	}
 }

@@ -41,8 +41,10 @@ func TestAuthSourcesContract(t *testing.T) {
 		t.Fatalf("SetProvider: %v", err)
 	}
 
+	stores := dbdata.NewStores(dbtest.DB())
+	defer stores.Release()
 	dbtest.Suite(t, dbtest.Fixture{
-		Sources:       *dbdata.NewAuthSources(dbtest.DB()),
+		Sources:       *dbdata.NewAuthSources(stores),
 		User:          "contract-user",
 		MissingUser:   "contract-missing-user",
 		Group:         "contract-group",

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -141,7 +142,7 @@ func StartDTLS(ctx context.Context, services DTLSServices) (net.Listener, error)
 				// 兜底：握手协程任何异常（如畸形 ClientHello 触发 panic）都不应泄漏 FD 或拖垮 accept 循环
 				defer func() {
 					if r := recover(); r != nil {
-						base.Error("DTLS 握手协程 panic，已恢复:", r)
+						base.Error(fmt.Sprintf("DTLS 握手协程 panic，已恢复: %v\n%s", r, debug.Stack()))
 					}
 					_ = c.Close()
 					if ip != "" {

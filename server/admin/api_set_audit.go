@@ -15,7 +15,7 @@ func (a *Api) SetAuditList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.AccessAudit
-	session := dbdata.Audits.GetAuditSession(r.Form)
+	session := a.Audits.GetAuditSession(r.Form)
 	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
@@ -62,7 +62,7 @@ func (a *Api) SetAuditExport(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	var datas []dbdata.AccessAudit
 	maxNum := 1000000
-	session := dbdata.Audits.GetAuditSession(r.Form)
+	session := a.Audits.GetAuditSession(r.Form)
 	count, err := dbdata.FindAndCount(session, &datas, maxNum, 0)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
@@ -130,7 +130,7 @@ func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.UserActLog
-	session := dbdata.UserActLogIns.GetSession(r.Form)
+	session := a.UserActLogs.GetSession(r.Form)
 	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)
@@ -154,9 +154,9 @@ func (a *Api) UserActLogList(w http.ResponseWriter, r *http.Request) {
 		"count":     count,
 		"page_size": dbdata.PageSize,
 		"datas":     datas,
-		"statusOps": dbdata.UserActLogIns.GetStatusOpsWithTag(),
-		"osOps":     dbdata.UserActLogIns.OsOps,
-		"clientOps": dbdata.UserActLogIns.ClientOps,
+		"statusOps": a.UserActLogs.GetStatusOpsWithTag(),
+		"osOps":     a.UserActLogs.OsOps,
+		"clientOps": a.UserActLogs.ClientOps,
 	}
 
 	RespSuccess(w, data)
@@ -167,7 +167,7 @@ func (a *Api) AdminOpLogList(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	page, _ := parsePaging(r)
 	var datas []dbdata.AdminOpLog
-	session := dbdata.AdminLogs.GetAdminOpLogSession(r.Form)
+	session := a.AdminLogs.GetAdminOpLogSession(r.Form)
 	count, err := dbdata.FindAndCount(session, &datas, dbdata.PageSize, page)
 	if err != nil && !utils.CheckErrNotFound(err) {
 		RespError(w, RespInternalErr, err)

@@ -18,7 +18,7 @@ var (
 type AdminOpLogStore struct{ *table[AdminOpLog] }
 
 // 管理操作日志的存储入口
-var AdminLogs = &AdminOpLogStore{}
+var AdminLogs *AdminOpLogStore
 
 // 创建绑定指定 DB 的存储入口
 func NewAdminOpLogStore(db *DB) *AdminOpLogStore {

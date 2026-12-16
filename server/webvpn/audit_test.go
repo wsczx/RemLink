@@ -25,7 +25,7 @@ func TestAuditBatcherStopDrainsQueue(t *testing.T) {
 	var written []dbdata.WebVpnAudit
 	flushed := make(chan struct{}, 1)
 
-	batcher := NewAuditBatcher()
+	batcher := NewAuditBatcher(func([]dbdata.WebVpnAudit) error { return nil })
 	batcher.write = func(records []dbdata.WebVpnAudit) error {
 		mu.Lock()
 		written = append(written, records...)
@@ -55,7 +55,7 @@ func TestAuditBatcherStopDrainsQueue(t *testing.T) {
 func TestAuditBatcherConcurrentStopAndRestart(t *testing.T) {
 	var mu sync.Mutex
 	var written []dbdata.WebVpnAudit
-	batcher := NewAuditBatcher()
+	batcher := NewAuditBatcher(func([]dbdata.WebVpnAudit) error { return nil })
 	batcher.write = func(records []dbdata.WebVpnAudit) error {
 		mu.Lock()
 		written = append(written, records...)

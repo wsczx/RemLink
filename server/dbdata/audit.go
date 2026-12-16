@@ -11,7 +11,7 @@ import (
 type AccessAuditStore struct{ *table[AccessAudit] }
 
 // 访问审计与管理日志的存储入口实例，由 SetDB 注入持久化实现
-var Audits = &AccessAuditStore{}
+var Audits *AccessAuditStore
 
 // 创建绑定指定 DB 的存储入口
 func NewAccessAuditStore(db *DB) *AccessAuditStore {

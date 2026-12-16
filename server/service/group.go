@@ -14,7 +14,7 @@ func (s *Service) GroupHasAuthType(group, authType string) bool {
 	if err != nil {
 		return false
 	}
-	return dbdata.Groups.HasAuthType(data.AuthProfile, authType)
+	return s.groups.HasAuthType(data.AuthProfile, authType)
 }
 
 // 保存组并联动：证书缓存失效、旧 NAT 清理、外部用户同步

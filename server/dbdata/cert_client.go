@@ -28,7 +28,7 @@ import (
 type CertStore struct{ *table[ClientCertData] }
 
 // 客户端证书的存储入口实例，由 SetDB 注入持久化实现
-var Certs = &CertStore{}
+var Certs *CertStore
 
 // 创建绑定指定 DB 的存储入口
 func NewCertStore(db *DB) *CertStore {

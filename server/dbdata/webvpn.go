@@ -18,7 +18,7 @@ import (
 type WebVpnStore struct{ *table[WebVpnApp] }
 
 // WebVPN 应用、会话与吊销的存储入口实例，由 SetDB 注入持久化实现
-var WebVpn = &WebVpnStore{}
+var WebVpn *WebVpnStore
 
 // 创建绑定指定 DB 的存储入口
 func NewWebVpnStore(db *DB) *WebVpnStore {

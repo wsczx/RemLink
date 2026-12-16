@@ -11,13 +11,20 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
-	"github.com/wsczx/remlink/pkg/utils"
 )
 
 var testDB *dbdata.DB
 
 // 返回当前测试数据库
 func DB() *dbdata.DB { return testDB }
+
+// 构造临时存储集合并在用例结束时释放其 worker pool
+func NewStores(t *testing.T) *dbdata.Stores {
+	t.Helper()
+	stores := dbdata.NewStores(testDB)
+	t.Cleanup(stores.Release)
+	return stores
+}
 
 func resetDialectDB(t *testing.T, dbType, dbSource string) {
 	t.Helper()
@@ -73,9 +80,6 @@ func SetupDB(t *testing.T) {
 	dbdata.WebVpn.RevokeReset()
 	notify.SetLoader(dbdata.NotifyLoader{})
 	t.Cleanup(func() {
-		// 先排空 worker 再关库，避免残留 worker 读已关闭的库
-		dbdata.UserActLogIns.Pool.Release()
-		dbdata.UserActLogIns.Pool = utils.NewWorkerPool(1, 100)
 		// 用例可能抬高整用户吊销阈值，复位避免影响后续用例
 		dbdata.WebVpn.RevokeReset()
 		_ = dbdata.Stop()

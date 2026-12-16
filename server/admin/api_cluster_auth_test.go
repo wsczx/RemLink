@@ -20,9 +20,10 @@ func TestClusterRPCExecuteRejectsUnauthorized(t *testing.T) {
 
 	t.Run("集群未启用", func(t *testing.T) {
 		base.UpdateCfg(func(c *base.ServerConfig) { c.ClusterMode = false })
-		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Stores{
+		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Tables{
 			Nodes: dbdata.NewClusterNodeStore(dbtest.DB()), Commands: dbdata.NewClusterCommandStore(dbtest.DB()),
 			Locks: dbdata.NewClusterLockStore(dbtest.DB()), Sessions: dbdata.NewClusterSessionStore(dbtest.DB()),
+			Configs: dbdata.NewClusterConfigStore(dbtest.DB()), Identities: dbdata.NewClusterIdentityStore(dbtest.DB()),
 		})}
 		w := httptest.NewRecorder()
 		api.ClusterRPCExecute(w, httptest.NewRequest(http.MethodPost, "/cluster/rpc/execute", strings.NewReader(body)))
@@ -31,9 +32,10 @@ func TestClusterRPCExecuteRejectsUnauthorized(t *testing.T) {
 
 	t.Run("缺少 token", func(t *testing.T) {
 		base.UpdateCfg(func(c *base.ServerConfig) { c.ClusterMode = true })
-		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Stores{
+		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Tables{
 			Nodes: dbdata.NewClusterNodeStore(dbtest.DB()), Commands: dbdata.NewClusterCommandStore(dbtest.DB()),
 			Locks: dbdata.NewClusterLockStore(dbtest.DB()), Sessions: dbdata.NewClusterSessionStore(dbtest.DB()),
+			Configs: dbdata.NewClusterConfigStore(dbtest.DB()), Identities: dbdata.NewClusterIdentityStore(dbtest.DB()),
 		})}
 		w := httptest.NewRecorder()
 		api.ClusterRPCExecute(w, httptest.NewRequest(http.MethodPost, "/cluster/rpc/execute", strings.NewReader(body)))
@@ -42,9 +44,10 @@ func TestClusterRPCExecuteRejectsUnauthorized(t *testing.T) {
 
 	t.Run("token 不匹配", func(t *testing.T) {
 		base.UpdateCfg(func(c *base.ServerConfig) { c.ClusterMode = true })
-		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Stores{
+		api := &Api{Cluster: cluster.NewManager("node-a", session.NewSessionManager(nil), cluster.Tables{
 			Nodes: dbdata.NewClusterNodeStore(dbtest.DB()), Commands: dbdata.NewClusterCommandStore(dbtest.DB()),
 			Locks: dbdata.NewClusterLockStore(dbtest.DB()), Sessions: dbdata.NewClusterSessionStore(dbtest.DB()),
+			Configs: dbdata.NewClusterConfigStore(dbtest.DB()), Identities: dbdata.NewClusterIdentityStore(dbtest.DB()),
 		})}
 		r := httptest.NewRequest(http.MethodPost, "/cluster/rpc/execute", strings.NewReader(body))
 		r.Header.Set("X-Cluster-Token", "not-the-database-id")

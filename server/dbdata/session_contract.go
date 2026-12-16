@@ -5,13 +5,13 @@ import (
 )
 
 // 会话用户查询
-type SessionUsers struct{ db *DB }
+type SessionUsers struct{ stores *Stores }
 
 func (s SessionUsers) users() *UserStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata session source unbound")
 	}
-	return NewUserStore(s.db)
+	return s.stores.Users
 }
 
 var sessionUserColumns = []string{"username", "nickname", "mtu", "traffic_used"}
@@ -60,13 +60,13 @@ func (s SessionUsers) GetMany(names []string) (map[string]session.SessionUser, e
 }
 
 // 会话组查询
-type SessionGroups struct{ db *DB }
+type SessionGroups struct{ stores *Stores }
 
 func (s SessionGroups) groups() *GroupStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata session source unbound")
 	}
-	return NewGroupStore(s.db)
+	return s.stores.Groups
 }
 
 func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
@@ -84,27 +84,27 @@ func (s SessionGroups) Get(name string) (session.SessionGroup, error) {
 }
 
 // 会话策略查询
-type SessionPolicies struct{ db *DB }
+type SessionPolicies struct{ stores *Stores }
 
 func (s SessionPolicies) groups() *GroupStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata session source unbound")
 	}
-	return NewGroupStore(s.db)
+	return s.stores.Groups
 }
 
 func (s SessionPolicies) users() *UserStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata session source unbound")
 	}
-	return NewUserStore(s.db)
+	return s.stores.Users
 }
 
 func (s SessionPolicies) policies() *PolicyStore {
-	if s.db == nil {
+	if s.stores == nil {
 		panic("dbdata session source unbound")
 	}
-	return NewPolicyStore(s.db)
+	return s.stores.Policies
 }
 
 func (s SessionPolicies) Get(user, group string) (*session.ConnSettings, error) {
@@ -179,13 +179,13 @@ func toAclRules(src []GroupLinkAcl) []session.AclRule {
 }
 
 // 组装会话数据源
-func NewSessionSources(db *DB, nodeID ...string) *session.Sources {
+func NewSessionSources(stores *Stores, nodeID ...string) *session.Sources {
 	return &session.Sources{
-		Users:    &SessionUsers{db: db},
-		Groups:   &SessionGroups{db: db},
-		Policies: &SessionPolicies{db: db},
-		Audit:    newSessionAudit(db),
-		Metrics:  newSessionMetrics(db, nodeID...),
-		IPMaps:   &SessionIPMaps{db: db},
+		Users:    &SessionUsers{stores: stores},
+		Groups:   &SessionGroups{stores: stores},
+		Policies: &SessionPolicies{stores: stores},
+		Audit:    newSessionAudit(stores.DB),
+		Metrics:  newSessionMetrics(stores.DB, nodeID...),
+		IPMaps:   &SessionIPMaps{stores: stores},
 	}
 }

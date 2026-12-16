@@ -320,13 +320,13 @@ func webVpnProxy(mgr *webvpn.WebVPNManager, w http.ResponseWriter, r *http.Reque
 		base.Error("WebVPN 会话续期失败:", err)
 	}
 	// 请求级完整授权（用户/组/IP/路径白名单）
-	if !webvpn.RequestAuthorized(app, user, r) {
+	if !webvpn.RequestAuthorized(app, user, r, mgr.UserAllowed) {
 		webVpnForbiddenPage(mgr, w, r, user.Username, app.Name)
 		return
 	}
 	rw := &webVpnRespWriter{ResponseWriter: w, req: r}
 	rec := newAuditRecord(user, app, r.Host)
-	proxy, err := webvpn.NewReverseProxy(app, r.Host)
+	proxy, err := webvpn.NewReverseProxy(app, r.Host, mgr.CorsOriginAllowed)
 	if err != nil {
 		base.Error("WebVPN 反代构造失败:", err)
 		w.WriteHeader(http.StatusInternalServerError)

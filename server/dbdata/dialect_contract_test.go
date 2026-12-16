@@ -83,7 +83,9 @@ func TestDialectStoreContract(t *testing.T) {
 	assert.Equal(t, user.Username, gotIP.Username)
 	assert.Equal(t, group.Name, gotIP.Group)
 
-	sources := dbdata.NewSessionSources(dbtest.DB())
+	stores := dbdata.NewStores(dbtest.DB())
+	defer stores.Release()
+	sources := dbdata.NewSessionSources(stores)
 	su, err := sources.Users.Get(user.Username)
 	require.NoError(t, err)
 	assert.Equal(t, user.Nickname, su.Nickname)

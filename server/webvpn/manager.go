@@ -16,14 +16,15 @@ type WebVPNManager struct {
 	audit   *AuditBatcher
 }
 
-func NewManager(tokens *jwt.TokenManager, users *dbdata.UserStore) *WebVPNManager {
+func NewManager(tokens *jwt.TokenManager, users *dbdata.UserStore, records *dbdata.WebVpnStore) *WebVPNManager {
 	resolver := NewUserResolver(users)
 	m := &WebVPNManager{
 		apps:    NewAppStore(),
 		session: NewAuthSessions(tokens, resolver),
 		users:   resolver,
-		audit:   NewAuditBatcher(),
+		audit:   NewAuditBatcher(records.AddBatchAudit),
 	}
+	m.SetAppRecords(records)
 	return m
 }
 
@@ -98,6 +99,11 @@ func (m *WebVPNManager) ClearCookie(w http.ResponseWriter, r *http.Request) {
 // 按名称查询应用
 func (m *WebVPNManager) AppByName(name string) (*dbdata.WebVpnApp, error) {
 	return m.apps.GetByName(name)
+}
+
+// 判断用户是否有权访问应用
+func (m *WebVPNManager) UserAllowed(app *dbdata.WebVpnApp, user *dbdata.User) bool {
+	return m.apps.UserAllowed(app, user)
 }
 
 // 判断 CORS 来源是否被应用允许
