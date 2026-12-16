@@ -40,7 +40,7 @@ func mockUnregister(name string) {
 	unregister(name)
 }
 
-// 构建管道并执行，返回 PipelineResult（模拟 Service.Authenticate 但不需要 DB loader）
+// 构建管道并执行，返回 PipelineResult（模拟 Service.Authenticate 但不需要 Engine loader）
 func runPipeline(ctx *Context, profile GroupAuthProfile) *PipelineResult {
 	pipeline, err := GetPipeline(profile, nil)
 	if err != nil {

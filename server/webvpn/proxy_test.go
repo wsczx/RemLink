@@ -108,8 +108,7 @@ func (f *fakeAppRecords) UserAllowed(*dbdata.WebVpnApp, *dbdata.User) bool { ret
 func TestAppStoreUsesInjectedRecords(t *testing.T) {
 	ast := assert.New(t)
 	records := &fakeAppRecords{byName: map[string]*dbdata.WebVpnApp{"test": {Name: "test"}}}
-	store := NewAppStore()
-	store.SetRecords(records)
+	store := NewAppStore(records)
 
 	app, err := store.GetByName("test")
 	ast.NoError(err)

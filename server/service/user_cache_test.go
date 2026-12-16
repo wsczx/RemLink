@@ -20,7 +20,7 @@ func (c *testUserCache) Invalidate(username string) {
 func TestApplyUserChangeInvalidatesCache(t *testing.T) {
 	ast := assert.New(t)
 	cache := &testUserCache{}
-	svc := &Service{usersCache: cache, sessions: session.NewSessionManager(nil), tokens: jwt.NewTokenManager(nil)}
+	svc := &Service{userCache: cache, sessionManager: session.NewSessionManager(nil), tokenManager: jwt.NewTokenManager(nil)}
 
 	svc.ApplyUserChange(&dbdata.User{Username: "alice", Status: 1}, true)
 	ast.Equal([]string{"alice"}, cache.invalidated)
@@ -29,7 +29,7 @@ func TestApplyUserChangeInvalidatesCache(t *testing.T) {
 func TestDeleteUserInvalidatesCache(t *testing.T) {
 	ast := assert.New(t)
 	cache := &testUserCache{}
-	svc := &Service{usersCache: cache, tokens: jwt.NewTokenManager(nil), sessions: session.NewSessionManager(nil)}
+	svc := &Service{userCache: cache, tokenManager: jwt.NewTokenManager(nil), sessionManager: session.NewSessionManager(nil)}
 
 	svc.revokeUser(&dbdata.User{Username: "alice"})
 	ast.Contains(cache.invalidated, "alice")

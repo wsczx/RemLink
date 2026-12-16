@@ -22,7 +22,7 @@ func TestWebVpnCorsAllowedOrigins(t *testing.T) {
 		{"https://other.wv.example.com", false},
 	}
 	for _, tc := range cases {
-		assert.Equal(t, tc.want, WebVpn.CorsOriginAllowed(app, tc.origin), "Origin=%s", tc.origin)
+		assert.Equal(t, tc.want, testDB(t).WebVpn.CorsOriginAllowed(app, tc.origin), "Origin=%s", tc.origin)
 	}
 }
 
@@ -31,18 +31,18 @@ func TestWebVpnRevokePersistAcrossMemoryReset(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	ast.Equal(int64(0), WebVpn.RevokeBeforeOf("alice"), "未吊销用户阈值应为 0")
-	WebVpn.RevokeUser("alice")
+	ast.Equal(int64(0), testDB(t).WebVpn.RevokeBeforeOf("alice"), "未吊销用户阈值应为 0")
+	testDB(t).WebVpn.RevokeUser("alice")
 
-	beforeReset := WebVpn.RevokeBeforeOf("alice")
+	beforeReset := testDB(t).WebVpn.RevokeBeforeOf("alice")
 	ast.Greater(beforeReset, int64(0), "吊销后阈值应大于 0")
-	WebVpn.RevokeReset()
+	testDB(t).WebVpn.RevokeReset()
 
-	afterReset := WebVpn.RevokeBeforeOf("alice")
-	ast.Greater(afterReset, int64(0), "内存清空后应从 DB 读回吊销阈值")
-	ast.Equal(beforeReset, afterReset, "DB 回查的阈值应与写入一致")
+	afterReset := testDB(t).WebVpn.RevokeBeforeOf("alice")
+	ast.Greater(afterReset, int64(0), "内存清空后应从 Engine 读回吊销阈值")
+	ast.Equal(beforeReset, afterReset, "Engine 回查的阈值应与写入一致")
 
-	ast.Equal(int64(0), WebVpn.RevokeBeforeOf("bob"), "未吊销用户阈值应保持 0")
+	ast.Equal(int64(0), testDB(t).WebVpn.RevokeBeforeOf("bob"), "未吊销用户阈值应保持 0")
 }
 
 // 覆盖数据库回查后的内存缓存行为
@@ -50,12 +50,12 @@ func TestWebVpnRevokeBeforeOfCacheFill(t *testing.T) {
 	ast := assert.New(t)
 	preIpData(t)
 	defer closeIpdata()
-	WebVpn.RevokeUser("carol")
-	WebVpn.RevokeReset()
+	testDB(t).WebVpn.RevokeUser("carol")
+	testDB(t).WebVpn.RevokeReset()
 
-	first := WebVpn.RevokeBeforeOf("carol")
+	first := testDB(t).WebVpn.RevokeBeforeOf("carol")
 
-	second := WebVpn.RevokeBeforeOf("carol")
+	second := testDB(t).WebVpn.RevokeBeforeOf("carol")
 	ast.Equal(first, second, "回查后内存缓存应使后续读取返回一致值")
 	ast.Greater(first, int64(0))
 }
@@ -67,11 +67,11 @@ func TestWebVpnRevokeUsersBatch(t *testing.T) {
 	defer closeIpdata()
 	base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = "test" })
 	defer base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = "" })
-	WebVpn.RevokeUsers([]string{"u1", "u2", "u3"})
-	WebVpn.RevokeReset()
+	testDB(t).WebVpn.RevokeUsers([]string{"u1", "u2", "u3"})
+	testDB(t).WebVpn.RevokeReset()
 
 	for _, u := range []string{"u1", "u2", "u3"} {
-		ast.Greater(WebVpn.RevokeBeforeOf(u), int64(0), "批量吊销用户 %s 阈值应持久化", u)
+		ast.Greater(testDB(t).WebVpn.RevokeBeforeOf(u), int64(0), "批量吊销用户 %s 阈值应持久化", u)
 	}
 }
 
@@ -80,11 +80,11 @@ func TestWebVpnRevokeUserRemoveUnset(t *testing.T) {
 	ast := assert.New(t)
 	preIpData(t)
 	defer closeIpdata()
-	WebVpn.RevokeUser("active")
-	WebVpn.RevokeReset()
+	testDB(t).WebVpn.RevokeUser("active")
+	testDB(t).WebVpn.RevokeReset()
 
-	ast.Equal(int64(0), WebVpn.RevokeBeforeOf("never-kicked"))
-	ast.Equal(int64(0), WebVpn.RevokeBeforeOf(""))
+	ast.Equal(int64(0), testDB(t).WebVpn.RevokeBeforeOf("never-kicked"))
+	ast.Equal(int64(0), testDB(t).WebVpn.RevokeBeforeOf(""))
 }
 
 // 覆盖应用名的字符限制

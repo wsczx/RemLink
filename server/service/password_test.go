@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -112,18 +113,18 @@ func TestLocalPasswordUser(t *testing.T) {
 	group := seedUserGroup(t, "pwd")
 
 	local := &dbdata.User{Username: "pwd-local", Status: 1, Groups: []string{group}}
-	ast.NoError(dbdata.Users.SetUser(local))
+	ast.NoError(dbtest.DB(t).Users.SetUser(local))
 	got, err := testSvc.LocalPasswordUser(local.Id)
 	ast.NoError(err)
 	ast.Equal("pwd-local", got.Username)
 
 	off := &dbdata.User{Username: "pwd-off", Status: 0, Groups: []string{group}}
-	ast.NoError(dbdata.Users.SetUser(off))
+	ast.NoError(dbtest.DB(t).Users.SetUser(off))
 	_, err = testSvc.LocalPasswordUser(off.Id)
 	ast.ErrorIs(err, ErrUserUnavailable, "停用用户不可自助改密")
 
 	external := &dbdata.User{Username: "pwd-external", Status: 1, Type: "ldap", Groups: []string{group}}
-	ast.NoError(dbdata.Users.SetUser(external))
+	ast.NoError(dbtest.DB(t).Users.SetUser(external))
 	_, err = testSvc.LocalPasswordUser(external.Id)
 	ast.ErrorIs(err, ErrExternalUser, "外部认证用户不可自助改密")
 
@@ -137,16 +138,16 @@ func TestChangeLocalPassword(t *testing.T) {
 	group := seedUserGroup(t, "change")
 
 	u := &dbdata.User{Username: "change-user", Status: 1, Groups: []string{group}, PinCode: "orig-pass"}
-	ast.NoError(dbdata.Users.SetUser(u))
+	ast.NoError(dbtest.DB(t).Users.SetUser(u))
 	var stored dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &stored))
 
 	// 旧口令错误时不得写库
 	n, err := testSvc.ChangeLocalPassword(&stored, "wrong", "new-pass")
 	ast.ErrorIs(err, ErrOldPassword)
 	ast.Zero(n)
 	var unchanged dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &unchanged))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &unchanged))
 	ast.Equal(stored.PinCode, unchanged.PinCode)
 
 	// 空旧口令同样拒绝
@@ -157,7 +158,7 @@ func TestChangeLocalPassword(t *testing.T) {
 	_, err = testSvc.ChangeLocalPassword(&stored, "orig-pass", "new-pass")
 	ast.NoError(err)
 	var updated dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &updated))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &updated))
 	ast.True(utils.VerifyPassword("new-pass", updated.PinCode))
 	ast.False(utils.VerifyPassword("orig-pass", updated.PinCode))
 }
@@ -168,7 +169,7 @@ func TestCommitPasswordKeepsHashedValue(t *testing.T) {
 	group := seedUserGroup(t, "commit")
 
 	u := &dbdata.User{Username: "commit-user", Status: 1, Groups: []string{group}}
-	ast.NoError(dbdata.Users.SetUser(u))
+	ast.NoError(dbtest.DB(t).Users.SetUser(u))
 	hashed, err := utils.PasswordHash("committed-pass")
 	ast.NoError(err)
 
@@ -176,7 +177,7 @@ func TestCommitPasswordKeepsHashedValue(t *testing.T) {
 	ast.NoError(err)
 
 	var stored dbdata.User
-	ast.NoError(dbdata.Users.FindByID(u.Id, &stored))
+	ast.NoError(dbtest.DB(t).Users.FindByID(u.Id, &stored))
 	ast.Equal(hashed, stored.PinCode, "CommitPassword 应直接写入给定的哈希，不再二次哈希")
 	ast.True(utils.VerifyPassword("committed-pass", stored.PinCode))
 }

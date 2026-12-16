@@ -1,9 +1,10 @@
 package service
 
 import (
-	"github.com/stretchr/testify/require"
 	"net"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
@@ -22,16 +23,14 @@ var (
 func setupServiceTest(t *testing.T) {
 	t.Helper()
 	base.Test()
-	dbtest.SetupDB(t)
-	db := dbtest.DB()
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(dbdata.WebVpn))
-	stores := dbtest.NewStores(t)
-	testAuthSvc = auth.NewService(dbdata.NewAuthSources(stores))
+	db := dbtest.SetupDB(t)
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(db.WebVpn))
+	testAuthSvc = auth.NewService(dbdata.NewAuthSources(db))
 	testSvc = New(testAuthSvc, Tables{
-		Groups: dbdata.NewGroupStore(db), Users: dbdata.NewUserStore(db),
-		WebVpn: dbdata.NewWebVpnStore(db), Settings: dbdata.NewSettingStore(db),
-		Policies: dbdata.NewPolicyStore(db), Providers: dbdata.NewProviderStore(db),
-	}, session.NewSessionManager(dbdata.NewSessionSources(stores)), testTokens, nil, nil)
+		Groups: db.Groups, Users: db.Users,
+		WebVpn: db.WebVpn, Settings: db.Settings,
+		Policies: db.Policies, Providers: db.Providers,
+	}, session.NewSessionManager(dbdata.NewSessionSources(db)), testTokens, nil, nil)
 }
 
 // 填全组的独立 v4 网段配置（SetGroup 要求四项同时填写）
@@ -57,7 +56,7 @@ func TestSaveGroup_NewGroup(t *testing.T) {
 	ast.NotZero(g.Id, "保存后应回填 Id")
 
 	var saved dbdata.Group
-	ast.NoError(dbdata.Groups.FindByID(g.Id, &saved))
+	ast.NoError(dbtest.DB(t).Groups.FindByID(g.Id, &saved))
 	ast.Equal("svc-new-group", saved.Name)
 }
 
@@ -75,7 +74,7 @@ func TestSaveGroup_CidrChangedRemovesOldNAT(t *testing.T) {
 	ast.NoError(testSvc.SaveGroup(g))
 
 	var saved dbdata.Group
-	ast.NoError(dbdata.Groups.FindByID(g.Id, &saved))
+	ast.NoError(dbtest.DB(t).Groups.FindByID(g.Id, &saved))
 	ast.Equal("10.20.0.0/24", saved.ClientCidr, "新 CIDR 应回写")
 }
 
@@ -91,7 +90,7 @@ func TestSaveGroup_NoCidrChangeKeepsNAT(t *testing.T) {
 	ast.NoError(testSvc.SaveGroup(g))
 
 	var saved dbdata.Group
-	ast.NoError(dbdata.Groups.FindByID(g.Id, &saved))
+	ast.NoError(dbtest.DB(t).Groups.FindByID(g.Id, &saved))
 	ast.Equal("10.30.0.0/24", saved.ClientCidr, "CIDR 不应被覆盖")
 }
 
@@ -112,11 +111,11 @@ func TestDeleteGroup_RemovesGroupFromUsers(t *testing.T) {
 	g := &dbdata.Group{Name: "svc-del-group", Status: 1, PolicyId: seedPolicy(t, "svc-del-plcy", 1)}
 	ast.NoError(testSvc.SaveGroup(g))
 	u := &dbdata.User{Username: "svc-del-user", Status: 1, Groups: []string{"svc-del-group"}}
-	ast.NoError(dbdata.Users.SetUser(u))
+	ast.NoError(dbtest.DB(t).Users.SetUser(u))
 
 	require.NoError(t, testSvc.DeleteGroup(g))
 
 	var savedUser dbdata.User
-	assert.NoError(t, dbdata.Users.GetByUsername("svc-del-user", &savedUser))
+	assert.NoError(t, dbtest.DB(t).Users.GetByUsername("svc-del-user", &savedUser))
 	assert.NotContains(t, savedUser.Groups, "svc-del-group", "删除组应把组名从用户所属组中移出")
 }

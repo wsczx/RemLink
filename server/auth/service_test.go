@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// 测试用数据源：全部为内存 fake，不碰 DB
+// 测试用数据源：全部为内存 fake，不碰 Engine
 func testServiceSources(users map[string]LoginUser, groups map[string]json.RawMessage, disabled ...string) *Sources {
 	enabled := map[string]bool{}
 	for name := range groups {

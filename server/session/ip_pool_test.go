@@ -337,7 +337,7 @@ func TestIpBindingCrossGroupNoCollateralDelete(t *testing.T) {
 	assert.Len(rowsByMac(mac), 3, "连接新组不应误删已有组绑定")
 }
 
-// 池耗尽复用最早登录 IP 时，DB 行必须更新为当前客户端，且不能丢失已分配的 v6 地址
+// 池耗尽复用最早登录 IP 时，Engine 行必须更新为当前客户端，且不能丢失已分配的 v6 地址
 func TestLoopFarIpReusePersistsAndKeepsV6(t *testing.T) {
 	setupIPPoolTest()
 	p := newTestIPPool()
@@ -382,7 +382,7 @@ func TestLoopFarIpReusePersistsAndKeepsV6(t *testing.T) {
 	assert.NotNil(ip3)
 	assert.True(ip3.Equal(net.ParseIP("10.0.7.100")), "池耗尽应复用最早登录IP, 实际=%s", ip3)
 
-	// DB 行必须已更新为 mac3（验证修复：原代码 Id=0 导致永不落库）
+	// Engine 行必须已更新为 mac3（验证修复：原代码 Id=0 导致永不落库）
 	rowReused := rowByIP(t, ip3)
 	assert.Equal(mac3, rowReused.MacAddr, "复用行的 mac 应更新为新客户端")
 	assert.Equal(u3, rowReused.Username)

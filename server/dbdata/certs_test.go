@@ -1,18 +1,24 @@
 package dbdata
 
 import (
+	"crypto/sha1"
+	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
-	"github.com/wsczx/remlink/pkg/utils"
+	"maps"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func TestEscapeLike(t *testing.T) {
@@ -37,24 +43,24 @@ func TestGenerateClientCert(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	err := Certs.GenerateClientCA()
+	err := testDB(t).Certs.GenerateClientCA()
 	req.NoError(err, "生成客户端 CA 失败")
 
 	dns := []ValData{{Val: "8.8.8.8"}}
 	p := Policy{Name: "cert-test-policy", Status: 1, ClientDns: dns}
-	err = Policies.SetPolicy(&p)
+	err = testDB(t).Policies.SetPolicy(&p)
 	req.NoError(err)
 	group := "cert-test-group"
 	g := Group{Name: group, Status: 1, PolicyId: p.Id}
-	err = Groups.SetGroup(&g)
+	err = testDB(t).Groups.SetGroup(&g)
 	req.NoError(err)
 
 	username := "cert-test-user"
 	u := User{Username: username, Groups: []string{group}, Status: 1}
-	err = Users.SetUser(&u)
+	err = testDB(t).Users.SetUser(&u)
 	req.NoError(err)
 
-	certData, err := Certs.GenerateClientCert(username, group, true, 3)
+	certData, err := testDB(t).Certs.GenerateClientCert(username, group, true, 3)
 	req.NoError(err)
 	req.NotNil(certData)
 	ast.Equal(username, certData.Username)
@@ -64,15 +70,15 @@ func TestGenerateClientCert(t *testing.T) {
 	ast.NotEmpty(certData.PrivateKey)
 	ast.NotEmpty(certData.SerialNumber)
 
-	_, err = Certs.GenerateClientCert(username, group, true, 3)
+	_, err = testDB(t).Certs.GenerateClientCert(username, group, true, 3)
 	ast.NotNil(err)
 	ast.Contains(err.Error(), "已存在证书")
 
-	_, err = Certs.GenerateClientCert(username, "nonexistent-group", true, 3)
+	_, err = testDB(t).Certs.GenerateClientCert(username, "nonexistent-group", true, 3)
 	ast.NotNil(err)
 	ast.Contains(err.Error(), "不属于组")
 
-	_, err = Certs.GenerateClientCert("nonexistent-user", group, true, 3)
+	_, err = testDB(t).Certs.GenerateClientCert("nonexistent-user", group, true, 3)
 	ast.NotNil(err)
 	ast.Contains(err.Error(), "用户不存在")
 }
@@ -90,31 +96,31 @@ func TestCertificateAuthFlow(t *testing.T) {
 
 	dns := []ValData{{Val: "8.8.8.8"}}
 	pt := Policy{Name: "auth-test-policy", Status: 1, ClientDns: dns}
-	err := Policies.SetPolicy(&pt)
+	err := testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
 	g := Group{Name: group, Status: 1, PolicyId: pt.Id}
-	err = Groups.SetGroup(&g)
+	err = testDB(t).Groups.SetGroup(&g)
 	req.NoError(err)
 
 	u := User{Username: username, Groups: []string{group}, Status: 1}
-	err = Users.SetUser(&u)
+	err = testDB(t).Users.SetUser(&u)
 	req.NoError(err)
 
-	certData, err := Certs.GenerateClientCert(username, group, true, 3)
+	certData, err := testDB(t).Certs.GenerateClientCert(username, group, true, 3)
 	req.NoError(err)
 	req.NotNil(certData)
 
 	cert, err := parseCertFromPEM(certData.Certificate)
 	req.NoError(err)
 
-	valid := Certs.ValidateClientCert(cert, "test-ID")
+	valid := testDB(t).Certs.ValidateClientCert(cert, "test-ID")
 	ast.True(valid)
 
 	certData.Status = CertStatusDisabled
 	err = certData.UpdateStatus(CertStatusDisabled)
 	ast.Nil(err)
 	deviceID := "test-device-id"
-	valid = Certs.ValidateClientCert(cert, deviceID)
+	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
 }
 
@@ -126,24 +132,24 @@ func TestValidateClientCert(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	err := Certs.GenerateClientCA()
+	err := testDB(t).Certs.GenerateClientCA()
 	req.NoError(err, "初始化客户端 CA 失败")
 
 	dns := []ValData{{Val: "8.8.8.8"}}
 	pt := Policy{Name: "cert-gen-test-policy", Status: 1, ClientDns: dns}
-	err = Policies.SetPolicy(&pt)
+	err = testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
 	group := "test-group"
 	g := Group{Name: group, Status: 1, PolicyId: pt.Id}
-	err = Groups.SetGroup(&g)
+	err = testDB(t).Groups.SetGroup(&g)
 	req.NoError(err)
 
 	username := "test-user"
 	u := User{Username: username, Groups: []string{group}, Status: 1}
-	err = Users.SetUser(&u)
+	err = testDB(t).Users.SetUser(&u)
 	req.NoError(err)
 
-	certData, err := Certs.GenerateClientCert(username, group, true, 3)
+	certData, err := testDB(t).Certs.GenerateClientCert(username, group, true, 3)
 	req.NoError(err)
 	req.NotNil(certData)
 	ast.Equal(username, certData.Username)
@@ -155,33 +161,33 @@ func TestValidateClientCert(t *testing.T) {
 	ast.Equal(group, cert.Subject.OrganizationalUnit[0])
 
 	deviceID := "test-device-id"
-	valid := Certs.ValidateClientCert(cert, deviceID)
+	valid := testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.True(valid)
 
 	cert.Subject.CommonName = "nonexistent-user"
-	valid = Certs.ValidateClientCert(cert, deviceID)
+	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
 
 	cert.Subject.CommonName = username
 	u.Status = 0
-	err = Users.SetUser(&u)
+	err = testDB(t).Users.SetUser(&u)
 	ast.Nil(err)
-	valid = Certs.ValidateClientCert(cert, deviceID)
+	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
 
 	u.Status = 1
-	err = Users.SetUser(&u)
+	err = testDB(t).Users.SetUser(&u)
 	ast.Nil(err)
 
 	cert.Subject.OrganizationalUnit[0] = "wrong-group"
-	valid = Certs.ValidateClientCert(cert, deviceID)
+	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
 
 	cert.Subject.OrganizationalUnit[0] = group
 	certData.Status = CertStatusDisabled
 	err = certData.Save()
 	ast.Nil(err)
-	valid = Certs.ValidateClientCert(cert, deviceID)
+	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
 }
 
@@ -201,18 +207,18 @@ func TestClientCertConcurrency(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	req.NoError(Certs.GenerateClientCA())
+	req.NoError(testDB(t).Certs.GenerateClientCA())
 
 	group := "test-group"
 	username := "test-user"
 	pt := Policy{Name: "maxdev-test-policy", Status: 1, ClientDns: []ValData{{Val: "8.8.8.8"}}}
-	err := Policies.SetPolicy(&pt)
+	err := testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
-	req.NoError(Groups.SetGroup(&Group{Name: group, Status: 1, PolicyId: pt.Id}))
-	req.NoError(Users.SetUser(&User{Username: username, Groups: []string{group}, Status: 1}))
+	req.NoError(testDB(t).Groups.SetGroup(&Group{Name: group, Status: 1, PolicyId: pt.Id}))
+	req.NoError(testDB(t).Users.SetUser(&User{Username: username, Groups: []string{group}, Status: 1}))
 
 	maxDevices := 3
-	certData, err := Certs.GenerateClientCert(username, group, true, maxDevices)
+	certData, err := testDB(t).Certs.GenerateClientCert(username, group, true, maxDevices)
 	req.NoError(err)
 	req.NotNil(certData)
 	cert, err := parseCertFromPEM(certData.Certificate)
@@ -228,7 +234,7 @@ func TestClientCertConcurrency(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			deviceID := fmt.Sprintf("device-%d", id)
-			if Certs.ValidateClientCert(cert, deviceID) {
+			if testDB(t).Certs.ValidateClientCert(cert, deviceID) {
 				atomic.AddInt32(&successCount, 1)
 			} else {
 				atomic.AddInt32(&failCount, 1)
@@ -241,7 +247,7 @@ func TestClientCertConcurrency(t *testing.T) {
 		return successCount <= int32(maxDevices)
 	}, fmt.Sprintf("并发绑定成功的数量不应超过 MaxDevices，期望<= %d，实际 %d", maxDevices, successCount))
 
-	latestCert, err := Certs.GetClientCert(username, group)
+	latestCert, err := testDB(t).Certs.GetClientCert(username, group)
 	req.NoError(err)
 	ast.LessOrEqual(len(latestCert.DeviceId), maxDevices,
 		fmt.Sprintf("数据库中绑定的设备数量不应超过最大值，期望<= %d", maxDevices))
@@ -258,7 +264,7 @@ func TestClientCertConcurrency(t *testing.T) {
 			case <-stopChan:
 				return
 			default:
-				Certs.ValidateClientCert(cert, "device-0")
+				testDB(t).Certs.ValidateClientCert(cert, "device-0")
 			}
 		}
 	}()
@@ -268,7 +274,7 @@ func TestClientCertConcurrency(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		close(stopChan)
 		<-stopped
-		currentCert, err := Certs.GetClientCert(username, group)
+		currentCert, err := testDB(t).Certs.GetClientCert(username, group)
 		if err != nil {
 			t.Errorf("获取证书失败: %v", err)
 			return
@@ -278,8 +284,87 @@ func TestClientCertConcurrency(t *testing.T) {
 
 	wg.Wait()
 
-	finalCert, err := Certs.GetClientCert(username, group)
+	finalCert, err := testDB(t).Certs.GetClientCert(username, group)
 	req.NoError(err)
 	ast.Equal(CertStatusDisabled, finalCert.GetStatus(), "证书应该已被禁用")
-	ast.False(Certs.ValidateClientCert(cert, "device-0"), "证书禁用后，验证不应通过")
+	ast.False(testDB(t).Certs.ValidateClientCert(cert, "device-0"), "证书禁用后，验证不应通过")
+}
+
+// 启动/换主证书必须经 LoadCertificate：既注册 default（IP 直连无 SNI 时返回主证书）
+// 又登记认证 XML 下发的 SHA1 指纹。泛域名证书用 LoadCertificates 追加，不得清空二者
+func TestMainCertLoadSetsDefaultAndHash(t *testing.T) {
+	mainCert, err := selfsign.GenerateSelfSignedWithDNS("vpn.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wildCert, err := selfsign.GenerateSelfSignedWithDNS("*.apps.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 保存全局状态，避免污染同包其它测试
+	ntcMux.Lock()
+	saved := make(map[string]*tls.Certificate, len(nameToCertificate))
+	maps.Copy(saved, nameToCertificate)
+	ntcMux.Unlock()
+	savedHash := GetMainCertHash()
+	t.Cleanup(func() {
+		ntcMux.Lock()
+		nameToCertificate = saved
+		ntcMux.Unlock()
+		mainCertHash.Store(savedHash)
+	})
+
+	testDB(t).Certs.LoadCertificate(&mainCert)
+
+	want := sha1.Sum(mainCert.Certificate[0])
+	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+		t.Fatalf("主证书指纹未登记: got %q", got)
+	}
+	// 任意未匹配的 SNI（含 IP 直连时的空 SNI）都应回落到主证书
+	gotCert, err := testDB(t).Certs.GetCertificateBySNI("192.168.1.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotCert != &mainCert {
+		t.Fatal("default 未指向主证书，IP 直连会拿到随机临时证书")
+	}
+
+	// 追加泛域名证书后，default 与指纹保持不变
+	testDB(t).Certs.LoadCertificates([]*tls.Certificate{&wildCert})
+	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+		t.Fatalf("追加泛域名证书篡改了主证书指纹: got %q", got)
+	}
+	if c, err := testDB(t).Certs.GetCertificateBySNI("192.168.1.10"); err != nil || c != &mainCert {
+		t.Fatal("追加泛域名证书后 default 不再是主证书")
+	}
+	if c, err := testDB(t).Certs.GetCertificateBySNI("app.apps.example.com"); err != nil || c != &wildCert {
+		t.Fatal("泛域名证书未生效")
+	}
+
+	// 即使指纹登记环节被绕过，也应从 default 现算而非返回空串
+	mainCertHash.Store("")
+	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+		t.Fatalf("兜底未生效，指纹为空会导致认证 XML 下发空值: got %q", got)
+	}
+}
+
+// 自签默认证书的 SAN 应包含本机 IP，保证未配置商业证书时 IP 直连可通过 SAN 校验
+func TestLocalIPAddresses(t *testing.T) {
+	ips := localIPAddresses()
+	if len(ips) < 2 {
+		t.Fatalf("应至少包含 IPv4/IPv6 回环地址，实际 %d 个", len(ips))
+	}
+	foundV4, foundV6 := false, false
+	for _, ip := range ips {
+		switch ip.String() {
+		case "127.0.0.1":
+			foundV4 = true
+		case "::1":
+			foundV6 = true
+		}
+	}
+	if !foundV4 || !foundV6 {
+		t.Fatalf("回环地址缺失: v4=%v v6=%v", foundV4, foundV6)
+	}
 }

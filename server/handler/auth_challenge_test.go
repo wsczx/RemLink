@@ -75,10 +75,10 @@ func TestRunForcePasswordChange(t *testing.T) {
 	setupHandlerFixtures(t)
 
 	username := "forcepwd-unit"
-	_ = dbtest.DB().Delete(&dbdata.User{Username: username})
+	_ = dbtest.Engine(t).Delete(&dbdata.User{Username: username})
 	u, _ := createPortalPasswordUser(t, username, "OldPass@123")
 	u.ForcePwd = true
-	_ = dbdata.Users.SetUser(u)
+	_ = dbtest.DB(t).Users.SetUser(u)
 
 	newPwd := "NewPass@456"
 	ctx := newChallengeContext(username)
@@ -86,7 +86,7 @@ func TestRunForcePasswordChange(t *testing.T) {
 	assert.Nil(t, err)
 
 	after := &dbdata.User{}
-	assert.Nil(t, dbdata.Users.GetByUsername(username, after))
+	assert.Nil(t, dbtest.DB(t).Users.GetByUsername(username, after))
 	assert.False(t, after.ForcePwd)
 	// 读取对 pin_code 透明解密，无法直接 verify 密文，故用同一哈希算法自洽校验
 	hashed, herr := utils.PasswordHash(newPwd)
@@ -100,7 +100,7 @@ func TestRunForcePasswordChange(t *testing.T) {
 	assert.NotNil(t, info)
 	assert.False(t, info.ForcePwd)
 
-	_ = dbtest.DB().Delete(&dbdata.User{Username: username})
+	_ = dbtest.Engine(t).Delete(&dbdata.User{Username: username})
 }
 
 // 拒绝不合策略的密码

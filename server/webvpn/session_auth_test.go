@@ -7,14 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/base"
-	"github.com/wsczx/remlink/dbtest"
-	"github.com/wsczx/remlink/pkg/jwt"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wsczx/remlink/auth"
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
+	"github.com/wsczx/remlink/pkg/jwt"
 )
 
 var testAuthSvc *auth.Service
@@ -25,10 +24,10 @@ func setupDB(t *testing.T) {
 	t.Helper()
 	dbtest.SetupDB(t)
 	// 每个用例使用独立库：重置 manager 缓存，避免读到上一个库的会话
-	db := dbtest.DB()
-	testAuthSvc = auth.NewService(dbdata.NewAuthSources(dbtest.NewStores(t)))
-	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(dbdata.WebVpn))
-	testManager = NewManager(testTokens, dbdata.NewUserStore(db), dbdata.NewWebVpnStore(db))
+	db := dbtest.DB(t)
+	testAuthSvc = auth.NewService(dbdata.NewAuthSources(dbtest.DB(t)))
+	testTokens = jwt.NewTokenManager(dbdata.NewWebVpnRevocations(dbtest.DB(t).WebVpn))
+	testManager = NewManager(testTokens, dbdata.NewUsers(db), dbdata.NewWebVpn(db))
 	testManager.Session().ResetCache()
 	t.Cleanup(func() {
 		testManager.Session().ResetCache()
@@ -38,7 +37,7 @@ func setupDB(t *testing.T) {
 func TestSessionClearDomainMatchesIssue(t *testing.T) {
 	setupDB(t)
 
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	m := testManager
 	host := "app.wv.example.com"
@@ -85,7 +84,7 @@ func TestExchangeGrantRevokedUser(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	// 1. 签发 grant（此时未吊销，可兑换）
 	w1 := httptest.NewRecorder()
@@ -110,7 +109,7 @@ func TestExchangeGrantRevokedFallsBackToPortalSession(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "carol", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "carol", Status: 1}))
 
 	// 先签发 grant，再整用户吊销，使该 grant 明确早于吊销阈值
 	grantResp := httptest.NewRecorder()
@@ -148,7 +147,7 @@ func TestExchangeGrantWorksWithoutPortalSessionCookie(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "grant-user", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "grant-user", Status: 1}))
 	grantResp := httptest.NewRecorder()
 	grantReq := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)
 	_, err := m.Session().IssueGrant(grantResp, grantReq, &dbdata.User{Username: "grant-user"}, "portal-jti")
@@ -165,7 +164,7 @@ func TestExchangeGrantCookieRequiresClientIP(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "alice", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "alice", Status: 1}))
 
 	w1 := httptest.NewRecorder()
 	r1 := httptest.NewRequest(http.MethodGet, "https://portal.example.com/", nil)
@@ -196,8 +195,8 @@ func TestRenewRequiresProjectedExternalUser(t *testing.T) {
 	m := testManager
 	base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnSessionTTL = 60 })
 
-	// 第三方用户已投影到 DB，claims 仅保留为签发快照
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "feishu-user", Type: "feishu", Status: 1, Groups: []string{"group-a"}}))
+	// 第三方用户已投影到 Engine，claims 仅保留为签发快照
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "feishu-user", Type: "feishu", Status: 1, Groups: []string{"group-a"}}))
 	iat := time.Now().Add(-31 * time.Minute).Unix()
 	token, err := testTokens.Issue(map[string]any{
 		"iat":           iat,
@@ -224,7 +223,7 @@ func TestExchangeGrantConcurrentConsume(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "race-user", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "race-user", Status: 1}))
 	portalToken, err := testTokens.Issue(map[string]any{}, time.Now().Add(time.Hour).Unix())
 	require.NoError(t, err)
 	portalJTI, err := testTokens.JTI(portalToken)
@@ -267,7 +266,7 @@ func TestExchangeGrantConsumes(t *testing.T) {
 
 	m := testManager
 	// 用独立用户名，避免受前序踢出测试的吊销阈值影响
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{Username: "bob", Status: 1}))
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{Username: "bob", Status: 1}))
 
 	// 签发门户会话，再用其 jti 绑定 grant
 	portalToken, err := testTokens.Issue(map[string]any{"portal_user": "bob"}, time.Now().Add(time.Hour).Unix())
@@ -299,7 +298,7 @@ func TestExpiredUserCannotExchangeGrant(t *testing.T) {
 
 	m := testManager
 	expired := time.Now().Add(-time.Hour)
-	require.NoError(t, dbtest.DB().Insert(&dbdata.User{
+	require.NoError(t, dbtest.Engine(t).Insert(&dbdata.User{
 		Username: "expired-user", Status: 1, LimitTime: &expired,
 	}))
 
@@ -315,4 +314,28 @@ func TestExpiredUserCannotExchangeGrant(t *testing.T) {
 	_, user, ok := m.Session().ExchangeGrant(httptest.NewRecorder(), r)
 	assert.False(t, ok, "已过期用户不得兑换 grant")
 	assert.Nil(t, user)
+}
+
+func TestExternalUserRequiresDBProjection(t *testing.T) {
+	setupDB(t)
+	defer dbdata.Stop()
+
+	policy := &dbdata.Policy{Name: "external-projection", Status: 1, TrafficQuota: 0, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
+	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
+	group := &dbdata.Group{Name: "external-projection", Status: 1, PolicyId: policy.Id}
+	require.NoError(t, dbtest.DB(t).Groups.SetGroup(group))
+
+	claims := map[string]any{
+		"webvpn_grant_type": "dingtalk",
+		"webvpn_groups":     []string{group.Name},
+	}
+
+	assert.Nil(t, testManager.Users().Resolve("not-projected", claims), "claims 不能替代 Engine 用户事实")
+
+	user := &dbdata.User{Username: "projected", Type: "dingtalk", Status: 1, Groups: []string{group.Name}}
+	require.NoError(t, dbtest.DB(t).Users.SetUser(user))
+	resolved := testManager.Users().Resolve("projected", claims)
+	require.NotNil(t, resolved)
+	assert.Equal(t, "dingtalk", resolved.Type)
+	assert.Equal(t, []string{group.Name}, resolved.Groups)
 }

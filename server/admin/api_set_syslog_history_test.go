@@ -44,7 +44,7 @@ func TestSyslogHistoryLastPageNumber(t *testing.T) {
 		r := httptest.NewRequest("GET", "/cluster/syslog/history?date="+date+"&page=-1&page_size="+
 			fmt.Sprint(tc.pageSize), nil)
 		w := httptest.NewRecorder()
-		(&Api{}).SyslogHistoryList(w, r)
+		(&Api{DB: dbtest.DB(t)}).SyslogHistoryList(w, r)
 
 		var resp struct {
 			Code int `json:"code"`

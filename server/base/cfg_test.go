@@ -293,19 +293,19 @@ func TestLoadPersistedPriority(t *testing.T) {
 
 	got := m.Get()
 	if got.MaxClient != 5 {
-		t.Errorf("MaxClient = %d, want 5 (命令行 flag 应优先于 DB)", got.MaxClient)
+		t.Errorf("MaxClient = %d, want 5 (命令行 flag 应优先于 Engine)", got.MaxClient)
 	}
 	if got.DbType != "sqlite3" {
-		t.Errorf("DbType = %s, want sqlite3 (db.json 应优先于 DB)", got.DbType)
+		t.Errorf("DbType = %s, want sqlite3 (db.json 应优先于 Engine)", got.DbType)
 	}
 	if got.DbSource != "remlink.db" {
-		t.Errorf("DbSource = %s, want remlink.db (db.json 应优先于 DB)", got.DbSource)
+		t.Errorf("DbSource = %s, want remlink.db (db.json 应优先于 Engine)", got.DbSource)
 	}
 	if got.AdminPass != "db-pass" {
-		t.Errorf("AdminPass = %s, want db-pass (DB 有值时应优先)", got.AdminPass)
+		t.Errorf("AdminPass = %s, want db-pass (Engine 有值时应优先)", got.AdminPass)
 	}
 	if got.JwtSecret != "db-jwt" {
-		t.Errorf("JwtSecret = %s, want db-jwt (DB 有值时应优先)", got.JwtSecret)
+		t.Errorf("JwtSecret = %s, want db-jwt (Engine 有值时应优先)", got.JwtSecret)
 	}
 }
 

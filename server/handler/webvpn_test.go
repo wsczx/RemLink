@@ -121,42 +121,42 @@ func setupWebVpnTest(t *testing.T) (backend *httptest.Server, teardown func()) {
 
 	beURL, _ := url.Parse(backend.URL)
 
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "app1", Backend: beURL.String(), Status: 1, Users: []string{"alice"},
 	}))
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "app2", Backend: beURL.String(), Status: 1, Users: []string{"bob"},
 	}))
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "appg", Backend: beURL.String(), Status: 1, Users: []string{"alice", "opsuser"}, Groups: []string{"ops"},
 	}))
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "appip", Backend: beURL.String(), Status: 1, Users: []string{"alice"},
 		IpAllowList: []string{"10.0.0.0/8"},
 	}))
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "apppath", Backend: beURL.String(), Status: 1, Users: []string{"alice"},
 		AllowPath: []string{"/api/"},
 	}))
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "apphost", Backend: beURL.String(), Status: 1, Users: []string{"alice"},
 		HostRewrite: "backend.internal",
 	}))
 	appx := &dbdata.WebVpnApp{Name: "appx", Backend: beURL.String(), Users: []string{"alice"}}
-	assert.NoError(t, dbdata.WebVpn.SetApp(appx))
-	got, err := dbdata.WebVpn.GetAppByName("appx")
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(appx))
+	got, err := dbtest.DB(t).WebVpn.GetAppByName("appx")
 	assert.NoError(t, err)
 	got.Status = 0
-	assert.NoError(t, dbdata.WebVpn.SetApp(got))
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(got))
 
 	alice := &dbdata.User{Username: "alice", Type: "local", Status: 1}
-	assert.NoError(t, dbtest.DB().Insert(alice))
+	assert.NoError(t, dbtest.Engine(t).Insert(alice))
 	bob := &dbdata.User{Username: "bob", Type: "local", Status: 1}
-	assert.NoError(t, dbtest.DB().Insert(bob))
+	assert.NoError(t, dbtest.Engine(t).Insert(bob))
 	ops := &dbdata.User{Username: "opsuser", Type: "local", Status: 1, Groups: []string{"ops"}}
-	assert.NoError(t, dbtest.DB().Insert(ops))
+	assert.NoError(t, dbtest.Engine(t).Insert(ops))
 
-	dbdata.WebVpn.RevokeReset()
+	dbtest.DB(t).WebVpn.RevokeReset()
 	testWebvpn.Session().ResetCache()
 
 	testWebvpn.Audit().Start()
@@ -380,7 +380,7 @@ func TestWebVpnProxySkipVerify(t *testing.T) {
 	}))
 	defer tlsBackend.Close()
 
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "tlsnoskip", Backend: tlsBackend.URL, Status: 1, Users: []string{"alice"},
 	}))
 	req, rec := newWebVpnReq(t, backend, "alice", "/")
@@ -388,7 +388,7 @@ func TestWebVpnProxySkipVerify(t *testing.T) {
 	webVpnProxy(testWebvpn, rec, req, "tlsnoskip")
 	assert.Equal(t, http.StatusBadGateway, rec.Code, "自签证书且未开启跳过校验应 502")
 
-	assert.NoError(t, dbdata.WebVpn.SetApp(&dbdata.WebVpnApp{
+	assert.NoError(t, dbtest.DB(t).WebVpn.SetApp(&dbdata.WebVpnApp{
 		Name: "tlsskip", Backend: tlsBackend.URL, Status: 1, Users: []string{"alice"}, SkipVerify: true,
 	}))
 	req2, rec2 := newWebVpnReq(t, backend, "alice", "/")
@@ -767,7 +767,7 @@ func TestWebVpnProxyAuditLogged(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 
 	assert.Eventually(t, func() bool {
-		list, _, err := dbdata.WebVpn.AuditList(10, 1, dbdata.WebVpnAuditSearch{Username: "alice", AppName: "app1"})
+		list, _, err := dbtest.DB(t).WebVpn.AuditList(10, 1, dbdata.WebVpnAuditSearch{Username: "alice", AppName: "app1"})
 		if err != nil {
 			return false
 		}
@@ -798,10 +798,10 @@ func TestWebVpnRevokedPersistAcrossRestart(t *testing.T) {
 	_, ok = testWebvpn.Session().UserFromToken(tok)
 	ast.False(ok, "踢出后同进程内旧会话应立即失效")
 
-	dbdata.WebVpn.RevokeReset()
+	dbtest.DB(t).WebVpn.RevokeReset()
 
 	_, ok = testWebvpn.Session().UserFromToken(tok)
-	ast.False(ok, "重启（内存清空）后旧会话应仍按 DB 阈值失效")
+	ast.False(ok, "重启（内存清空）后旧会话应仍按 Engine 阈值失效")
 }
 
 // 踢出仅使「踢出前签发」的会话失效，「踢出后新签发」不受影响
@@ -1071,8 +1071,8 @@ func TestWebVpnPortalSSOSubdomainRedirect(t *testing.T) {
 	ast := assert.New(t)
 
 	policy := &dbdata.Policy{Name: "portal-sso-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
-	ast.NoError(dbdata.Policies.SetPolicy(policy))
-	ast.NoError(dbdata.Providers.Set(&dbdata.Provider{
+	ast.NoError(dbtest.DB(t).Policies.SetPolicy(policy))
+	ast.NoError(dbtest.DB(t).Providers.Set(&dbdata.Provider{
 		Name:   "portal-sso-wxwork",
 		Type:   "wxwork",
 		Status: 1,
@@ -1080,7 +1080,7 @@ func TestWebVpnPortalSSOSubdomainRedirect(t *testing.T) {
 	}))
 	profile, err := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "wxwork", Provider: "portal-sso-wxwork"}}})
 	ast.NoError(err)
-	ast.NoError(dbdata.Groups.SetGroup(&dbdata.Group{Name: "portal-sso", Status: 1, PolicyId: policy.Id, AuthProfile: profile}))
+	ast.NoError(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{Name: "portal-sso", Status: 1, PolicyId: policy.Id, AuthProfile: profile}))
 
 	base.UpdateCfg(func(c *base.ServerConfig) {
 		c.EnableUserPortal = true

@@ -18,6 +18,7 @@ import (
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/xlzd/gotp"
 )
@@ -29,9 +30,9 @@ func createTestPolicyGroup(t *testing.T, groupName string, authProfile json.RawM
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
 	}
-	err := dbdata.Policies.SetPolicy(pt)
+	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
-	err = dbdata.Groups.SetGroup(&dbdata.Group{
+	err = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        groupName,
 		Status:      1,
 		PolicyId:    pt.Id,
@@ -59,7 +60,7 @@ func TestLocalPlusOTP_FullFlow(t *testing.T) {
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
 
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username:  username,
 		Groups:    []string{group},
 		Status:    1,
@@ -110,7 +111,7 @@ func TestLocalPlusOTP_WrongPassword(t *testing.T) {
 	profile := auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}, {Type: "otp"}}}
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		PinCode: password, OtpSecret: "JBSWY3DPEHPK3PXP",
 	})
@@ -142,7 +143,7 @@ func TestCertPlusOTP_CertPassesThenOTPChallenge(t *testing.T) {
 	}
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		OtpSecret: otpSecret,
 	})
@@ -212,7 +213,7 @@ func TestResume_ExpiredSession(t *testing.T) {
 	profile := auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}, {Type: "otp"}}}
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		PinCode: "test12", OtpSecret: otpSecret,
 	})
@@ -260,7 +261,7 @@ func TestLinkAuth_ToConnect_InitFiltersGroupsByUser(t *testing.T) {
 	otherGroup := "toconnect-other"
 	createTestPolicyGroup(t, allowedGroup, nil)
 	createTestPolicyGroup(t, otherGroup, nil)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: "toconnect-user", Groups: []string{allowedGroup}, Status: 1,
 	})
 
@@ -320,7 +321,7 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	username := "sso-otp-flow-user"
 	otpSecret := "JBSWY3DPEHPK3PXP"
 
-	err := dbdata.Providers.Set(&dbdata.Provider{
+	err := dbtest.DB(t).Providers.Set(&dbdata.Provider{
 		Name:   "test-wxwork",
 		Type:   "wxwork",
 		Status: 1,
@@ -336,7 +337,7 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	}}
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		OtpSecret: otpSecret,
 	})
@@ -378,7 +379,7 @@ func TestNativeForcePwd_LocalUserCompletesAuth(t *testing.T) {
 	profile := auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}}}
 	profileBytes, _ := json.Marshal(profile)
 	createTestPolicyGroup(t, group, profileBytes)
-	_ = dbdata.Users.SetUser(&dbdata.User{
+	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
 		PinCode: password, ForcePwd: true,
 	})

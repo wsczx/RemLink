@@ -37,8 +37,8 @@ func cleanupBackupFiles(t *testing.T) {
 func TestAllTableNames(t *testing.T) {
 	ast := assert.New(t)
 
-	names := Backups.AllTableNames()
-	ast.Len(names, len(Backups.Tables))
+	names := testDB(t).Backups.AllTableNames()
+	ast.Len(names, len(testDB(t).Backups.Tables))
 
 	for i := 1; i < len(names); i++ {
 		ast.True(names[i-1] < names[i], "names should be sorted: %v", names)
@@ -57,8 +57,8 @@ func TestGetTableSizes(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	sizes := Backups.GetTableSizes()
-	ast.Len(sizes, len(Backups.Tables))
+	sizes := testDB(t).Backups.GetTableSizes()
+	ast.Len(sizes, len(testDB(t).Backups.Tables))
 
 	groups := map[string]int{}
 	for _, s := range sizes {
@@ -75,8 +75,8 @@ func TestGetTableSizes(t *testing.T) {
 func TestAllBusinessTableNames(t *testing.T) {
 	ast := assert.New(t)
 
-	names := Backups.BusinessTableNames()
-	for _, t := range Backups.Tables {
+	names := testDB(t).Backups.BusinessTableNames()
+	for _, t := range testDB(t).Backups.Tables {
 		if t.Group == "business" {
 			ast.Contains(names, t.Name)
 		} else {
@@ -93,8 +93,8 @@ func TestTableModels_MatchesBackupTables(t *testing.T) {
 	for _, m := range models {
 		modelTypes[reflect.TypeOf(m).Elem()] = true
 	}
-	backupTypes := make(map[reflect.Type]bool, len(Backups.Tables))
-	for _, bt := range Backups.Tables {
+	backupTypes := make(map[reflect.Type]bool, len(testDB(t).Backups.Tables))
+	for _, bt := range testDB(t).Backups.Tables {
 		backupTypes[reflect.TypeOf(bt.Model)] = true
 	}
 
@@ -110,7 +110,7 @@ func TestTableModels_MatchesBackupTables(t *testing.T) {
 func TestBackupTable_NewSlicePtr_NewPtr(t *testing.T) {
 	ast := assert.New(t)
 
-	for _, bt := range Backups.Tables {
+	for _, bt := range testDB(t).Backups.Tables {
 		sp := bt.newSlicePtr()
 		ast.NotNil(sp, "table %s newSlicePtr returned nil", bt.Name)
 
@@ -138,7 +138,7 @@ func TestBackupFileRead_InvalidFilename(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Backups.NewImporter(getDB().Engine()).ReadFile(tt.filename)
+			_, err := testDB(t).Backups.NewImporter(getEngine().Engine()).ReadFile(tt.filename)
 			if tt.wantErr {
 				ast.Error(err, "expected error for %q", tt.filename)
 			} else {
@@ -152,11 +152,11 @@ func TestDeleteBackup_InvalidFilename(t *testing.T) {
 	ast := assert.New(t)
 	defer cleanupBackupFiles(t)
 
-	err := Backups.DeleteBackup("../etc/passwd")
+	err := testDB(t).Backups.DeleteBackup("../etc/passwd")
 	ast.Error(err)
 	ast.Contains(err.Error(), "invalid")
 
-	err = Backups.DeleteBackup("bad.txt")
+	err = testDB(t).Backups.DeleteBackup("bad.txt")
 	ast.Error(err)
 	ast.Contains(err.Error(), "invalid")
 }
@@ -169,7 +169,7 @@ func TestCreateBackup_Config(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	filename, err := Backups.Exporter().Create("config", nil)
+	filename, err := testDB(t).Backups.Exporter().Create("config", nil)
 	require.NoError(t, err)
 	ast.Contains(filename, "remlink_backup_config_")
 	ast.True(strings.HasSuffix(filename, ".json"))
@@ -198,9 +198,9 @@ func TestCreateBackup_Full(t *testing.T) {
 	defer cleanupBackupFiles(t)
 
 	u := User{Username: "backup_test_user", Nickname: "测试用户"}
-	_ = getDB().Insert(&u)
+	_ = testDB(t).Users.Insert(&u)
 
-	filename, err := Backups.Exporter().Create("full", nil)
+	filename, err := testDB(t).Backups.Exporter().Create("full", nil)
 	require.NoError(t, err)
 	ast.Contains(filename, "remlink_backup_full_")
 
@@ -214,7 +214,7 @@ func TestCreateBackup_Full(t *testing.T) {
 	ast.NotNil(data.Config)
 	ast.NotNil(data.Tables)
 
-	businessNames := Backups.BusinessTableNames()
+	businessNames := testDB(t).Backups.BusinessTableNames()
 	for _, n := range businessNames {
 		ast.Contains(data.Tables, n, "business table %s should be in backup", n)
 	}
@@ -230,7 +230,7 @@ func TestCreateBackup_FullWithIncludeTables(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	filename, err := Backups.Exporter().Create("full", []string{"user", "group"})
+	filename, err := testDB(t).Backups.Exporter().Create("full", []string{"user", "group"})
 	require.NoError(t, err)
 
 	filePath := filepath.Join(backupFileDir, filename)
@@ -253,7 +253,7 @@ func TestCreateBackup_InvalidType(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	_, err := Backups.Exporter().Create("unknown", nil)
+	_, err := testDB(t).Backups.Exporter().Create("unknown", nil)
 
 	ast.NoError(err)
 }
@@ -262,7 +262,7 @@ func TestListBackups_Empty(t *testing.T) {
 	ast := assert.New(t)
 	defer cleanupBackupFiles(t)
 
-	list, err := Backups.ListBackups()
+	list, err := testDB(t).Backups.ListBackups()
 	ast.NoError(err)
 
 	for _, f := range list {
@@ -278,10 +278,10 @@ func TestListAndDeleteBackup(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	filename, err := Backups.Exporter().Create("config", nil)
+	filename, err := testDB(t).Backups.Exporter().Create("config", nil)
 	require.NoError(t, err)
 
-	list, err := Backups.ListBackups()
+	list, err := testDB(t).Backups.ListBackups()
 	require.NoError(t, err)
 	ast.GreaterOrEqual(len(list), 1)
 
@@ -295,9 +295,9 @@ func TestListAndDeleteBackup(t *testing.T) {
 	}
 	ast.True(found, "backup file should appear in list")
 
-	ast.NoError(Backups.DeleteBackup(filename))
+	ast.NoError(testDB(t).Backups.DeleteBackup(filename))
 
-	list, err = Backups.ListBackups()
+	list, err = testDB(t).Backups.ListBackups()
 	require.NoError(t, err)
 	for _, f := range list {
 		ast.NotEqual(f.Name, filename)
@@ -313,69 +313,69 @@ func TestBackup_RoundTrip(t *testing.T) {
 	defer cleanupBackupFiles(t)
 
 	p := &Policy{Name: "rt_backup_policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}
-	require.NoError(t, Policies.SetPolicy(p))
+	require.NoError(t, testDB(t).Policies.SetPolicy(p))
 
 	users := []User{
 		{Username: "rt_user1", Nickname: "还原测试1"},
 		{Username: "rt_user2", Nickname: "还原测试2"},
 	}
 	for i := range users {
-		require.NoError(t, getDB().Insert(&users[i]))
+		require.NoError(t, testDB(t).Users.Insert(&users[i]))
 		ast.NotZero(users[i].Id)
 	}
 
 	g := Group{Name: "rt_group", PolicyId: p.Id, Status: 1}
-	require.NoError(t, Groups.SetGroup(&g))
+	require.NoError(t, testDB(t).Groups.SetGroup(&g))
 	ast.NotZero(g.Id)
 
-	filename, err := Backups.Exporter().Create("full", []string{"user", "group"})
+	filename, err := testDB(t).Backups.Exporter().Create("full", []string{"user", "group"})
 	require.NoError(t, err)
 
 	userIds := []int{users[0].Id, users[1].Id}
 	groupId := g.Id
 
-	sess := getDB().Engine().NewSession()
+	sess := getEngine().Engine().NewSession()
 	defer sess.Close()
 	require.NoError(t, sess.Begin())
-	require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess, "user"))
-	require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess, "group"))
+	require.NoError(t, testDB(t).Backups.NewImporter(getEngine().Engine()).ClearTable(sess, "user"))
+	require.NoError(t, testDB(t).Backups.NewImporter(getEngine().Engine()).ClearTable(sess, "group"))
 	require.NoError(t, sess.Commit())
 
-	ast.Zero(Backups.TableCount("user"))
-	ast.Zero(Backups.TableCount("group"))
+	ast.Zero(testDB(t).Backups.TableCount("user"))
+	ast.Zero(testDB(t).Backups.TableCount("group"))
 
-	data, err := Backups.NewImporter(getDB().Engine()).ReadFile(filename)
+	data, err := testDB(t).Backups.NewImporter(getEngine().Engine()).ReadFile(filename)
 	require.NoError(t, err)
 
-	sess2 := getDB().Engine().NewSession()
+	sess2 := getEngine().Engine().NewSession()
 	defer sess2.Close()
 	require.NoError(t, sess2.Begin())
 
 	for name, raw := range data.Tables {
-		bt, ok := Backups.TableByName[name]
+		bt, ok := testDB(t).Backups.TableByName[name]
 		if !ok {
 			continue
 		}
 		exist, _ := sess2.IsTableExist(bt.newPtr())
 		if exist {
-			require.NoError(t, Backups.NewImporter(getDB().Engine()).ClearTable(sess2, name))
-			require.NoError(t, Backups.NewImporter(getDB().Engine()).ImportTable(sess2, name, raw))
+			require.NoError(t, testDB(t).Backups.NewImporter(getEngine().Engine()).ClearTable(sess2, name))
+			require.NoError(t, testDB(t).Backups.NewImporter(getEngine().Engine()).ImportTable(sess2, name, raw))
 		}
 	}
 	require.NoError(t, sess2.Commit())
 
-	ast.Equal(int64(2), Backups.TableCount("user"))
-	ast.Equal(int64(1), Backups.TableCount("group"))
+	ast.Equal(int64(2), testDB(t).Backups.TableCount("user"))
+	ast.Equal(int64(1), testDB(t).Backups.TableCount("group"))
 
 	var restoredUsers []User
-	ast.NoError(getDB().Engine().Where("id IN (?, ?)", userIds[0], userIds[1]).Find(&restoredUsers))
+	ast.NoError(getEngine().Engine().Where("id IN (?, ?)", userIds[0], userIds[1]).Find(&restoredUsers))
 	ast.Len(restoredUsers, 2)
 	for _, u := range restoredUsers {
 		ast.True(u.Username == "rt_user1" || u.Username == "rt_user2")
 	}
 
 	var restoredGroup Group
-	_, err = getDB().Engine().Where("id = ?", groupId).Get(&restoredGroup)
+	_, err = getEngine().Engine().Where("id = ?", groupId).Get(&restoredGroup)
 	ast.NoError(err)
 	ast.Equal("rt_group", restoredGroup.Name)
 }
@@ -388,16 +388,16 @@ func TestRestoreBackup_NoTables(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	filename, err := Backups.Exporter().Create("config", nil)
+	filename, err := testDB(t).Backups.Exporter().Create("config", nil)
 	require.NoError(t, err)
 
-	data, err := Backups.NewImporter(getDB().Engine()).ReadFile(filename)
+	data, err := testDB(t).Backups.NewImporter(getEngine().Engine()).ReadFile(filename)
 	require.NoError(t, err)
 	ast.Nil(data.Tables)
 
-	sess := getDB().Engine().NewSession()
+	sess := getEngine().Engine().NewSession()
 	defer sess.Close()
-	cfg, err := Backups.NewImporter(getDB().Engine()).restoreToSession(sess, data)
+	cfg, err := testDB(t).Backups.NewImporter(getEngine().Engine()).restoreToSession(sess, data)
 	ast.NoError(err)
 
 	ast.NotNil(cfg)
@@ -437,7 +437,7 @@ func TestSaveDbConfig(t *testing.T) {
 	withTempWorkDir(t)
 	defer cleanupBackupFiles(t)
 
-	require.NoError(t, Backups.SaveDbConfig("sqlite3", "/tmp/test.db"))
+	require.NoError(t, testDB(t).Backups.SaveDbConfig("sqlite3", "/tmp/test.db"))
 
 	b, err := os.ReadFile(filepath.Join("conf", "db.json"))
 	require.NoError(t, err)
@@ -467,7 +467,7 @@ func TestBackupData_VersionMismatch(t *testing.T) {
 	filePath := filepath.Join(backupFileDir, filename)
 	require.NoError(t, os.WriteFile(filePath, b, 0600))
 
-	_, err = Backups.NewImporter(getDB().Engine()).ReadFile(filename)
+	_, err = testDB(t).Backups.NewImporter(getEngine().Engine()).ReadFile(filename)
 	ast.Error(err)
 	ast.Contains(err.Error(), "版本不兼容")
 }
