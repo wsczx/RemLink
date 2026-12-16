@@ -1,7 +1,6 @@
 package dbdata
 
 type Stores struct {
-	DB                *DB
 	Users             *UserStore
 	Groups            *GroupStore
 	Policies          *PolicyStore
@@ -26,7 +25,6 @@ type Stores struct {
 
 func NewStores(db *DB) *Stores {
 	return &Stores{
-		DB:                db,
 		Users:             NewUserStore(db),
 		Groups:            NewGroupStore(db),
 		Policies:          NewPolicyStore(db),

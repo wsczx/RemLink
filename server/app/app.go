@@ -54,6 +54,9 @@ func (a *App) Init(ver, commit, buildDate string) error {
 
 // 存储相关的全局绑定集中在此
 func (a *App) bindDb(db *dbdata.DB) {
+	if a.stores != nil {
+		return
+	}
 	a.db = db
 	a.stores = dbdata.NewStores(db)
 	dbdata.SetStores(a.stores)
@@ -105,7 +108,7 @@ func (a *App) Start(ctx context.Context) error {
 	// 基础域
 	syslogHub := handler.NewSyslogHub()
 	locks := auth.NewLockManager()
-	tokens := jwt.NewTokenManager(dbdata.NewWebVpnRevocations(a.db))
+	tokens := jwt.NewTokenManager(dbdata.NewWebVpnRevocations(a.stores.WebVpn))
 	authSvc := auth.NewService(dbdata.NewAuthSources(a.stores))
 	clusterMode := base.GetCfg().ClusterMode
 	nodeID := "local"

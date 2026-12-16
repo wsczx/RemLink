@@ -21,15 +21,15 @@ func (s *SessionMetrics) SetNodeID(id string) {
 	s.nodeIDMu.Unlock()
 }
 
-func newSessionMetrics(db *DB, nodeID ...string) *SessionMetrics {
+func newSessionMetrics(stores *Stores, nodeID ...string) *SessionMetrics {
 	id := ""
 	if len(nodeID) > 0 {
 		id = nodeID[0]
 	}
-	if db == nil {
+	if stores == nil {
 		return &SessionMetrics{stats: StatsInfoIns, nodeID: id}
 	}
-	return &SessionMetrics{stats: NewStatsInfo(db), nodeID: id}
+	return &SessionMetrics{stats: stores.StatsInfo, nodeID: id}
 }
 
 func (s *SessionMetrics) Update(save bool, sample session.StatsSample) {
