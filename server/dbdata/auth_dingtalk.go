@@ -19,7 +19,7 @@ func (a *AuthDingtalk) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("获取钉钉通讯录令牌失败: %w", err)
 	}
 
-	needOTP := Groups.HasAuthType(g.AuthProfile, "otp")
+	needOTP := a.db.Groups.HasAuthType(g.AuthProfile, "otp")
 	blocked := a.ParseBlockedUserIDs()
 	isBlocked := func(id string) bool { return a.CheckUserID(id, blocked) != nil }
 
@@ -70,26 +70,26 @@ func (a *AuthDingtalk) SaveUsers(g *Group) ([]string, error) {
 		return nil, fmt.Errorf("钉钉拉取到的用户列表为空（可能部门配置错误、access_token 权限不足或应用可见范围未覆盖），组: %s", g.Name)
 	}
 
-	return syncExternalUsers(a.db, g, "dingtalk", "钉钉", remote, needOTP, isBlocked, false)
+	return syncUsers(a.db.Users, g, "dingtalk", "钉钉", remote, needOTP, isBlocked, false)
 }
 
 // 从组的 AuthProfile 中获取钉钉认证配置
-func (st *GroupStore) GetAuthDingtalk(groupName string) (*AuthDingtalk, error) {
+func (st *Groups) GetAuthDingtalk(groupName string) (*AuthDingtalk, error) {
 	groupData := &Group{}
-	if err := st.database().Get("Name", groupName, groupData); err != nil {
+	if err := st.engine().Get("Name", groupName, groupData); err != nil {
 		return nil, fmt.Errorf("用户组错误: %w", err)
 	}
 	return st.ResolveDingtalkConfig(groupData)
 }
 
 // 从 Group 的 AuthProfile 解析钉钉配置
-func (st *GroupStore) ResolveDingtalkConfig(g *Group) (*AuthDingtalk, error) {
-	cfg, err := resolveProviderConfigMap(g, "dingtalk", "钉钉")
+func (st *Groups) ResolveDingtalkConfig(g *Group) (*AuthDingtalk, error) {
+	cfg, err := resolveProviderConfig(st.db, g, "dingtalk", "钉钉")
 	if err != nil {
 		return nil, err
 	}
 
-	result := &AuthDingtalk{db: st.database()}
+	result := &AuthDingtalk{db: st.db}
 	if err := auth.GetProviderConfigFromMap(cfg, &result.DingtalkConfig); err != nil {
 		return nil, err
 	}
@@ -100,11 +100,11 @@ func (st *GroupStore) ResolveDingtalkConfig(g *Group) (*AuthDingtalk, error) {
 }
 
 // 同步所有钉钉认证源用户（按各钉钉认证源的 sync_users 独立控制）
-func (st *GroupStore) SyncDingtalkUsers() []string {
-	return syncExternalUsersBySource(st.database(), extSyncSource{
+func (st *Groups) SyncDingtalkUsers() []string {
+	return syncSourceUsers(st.db, syncSource{
 		authType: "dingtalk",
 		name:     "钉钉",
-		resolve: func(db *DB, g *Group) (bool, func(*Group) ([]string, error), error) {
+		resolve: func(g *Group) (bool, func(*Group) ([]string, error), error) {
 			cfg, err := st.ResolveDingtalkConfig(g)
 			if err != nil {
 				return false, nil, err

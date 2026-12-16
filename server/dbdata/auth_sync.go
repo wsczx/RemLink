@@ -14,7 +14,7 @@ import (
 )
 
 // 外部认证源拉取到的用户
-// 各认证源（企微/飞书/钉钉/LDAP）把自有结构转换为此形式后交给 syncExternalUsers
+// 各认证源（企微/飞书/钉钉/LDAP）把自有结构转换为此形式后交给 syncUsers
 type RemoteUser struct {
 	ID    string
 	Name  string
@@ -26,7 +26,7 @@ type RemoteUser struct {
 // needOTP 决定 DisableOtp；isBlocked 为拒绝名单判断（LDAP 传 nil）
 // fillEmptyOnly=true 仅填本地空字段（LDAP），false 远端有值即覆盖（三方源语义）
 // 拉取为空的检查由各源自行完成（各源判据不同）
-func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
+func syncUsers(users *Users, g *Group, userType, sourceName string,
 	remote map[string]RemoteUser, needOTP bool,
 	isBlocked func(string) bool, fillEmptyOnly bool) ([]string, error) {
 
@@ -45,7 +45,7 @@ func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 		}
 
 		u := &User{}
-		err := db.Get("username", ru.ID, u)
+		err := users.GetByUsername(ru.ID, u)
 
 		if err != nil {
 			if !utils.CheckErrNotFound(err) {
@@ -65,7 +65,7 @@ func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 				Status:     1,
 			}
 
-			if err := db.Insert(u); err != nil {
+			if err := users.Insert(u); err != nil {
 				errs = append(errs, fmt.Errorf("新增用户 %s: %w", ru.ID, err))
 				continue
 			}
@@ -128,7 +128,7 @@ func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 			continue
 		}
 
-		if err := db.Save(u); err != nil {
+		if err := users.Save(u); err != nil {
 			errs = append(errs, fmt.Errorf("更新用户 %s: %w", ru.ID, err))
 			continue
 		}
@@ -140,8 +140,8 @@ func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 	base.Info(sourceName+"用户同步完成，组:", g.Name,
 		" 新增:", added, " 更新:", updated, " 跳过:", skipped)
 
-	removed, err := cleanupAbsentExternalUsers(
-		db, g, userType, sourceName, synced, isBlocked,
+	removed, err := removeAbsentUsers(
+		users, g, userType, sourceName, synced, isBlocked,
 	)
 	if err != nil {
 		errs = append(errs, err)
@@ -151,19 +151,19 @@ func syncExternalUsers(db *DB, g *Group, userType, sourceName string,
 }
 
 // 清理失联用户：从组中移除；无其他组时删除
-func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string,
+func removeAbsentUsers(users *Users, g *Group, userType, sourceName string,
 	synced map[string]struct{}, isBlocked func(string) bool) ([]string, error) {
 
-	var users []User
+	var usersList []User
 	changed := make([]string, 0)
 	var errs []error
 
-	if err := db.FindWhere(&users, 0, 0, "type = ?", userType); err != nil {
+	if err := users.engine().FindWhere(&usersList, 0, 0, "type = ?", userType); err != nil {
 		return nil, fmt.Errorf("查询本地%s用户失败: %w", sourceName, err)
 	}
 
-	for i := range users {
-		u := &users[i]
+	for i := range usersList {
+		u := &usersList[i]
 
 		groupIndex := slices.Index(u.Groups, g.Name)
 		if groupIndex < 0 {
@@ -180,13 +180,13 @@ func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string,
 		u.Groups = slices.Delete(u.Groups, groupIndex, groupIndex+1)
 
 		if len(u.Groups) == 0 {
-			if err := db.Delete(u); err != nil {
+			if err := users.engine().Delete(u); err != nil {
 				errs = append(errs, fmt.Errorf("删除用户 %s: %w", u.Username, err))
 				continue
 			}
 			base.Info("成功删除本地"+sourceName+"用户:", u.Username)
 		} else {
-			if err := db.Save(u); err != nil {
+			if err := users.engine().Save(u); err != nil {
 				errs = append(errs, fmt.Errorf("移除用户组 %s (%s): %w",
 					u.Username, g.Name, err))
 				continue
@@ -202,7 +202,7 @@ func cleanupAbsentExternalUsers(db *DB, g *Group, userType, sourceName string,
 
 // 从组的 AuthProfile 中解析指定认证步骤的 Provider 配置
 // 四类外部认证源（企微/飞书/钉钉/LDAP）共用；各源仅需提供目标结构与完整性校验
-func resolveProviderConfigMap(g *Group, stepType, name string) (map[string]any, error) {
+func resolveProviderConfig(db *DB, g *Group, stepType, name string) (map[string]any, error) {
 	profile, err := auth.ParseAuthProfile(g.AuthProfile)
 	if err != nil {
 		return nil, fmt.Errorf("解析认证配置: %w", err)
@@ -216,7 +216,7 @@ func resolveProviderConfigMap(g *Group, stepType, name string) (map[string]any, 
 			return nil, fmt.Errorf("%s步骤未设置 Provider", name)
 		}
 
-		config, err := Providers.ResolveConfig(step.Provider, stepType)
+		config, err := db.Providers.ResolveConfig(step.Provider, stepType)
 		if err != nil {
 			return nil, fmt.Errorf("解析%s Provider %q: %w", name, step.Provider, err)
 		}
@@ -226,21 +226,21 @@ func resolveProviderConfigMap(g *Group, stepType, name string) (map[string]any, 
 	return nil, fmt.Errorf("认证配置中未找到%s步骤", name)
 }
 
-// 外部认证源的同步入口描述（驱动 syncExternalUsersBySource）
-type extSyncSource struct {
+// 外部认证源的同步入口描述（驱动 syncSourceUsers）
+type syncSource struct {
 	authType string
 	name     string
-	resolve  func(db *DB, g *Group) (enabled bool, save func(*Group) ([]string, error), err error)
+	resolve  func(g *Group) (enabled bool, save func(*Group) ([]string, error), err error)
 }
 
-func runExternalSync(db *DB, src extSyncSource, g *Group) (names []string, err error) {
+func syncGroupUsers(src syncSource, g *Group) (names []string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("同步 panic: %v\n%s", r, debug.Stack())
 		}
 	}()
 
-	enabled, save, err := src.resolve(db, g)
+	enabled, save, err := src.resolve(g)
 	if err != nil {
 		return nil, fmt.Errorf("解析配置: %w", err)
 	}
@@ -255,8 +255,8 @@ func runExternalSync(db *DB, src extSyncSource, g *Group) (names []string, err e
 }
 
 // 遍历所有组，对配置了该认证源且开启 sync_users 的组执行用户同步
-func syncExternalUsersBySource(db *DB, src extSyncSource) (changed []string) {
-	groups, err := Groups.GetAllGroups()
+func syncSourceUsers(db *DB, src syncSource) (changed []string) {
+	groups, err := db.Groups.GetAllGroups()
 	if err != nil {
 		base.Error("获取所有组失败:", err)
 		return nil
@@ -265,11 +265,11 @@ func syncExternalUsersBySource(db *DB, src extSyncSource) (changed []string) {
 	for i := range groups {
 		g := &groups[i]
 
-		if !Groups.HasAuthType(g.AuthProfile, src.authType) {
+		if !db.Groups.HasAuthType(g.AuthProfile, src.authType) {
 			continue
 		}
 
-		names, err := runExternalSync(db, src, g)
+		names, err := syncGroupUsers(src, g)
 		if err != nil {
 			base.Error(src.name+"用户同步失败:", g.Name, err)
 			continue

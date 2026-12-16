@@ -1,107 +1,236 @@
 package dbdata
 
 import (
+	"errors"
+	"net"
+	"strings"
 	"time"
 
-	"github.com/wsczx/remlink/session"
+	"xorm.io/xorm"
 )
 
-// 会话 IP 绑定查询
-type SessionIPMaps struct{ stores *Stores }
+// IP 与 MAC 映射的存储入口
+type IpMaps struct{ *table[IpMap] }
 
-func (s SessionIPMaps) maps() *IpMapStore {
-	if s.stores == nil {
-		panic("dbdata ip source unbound")
+// 按条件分页查询
+func (st *IpMaps) FindPage(page, pageSize int, where string, args ...any) ([]IpMap, int, error) {
+	var dest []IpMap
+	var count int
+	var err error
+	if where != "" {
+		count = st.engine().CountWhere(&IpMap{}, where, args...)
+		err = st.engine().FindWhere(&dest, pageSize, page, where, args...)
+	} else {
+		count = st.engine().Count(&IpMap{})
+		err = st.engine().Find(&dest, pageSize, page)
 	}
-	return s.stores.IpMaps
+	if dest == nil {
+		dest = []IpMap{}
+	}
+	return dest, count, err
 }
 
-func (s SessionIPMaps) ByIP(ip string, dest *session.IPMap) error {
-	m := &IpMap{}
-	if err := s.maps().GetByIP(ip, m); err != nil {
-		if err2 := s.maps().GetByIP6(ip, m); err2 != nil {
-			return err
+// 创建绑定指定 DB 的存储入口
+func NewIpMaps(db *DB) *IpMaps {
+	return &IpMaps{table: &table[IpMap]{db: db}}
+}
+
+type IpMap struct {
+	Id         int       `json:"id" xorm:"pk autoincr not null"`
+	IpAddr     string    `json:"ip_addr" xorm:"varchar(64) not null unique"`
+	IpAddr6    string    `json:"ip_addr6" xorm:"varchar(64)"`                                              // IPv6 双栈地址；与 v4 同属一行（同 mac_addr+ip_group），不单独建行以避免 mac_addr 唯一约束冲突
+	MacAddr    string    `json:"mac_addr" xorm:"varchar(32) not null unique(MacGroup)"`                    // mac_addr 与 ip_group 组成复合唯一（同 MAC 跨组可有多行绑定）
+	Group      string    `json:"group" xorm:"varchar(60) not null default '' 'ip_group' unique(MacGroup)"` // 所属组/出口；同 MAC 跨组允许多行
+	UniqueMac  bool      `json:"unique_mac" xorm:"Bool index"`
+	Username   string    `json:"username" xorm:"varchar(60)"`
+	Nickname   string    `json:"nickname" xorm:"-"`
+	Keep       bool      `json:"keep" xorm:"Bool"` // 保留 ip-mac 绑定
+	KeepTime   time.Time `json:"keep_time" xorm:"DateTime"`
+	Note       string    `json:"note" xorm:"varchar(255)"` // 备注
+	LastLogin  time.Time `json:"last_login" xorm:"DateTime"`
+	NodeID     string    `json:"node_id" xorm:"varchar(64) 'node_id' index"`
+	LeaseUntil time.Time `json:"lease_until" xorm:"DateTime index"`
+	Status     string    `json:"status" xorm:"varchar(16) default 'expired' index"`
+	UpdatedAt  time.Time `json:"updated_at" xorm:"DateTime updated"`
+}
+
+func (st *IpMaps) SetIpMap(v *IpMap) error {
+	var err error
+
+	if len(v.IpAddr) < 4 || len(v.MacAddr) < 6 {
+		return errors.New("IP或MAC错误")
+	}
+
+	if ip := net.ParseIP(v.IpAddr); ip == nil || ip.To4() == nil {
+		return errors.New("IP错误：仅支持 IPv4 地址")
+	}
+	if v.IpAddr6 != "" {
+		if ip6 := net.ParseIP(v.IpAddr6); ip6 == nil || ip6.To4() != nil {
+			return errors.New("IPv6 地址错误")
 		}
 	}
-	assignIPMap(dest, m)
-	return nil
-}
 
-func (s SessionIPMaps) ByMAC(mac, group string) (*session.IPMap, error) {
-	m, err := s.maps().GetWhere("mac_addr=? AND ip_group=?", mac, group)
+	macHw, err := net.ParseMAC(v.MacAddr)
 	if err != nil {
-		return nil, err
+		return errors.New("MAC错误")
 	}
-	dest := &session.IPMap{}
-	assignIPMap(dest, m)
-	return dest, nil
-}
+	// 统一macAddr的格式
+	v.MacAddr = macHw.String()
 
-func (s SessionIPMaps) ByUser(username, group string, limit int) ([]session.IPMap, error) {
-	src, err := s.maps().FindWhere(limit, 1, "username=? AND ip_group=?", username, group)
-	if err != nil {
-		return nil, err
+	v.UpdatedAt = time.Now()
+	if v.Id > 0 {
+		var old IpMap
+		if err = st.engine().Get("Id", v.Id, &old); err != nil {
+			return err
+		}
+		v.NodeID = old.NodeID
+		v.LeaseUntil = old.LeaseUntil
+		v.Status = old.Status
+		if old.Status == "active" && (v.IpAddr != old.IpAddr || v.IpAddr6 != old.IpAddr6) {
+			return errors.New("活跃租约的 IP 地址不能手工修改")
+		}
+		err = st.UpdateColumnsByID(v.Id, []string{
+			"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
+			"keep", "keep_time", "note", "last_login", "updated_at",
+		}, v)
+		return err
 	}
-	dst := make([]session.IPMap, len(src))
-	for i := range src {
-		assignIPMap(&dst[i], &src[i])
-	}
-	return dst, nil
-}
-
-func (s SessionIPMaps) SaveAddress(m *session.IPMap) error {
-	row := &IpMap{
-		Id: m.Id, IpAddr: m.IpAddr, IpAddr6: m.IpAddr6, MacAddr: m.MacAddr,
-		Group: m.Group, UniqueMac: m.UniqueMac, Username: m.Username,
-		Keep: m.Keep, KeepTime: m.KeepTime, Note: m.Note,
-		LastLogin: m.LastLogin, UpdatedAt: time.Now(),
-	}
-	if row.Id == 0 {
-		row.Status = "expired"
-		row.LeaseUntil = time.Time{}
-		row.NodeID = ""
-		return s.maps().Insert(row)
-	}
-	_, err := s.maps().database().Engine().ID(row.Id).Cols(
-		"ip_addr", "ip_addr6", "mac_addr", "unique_mac", "ip_group", "username",
-		"keep", "keep_time", "note", "last_login", "updated_at",
-	).Update(row)
+	v.Status = "expired"
+	v.LeaseUntil = time.Time{}
+	v.NodeID = ""
+	err = st.engine().Insert(v)
 	return err
 }
 
-func (s SessionIPMaps) Delete(id int) error { return s.maps().Delete(id) }
-
-func (s SessionIPMaps) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error) {
-	return s.maps().ClaimIP(ip, nodeID, mac, group, username, uniqueMac, expires)
+func (st *IpMaps) RenameNode(sess *xorm.Session, oldID, newID string) error {
+	oldID = strings.TrimSpace(oldID)
+	newID = strings.TrimSpace(newID)
+	if oldID == "" || newID == "" || oldID == newID {
+		return nil
+	}
+	_, err := sess.Where("node_id = ?", oldID).
+		Cols("node_id").
+		Update(&IpMap{NodeID: newID})
+	return err
 }
 
-func (s SessionIPMaps) TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
-	return s.maps().TakeOver(id, nodeID, mac, group, username, expires)
+// 按 ID 加载 IP 映射
+func (st *IpMaps) GetByID(id int, dest *IpMap) error {
+	return st.engine().Get("Id", id, dest)
 }
 
-func (s SessionIPMaps) ReleaseLease(id int, nodeID string) (bool, error) {
-	return s.maps().ReleaseLease(id, nodeID)
+// 按 IPv4 地址加载 IP 映射
+func (st *IpMaps) GetByIP(ip string, dest *IpMap) error {
+	return st.engine().Get("ip_addr", ip, dest)
 }
 
-func (s SessionIPMaps) ReleaseAddress(id int, nodeID, ip string) (bool, error) {
-	return s.maps().ReleaseAddress(id, nodeID, ip)
+// 按 IPv6 地址加载 IP 映射
+func (st *IpMaps) GetByIP6(ip string, dest *IpMap) error {
+	return st.engine().Get("ip_addr6", ip, dest)
 }
 
-func assignIPMap(dest *session.IPMap, src *IpMap) {
-	dest.Id = src.Id
-	dest.IpAddr = src.IpAddr
-	dest.IpAddr6 = src.IpAddr6
-	dest.MacAddr = src.MacAddr
-	dest.Group = src.Group
-	dest.Username = src.Username
-	dest.Nickname = src.Nickname
-	dest.UniqueMac = src.UniqueMac
-	dest.Keep = src.Keep
-	dest.KeepTime = src.KeepTime
-	dest.Note = src.Note
-	dest.LastLogin = src.LastLogin
-	dest.LeaseUntil = src.LeaseUntil
-	dest.Status = src.Status
-	dest.UpdatedAt = src.UpdatedAt
-	dest.NodeID = src.NodeID
+// 按 ID 删除 IP 映射
+func (st *IpMaps) Delete(id int) error {
+	return st.engine().Delete(&IpMap{Id: id})
+}
+
+func (st *IpMaps) DeleteMapping(id int) error {
+	row := &IpMap{}
+	if err := st.engine().Get("Id", id, row); err != nil {
+		return err
+	}
+	if row.Status == "active" && row.LeaseUntil.After(time.Now()) {
+		return errors.New("活跃租约不能直接删除，请先释放或等待租约过期")
+	}
+	return st.Delete(id)
+}
+
+// 返回 IP 映射总行数
+func (st *IpMaps) Count() int {
+	return st.engine().Count(&IpMap{})
+}
+
+func isDuplicateRowErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") || strings.Contains(msg, "duplicate entry") || strings.Contains(msg, "duplicate key")
+}
+
+func (st *IpMaps) ClaimIP(ip, nodeID, mac, group, username string, uniqueMac bool, expires time.Time) (bool, error) {
+	row := &IpMap{
+		IpAddr: ip, MacAddr: mac, Group: group, UniqueMac: uniqueMac,
+		Username: username, LastLogin: time.Now(), NodeID: nodeID,
+		LeaseUntil: expires, Status: "active", UpdatedAt: time.Now(),
+	}
+	if err := st.engine().Insert(row); err != nil {
+		if isDuplicateRowErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (st *IpMaps) TakeOver(id int, nodeID, mac, group, username string, expires time.Time) (bool, error) {
+	now := time.Now()
+	engine := st.sql()
+
+	var conflict IpMap
+	has, err := engine.Where("mac_addr = ? AND ip_group = ? AND id <> ?", mac, group, id).Get(&conflict)
+	if err != nil {
+		return false, err
+	}
+	if has {
+		if conflict.Keep || (conflict.Status == "active" && !conflict.LeaseUntil.Before(now)) {
+			return false, nil
+		}
+		if _, err := engine.ID(conflict.Id).Delete(&IpMap{}); err != nil {
+			return false, err
+		}
+	}
+
+	row := &IpMap{
+		MacAddr: mac, Group: group, Username: username, LastLogin: now,
+		NodeID: nodeID, LeaseUntil: expires, Status: "active", UpdatedAt: now,
+	}
+	res, err := engine.
+		Where("id = ? AND node_id IN ('', 'local', ?)", id, nodeID).
+		Cols("mac_addr", "ip_group", "username", "last_login", "node_id", "lease_until", "status", "updated_at").
+		Update(row)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
+}
+
+func (st *IpMaps) ReleaseAddress(id int, nodeID, ip string) (bool, error) {
+	now := time.Now()
+	row := &IpMap{Status: "expired", LeaseUntil: now, UpdatedAt: now}
+	if ip != "" {
+		row.IpAddr6 = ""
+	}
+	where, args := "id = ? AND node_id IN ('', 'local', ?)", []any{id, nodeID}
+	cols := []string{"status", "lease_until", "updated_at"}
+	if ip != "" {
+		where += " AND ip_addr6 = ?"
+		args = append(args, ip)
+		cols = append(cols, "ip_addr6")
+	}
+	res, err := st.UpdateColumns(where, cols, row, args...)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
+}
+
+func (st *IpMaps) ReleaseLease(id int, nodeID string) (bool, error) {
+	now := time.Now()
+	row := &IpMap{Status: "expired", LeaseUntil: now, UpdatedAt: now}
+	res, err := st.UpdateColumns("id = ? AND node_id IN ('', 'local', ?)", []string{"status", "lease_until", "updated_at"}, row, id, nodeID)
+	if err != nil {
+		return false, err
+	}
+	return res > 0, nil
 }

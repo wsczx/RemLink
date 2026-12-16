@@ -36,7 +36,7 @@ func newRealtimeStore() *realtimeStore {
 
 var realtime = newRealtimeStore()
 
-type StatsInfo struct {
+type Stats struct {
 	db      *DB
 	Actions []string
 	Scopes  []string
@@ -50,35 +50,33 @@ type ScopeDetail struct {
 	feTime  string
 }
 
-var StatsInfoIns *StatsInfo
-
 // 创建统计存储
-func NewStatsInfo(db *DB) *StatsInfo {
-	return &StatsInfo{
+func NewStats(db *DB) *Stats {
+	return &Stats{
 		db:      db,
 		Actions: []string{"online", "network", "cpu", "mem"},
 		Scopes:  []string{"rt", "1h", "24h", "3d", "7d", "30d"},
 	}
 }
 
-func (s *StatsInfo) database() *DB {
+func (s *Stats) engine() *Engine {
 	if s == nil || s.db == nil || s.db.engine == nil {
-		panic("dbdata stats store unbound")
+		panic("dbdata DB unbound")
 	}
-	return s.db
+	return s.db.engine
 }
 
-func (s *StatsInfo) ValidAction(action string) bool {
+func (s *Stats) ValidAction(action string) bool {
 	return slices.Contains(s.Actions, action)
 }
 
 // 校验日期范围值
-func (s *StatsInfo) ValidScope(scope string) bool {
+func (s *Stats) ValidScope(scope string) bool {
 	return slices.Contains(s.Scopes, scope)
 }
 
 // 设置实时统计数据
-func (s *StatsInfo) SetRealTime(action string, val any) {
+func (s *Stats) SetRealTime(action string, val any) {
 	realtime.mu.Lock()
 	defer realtime.mu.Unlock()
 
@@ -94,7 +92,7 @@ func (s *StatsInfo) SetRealTime(action string, val any) {
 }
 
 // 获取实时统计数据
-func (s *StatsInfo) GetRealTime(action string) (res []any) {
+func (s *Stats) GetRealTime(action string) (res []any) {
 	realtime.mu.Lock()
 	defer realtime.mu.Unlock()
 
@@ -109,23 +107,23 @@ func (s *StatsInfo) GetRealTime(action string) (res []any) {
 }
 
 // 保存数据至数据库
-func (s *StatsInfo) SaveStatsInfo(so StatsOnline, sn StatsNetwork, sc StatsCpu, sm StatsMem) {
+func (s *Stats) SaveStatsInfo(so StatsOnline, sn StatsNetwork, sc StatsCpu, sm StatsMem) {
 	if so.Num != 0 {
-		_ = s.database().Insert(so)
+		_ = s.engine().Insert(so)
 	}
 	if sn.Up != 0 || sn.Down != 0 {
-		_ = s.database().Insert(sn)
+		_ = s.engine().Insert(sn)
 	}
 	if sc.Percent != 0 {
-		_ = s.database().Insert(sc)
+		_ = s.engine().Insert(sc)
 	}
 	if sm.Percent != 0 {
-		_ = s.database().Insert(sm)
+		_ = s.engine().Insert(sm)
 	}
 }
 
 // 获取统计数据，nodeID 为空走单机视图，具体节点或 all 走节点维度汇总
-func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []any, err error) {
+func (s *Stats) GetData(action string, scope string, node ...string) (res []any, err error) {
 	nodeID := ""
 	if len(node) > 0 {
 		nodeID = strings.TrimSpace(node[0])
@@ -166,7 +164,7 @@ func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []
 	switch action {
 	case "online":
 		rows := []StatsOnline{}
-		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		_ = s.engine().FindWhere(&rows, 0, 0, where, args...)
 		for _, row := range rows {
 			key := row.CreatedAt.Format(LayoutTimeFormatMin)
 			latest[key] = row
@@ -178,7 +176,7 @@ func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []
 		}
 	case "network":
 		rows := []StatsNetwork{}
-		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		_ = s.engine().FindWhere(&rows, 0, 0, where, args...)
 		for _, row := range rows {
 			key := row.CreatedAt.Format(LayoutTimeFormatMin)
 			latest[key] = row
@@ -192,7 +190,7 @@ func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []
 		}
 	case "cpu":
 		rows := []StatsCpu{}
-		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		_ = s.engine().FindWhere(&rows, 0, 0, where, args...)
 		for _, row := range rows {
 			key := row.CreatedAt.Format(LayoutTimeFormatMin)
 			latest[key] = row
@@ -200,7 +198,7 @@ func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []
 		}
 	case "mem":
 		rows := []StatsMem{}
-		_ = s.database().FindWhere(&rows, 0, 0, where, args...)
+		_ = s.engine().FindWhere(&rows, 0, 0, where, args...)
 		for _, row := range rows {
 			key := row.CreatedAt.Format(LayoutTimeFormatMin)
 			latest[key] = row
@@ -254,7 +252,7 @@ func (s *StatsInfo) GetData(action string, scope string, node ...string) (res []
 }
 
 // 获取日期范围的明细值
-func (s *StatsInfo) getScopeDetail(scope string) (sd *ScopeDetail) {
+func (s *Stats) getScopeDetail(scope string) (sd *ScopeDetail) {
 	sd = &ScopeDetail{}
 	t := time.Now()
 	sd.eTime = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 59, t.Nanosecond(), time.Local)
@@ -285,7 +283,7 @@ func (s *StatsInfo) getScopeDetail(scope string) (sd *ScopeDetail) {
 }
 
 // 针对日期范围进行拆解
-func (s *StatsInfo) getTimeList(sd *ScopeDetail) []string {
+func (s *Stats) getTimeList(sd *ScopeDetail) []string {
 	subSec := int64(60 * sd.minutes)
 	count := (sd.eTime.Unix()-sd.sTime.Unix())/subSec - 1
 	eTime := sd.eTime.Unix() - subSec
@@ -298,7 +296,7 @@ func (s *StatsInfo) getTimeList(sd *ScopeDetail) []string {
 }
 
 // 获取where条件
-func (s *StatsInfo) getStatsWhere(sd *ScopeDetail) (where string) {
+func (s *Stats) getStatsWhere(sd *ScopeDetail) (where string) {
 	where = "created_at BETWEEN ? AND ?"
 	min := strconv.Itoa(sd.minutes)
 	switch base.GetCfg().DbType {
@@ -314,16 +312,16 @@ func (s *StatsInfo) getStatsWhere(sd *ScopeDetail) (where string) {
 	return
 }
 
-func (s *StatsInfo) ClearStatsInfo(action string, ts string) (affected int64, err error) {
+func (s *Stats) ClearStatsInfo(action string, ts string) (affected int64, err error) {
 	switch action {
 	case "online":
-		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsOnline{})
+		affected, err = s.engine().DeleteWhere(&StatsOnline{}, "created_at < ?", ts)
 	case "network":
-		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsNetwork{})
+		affected, err = s.engine().DeleteWhere(&StatsNetwork{}, "created_at < ?", ts)
 	case "cpu":
-		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsCpu{})
+		affected, err = s.engine().DeleteWhere(&StatsCpu{}, "created_at < ?", ts)
 	case "mem":
-		affected, err = s.database().Engine().Where("created_at < ?", ts).Delete(&StatsMem{})
+		affected, err = s.engine().DeleteWhere(&StatsMem{}, "created_at < ?", ts)
 	}
 	return affected, err
 }
