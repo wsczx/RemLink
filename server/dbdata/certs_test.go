@@ -1,13 +1,17 @@
 package dbdata
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"maps"
+	"math/big"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -302,23 +306,24 @@ func TestMainCertLoadSetsDefaultAndHash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 保存全局状态，避免污染同包其它测试
-	ntcMux.Lock()
-	saved := make(map[string]*tls.Certificate, len(nameToCertificate))
-	maps.Copy(saved, nameToCertificate)
-	ntcMux.Unlock()
-	savedHash := GetMainCertHash()
+	certs := testDB(t).Certs
+	// 保存实例状态，避免污染同包其它测试
+	certs.ntcMux.Lock()
+	saved := make(map[string]*tls.Certificate, len(certs.nameToCertificate))
+	maps.Copy(saved, certs.nameToCertificate)
+	certs.ntcMux.Unlock()
+	savedHash := certs.MainCertHash()
 	t.Cleanup(func() {
-		ntcMux.Lock()
-		nameToCertificate = saved
-		ntcMux.Unlock()
-		mainCertHash.Store(savedHash)
+		certs.ntcMux.Lock()
+		certs.nameToCertificate = saved
+		certs.ntcMux.Unlock()
+		certs.mainCertHash.Store(savedHash)
 	})
 
-	testDB(t).Certs.LoadCertificate(&mainCert)
+	certs.LoadCertificate(&mainCert)
 
 	want := sha1.Sum(mainCert.Certificate[0])
-	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+	if got := certs.MainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
 		t.Fatalf("主证书指纹未登记: got %q", got)
 	}
 	// 任意未匹配的 SNI（含 IP 直连时的空 SNI）都应回落到主证书
@@ -332,7 +337,7 @@ func TestMainCertLoadSetsDefaultAndHash(t *testing.T) {
 
 	// 追加泛域名证书后，default 与指纹保持不变
 	testDB(t).Certs.LoadCertificates([]*tls.Certificate{&wildCert})
-	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+	if got := certs.MainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
 		t.Fatalf("追加泛域名证书篡改了主证书指纹: got %q", got)
 	}
 	if c, err := testDB(t).Certs.GetCertificateBySNI("192.168.1.10"); err != nil || c != &mainCert {
@@ -343,8 +348,8 @@ func TestMainCertLoadSetsDefaultAndHash(t *testing.T) {
 	}
 
 	// 即使指纹登记环节被绕过，也应从 default 现算而非返回空串
-	mainCertHash.Store("")
-	if got := GetMainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
+	certs.mainCertHash.Store("")
+	if got := certs.MainCertHash(); got != strings.ToUpper(hex.EncodeToString(want[:])) {
 		t.Fatalf("兜底未生效，指纹为空会导致认证 XML 下发空值: got %q", got)
 	}
 }
@@ -367,4 +372,60 @@ func TestLocalIPAddresses(t *testing.T) {
 	if !foundV4 || !foundV6 {
 		t.Fatalf("回环地址缺失: v4=%v v6=%v", foundV4, foundV6)
 	}
+}
+
+func TestParseCertKeepsLegacySelfSignedCertificate(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	settings := testDB(t).Settings
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	template := x509.Certificate{
+		SerialNumber:          big.NewInt(1658),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	require.NoError(t, err)
+	require.NoError(t, settings.SaveTLSCert(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))))
+
+	cert, _, err := ParseCert(settings)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+	require.Empty(t, parsed.IPAddresses, "启动加载不得静默重建旧证书，避免客户端信任的指纹突变")
+}
+
+func TestParseCertKeepsUploadedCertificate(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	settings := testDB(t).Settings
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	template := x509.Certificate{
+		SerialNumber:          big.NewInt(4242),
+		Subject:               pkix.Name{CommonName: "uploaded.example.com"},
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"uploaded.example.com"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	require.NoError(t, err)
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	require.NoError(t, settings.SaveTLSCert(certPEM, keyPEM))
+
+	cert, _, err := ParseCert(settings)
+	require.NoError(t, err)
+	require.Equal(t, "uploaded.example.com", cert.Leaf.Subject.CommonName)
 }
