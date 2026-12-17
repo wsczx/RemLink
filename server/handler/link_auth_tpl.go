@@ -291,9 +291,6 @@ var samlSuccessHTML = `<!DOCTYPE html>
 // 获取当前服务地址
 func getServerAddr(r *http.Request) string {
 	host := strings.TrimSpace(r.Host)
-	if host == "" || strings.ContainsAny(host, "\\\r\n /?#") {
-		host = base.GetCfg().WebVpnDomain
-	}
 	name, port, err := net.SplitHostPort(host)
 	if err != nil {
 		name, port = host, ""
@@ -301,7 +298,10 @@ func getServerAddr(r *http.Request) string {
 	if name == "" || strings.ContainsAny(name, "\\\r\n /?#") {
 		name, port = "localhost", ""
 	}
-	if port == "" || port == "443" {
+	if port == "" {
+		if strings.Contains(name, ":") && !strings.HasPrefix(name, "[") {
+			name = "[" + name + "]"
+		}
 		return "https://" + name
 	}
 	return "https://" + net.JoinHostPort(name, port)
