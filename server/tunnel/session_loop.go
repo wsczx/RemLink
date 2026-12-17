@@ -1,8 +1,9 @@
 package tunnel
 
 import (
-	"github.com/wsczx/remlink/session"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/wsczx/remlink/base"
 )

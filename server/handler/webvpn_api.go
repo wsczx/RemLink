@@ -1,9 +1,10 @@
 package handler
 
 import (
+	"net/http"
+
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/webvpn"
-	"net/http"
 )
 
 // 返回当前 WebVPN 会话用户基本信息

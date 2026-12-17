@@ -4,9 +4,10 @@ package handler
 
 import (
 	"encoding/xml"
-	"github.com/wsczx/remlink/auth"
 	"io"
 	"net/http"
+
+	"github.com/wsczx/remlink/auth"
 
 	"github.com/wsczx/remlink/base"
 )

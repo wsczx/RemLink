@@ -1,9 +1,10 @@
 package tunnel
 
 import (
-	"github.com/wsczx/remlink/session"
 	"sync"
 	"testing"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"

@@ -4,17 +4,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"net"
+	"net/http"
+	"net/url"
+	"time"
+
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/notify"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/wsczx/remlink/service"
-	"html"
-	"net"
-	"net/http"
-	"net/url"
-	"time"
 )
 
 func (p *PortalService) ChangePassword(w http.ResponseWriter, r *http.Request) {

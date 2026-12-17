@@ -2,12 +2,13 @@ package tunnel
 
 import (
 	"encoding/binary"
-	"github.com/wsczx/remlink/session"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/wsczx/remlink/pkg/utils"
 )

@@ -2,10 +2,11 @@ package tunnel
 
 import (
 	"fmt"
-	"github.com/wsczx/remlink/session"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/songgao/water"
 	"github.com/vishvananda/netlink"

@@ -1,10 +1,11 @@
 package handler
 
 import (
-	"github.com/wsczx/remlink/dbdata"
-	"github.com/wsczx/remlink/webvpn"
 	"net/http"
 	"strings"
+
+	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/webvpn"
 )
 
 // 写入跨域响应头；w.Header() 与反代 resp.Header 共用同一实现

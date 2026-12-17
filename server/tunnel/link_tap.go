@@ -2,10 +2,11 @@ package tunnel
 
 import (
 	"fmt"
-	"github.com/wsczx/remlink/session"
 	"io"
 	"net"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/google/gopacket"
 	"github.com/google/gopacket/layers"
