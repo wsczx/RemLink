@@ -33,14 +33,15 @@ jobs:
       - name: Download dependencies
         run: cd server && go mod download
 
+      - name: Prepare embedded UI
+        run: cd server && mkdir -p ui && touch ui/index.html
+
       - name: Vet
         run: cd server && go vet ./...
 
       - name: Build
         run: |
           cd server
-          mkdir -p ui
-          touch ui/index.html
           go build -o remlink -trimpath -ldflags "-s -w -X main.appVer=$(cat ../version) -X main.commitId=$(git rev-parse HEAD) -X main.buildDate=$(date -Iseconds)"
           ./remlink tool -v | tee /tmp/remlink-version.txt
           grep -F "$(cat ../version)" /tmp/remlink-version.txt
