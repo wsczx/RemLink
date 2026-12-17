@@ -169,6 +169,22 @@ func TestLinkAuth_AuthCert(t *testing.T) {
 	})
 }
 
+func TestGetServerAddrKeepsClientIPAndPort(t *testing.T) {
+	snapshot := *base.GetCfg()
+	defer base.SetCfgForTest(&snapshot)
+	base.UpdateCfg(func(c *base.ServerConfig) { c.WebVpnDomain = "webvpn.example.com" })
+
+	req := httptest.NewRequest(http.MethodGet, "https://192.0.2.10:443/", nil)
+	req.Host = "192.0.2.10:443"
+	require.Equal(t, "https://192.0.2.10:443", getServerAddr(req))
+}
+
+func TestGetServerAddrKeepsIPv6Host(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "https://[::1]:443/", nil)
+	req.Host = "[::1]:443"
+	require.Equal(t, "https://[::1]:443", getServerAddr(req))
+}
+
 func TestLinkAuthCertHashUsesLoadedCertificate(t *testing.T) {
 	db := dbtest.SetupDB(t)
 	cert, err := selfsign.GenerateSelfSignedWithDNS("vpn.example.com")
