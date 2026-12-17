@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/session"
 )
 
 func withTempWorkDir(t *testing.T) {
@@ -312,7 +313,7 @@ func TestBackup_RoundTrip(t *testing.T) {
 	defer closeIpdata()
 	defer cleanupBackupFiles(t)
 
-	p := &Policy{Name: "rt_backup_policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}
+	p := &Policy{PolicyRules: session.PolicyRules{Name: "rt_backup_policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}}
 	require.NoError(t, testDB(t).Policies.SetPolicy(p))
 
 	users := []User{

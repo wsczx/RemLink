@@ -14,6 +14,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
+	"github.com/wsczx/remlink/session"
 )
 
 var testAuthSvc *auth.Service
@@ -319,7 +320,7 @@ func TestExpiredUserCannotExchangeGrant(t *testing.T) {
 func TestExternalUserRequiresDBProjection(t *testing.T) {
 	setupDB(t)
 
-	policy := &dbdata.Policy{Name: "external-projection", Status: 1, TrafficQuota: 0, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
+	policy := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "external-projection", Status: 1, TrafficQuota: 0, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
 	group := &dbdata.Group{Name: "external-projection", Status: 1, PolicyId: policy.Id}
 	require.NoError(t, dbtest.DB(t).Groups.SetGroup(group))

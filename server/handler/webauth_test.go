@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
@@ -78,11 +80,11 @@ func TestWebAuthStart_Success(t *testing.T) {
 	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-web",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	assert.New(t).Nil(err)
 
@@ -163,11 +165,11 @@ func TestWebAuthSelectGroup_Success(t *testing.T) {
 
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-sel",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
@@ -282,11 +284,11 @@ func TestWebAuthStep_InvalidState(t *testing.T) {
 func TestWebAuthStepPhoneIgnoresRequestUsername(t *testing.T) {
 	setupHandlerFixtures(t)
 
-	policy := &dbdata.Policy{
+	policy := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "sms-identity-policy",
 		Status:    1,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
-	}
+	}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
 	require.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "sms-identity",
@@ -430,7 +432,7 @@ func TestWebAuthStart_CertGuardDisabled(t *testing.T) {
 		c.EnableWebAuthGroupFilter = false
 	})
 
-	pt := &dbdata.Policy{Name: "plcy-guard", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "plcy-guard", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}}
 	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "guard-group", Status: 1, PolicyId: pt.Id,
@@ -466,7 +468,7 @@ func TestWebAuthStart_CertAutoAuthFallback(t *testing.T) {
 
 	// 建一个纯 cert 首步组（触发 AnyGroupHasCertAuth()==true 且 CertAutoAuth 返回 true），
 	// 但测试用的自签名证书未登记到签发记录 → 证书认证失败 → 验证回退与清空逻辑
-	pt := &dbdata.Policy{Name: "plcy-cfall", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "plcy-cfall", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}}
 	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "cert-fallback", Status: 1, PolicyId: pt.Id,
@@ -499,7 +501,7 @@ func TestWebAuthSelectGroup_GroupFilterPrefill(t *testing.T) {
 		c.EnableWebAuthGroupFilter = true
 	})
 
-	pt := &dbdata.Policy{Name: "plcy-prefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "plcy-prefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}}
 	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "prefill-group", Status: 1, PolicyId: pt.Id,
@@ -536,7 +538,7 @@ func TestWebAuthSelectGroup_NoPrefillWhenFilterOff(t *testing.T) {
 		c.EnableWebAuthGroupFilter = false
 	})
 
-	pt := &dbdata.Policy{Name: "plcy-noprefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "plcy-noprefill", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}}
 	assert.New(t).Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	assert.New(t).Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "noprefill-group", Status: 1, PolicyId: pt.Id,
@@ -722,7 +724,7 @@ func TestWebAuthStepSyncsRequestCredentialsIntoContext(t *testing.T) {
 	setupHandlerFixtures(t)
 	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableWebAuth = true })
 
-	pt := &dbdata.Policy{Name: "sync-cred-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "sync-cred-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	require.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "sync-cred-group", Status: 1, PolicyId: pt.Id,

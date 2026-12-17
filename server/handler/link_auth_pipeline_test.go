@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
@@ -25,11 +27,11 @@ import (
 
 func createTestPolicyGroup(t *testing.T, groupName string, authProfile json.RawMessage) {
 	ast := assert.New(t)
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-" + groupName,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 	err = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{

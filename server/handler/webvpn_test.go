@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
@@ -1070,7 +1072,7 @@ func TestWebVpnPortalSSOSubdomainRedirect(t *testing.T) {
 	defer teardown()
 	ast := assert.New(t)
 
-	policy := &dbdata.Policy{Name: "portal-sso-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
+	policy := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "portal-sso-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}}
 	ast.NoError(dbtest.DB(t).Policies.SetPolicy(policy))
 	ast.NoError(dbtest.DB(t).Providers.Set(&dbdata.Provider{
 		Name:   "portal-sso-wxwork",

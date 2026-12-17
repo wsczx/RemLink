@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
@@ -85,7 +87,7 @@ func TestLinkAuth_AuthCert(t *testing.T) {
 
 	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="auth-reply"><auth><username>test</username><password>test</password></auth><group-select>default</group-select></config-auth>`
 
-	pt := &dbdata.Policy{Name: "cert-auth-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "cert-auth-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	_ = dbtest.DB(t).Policies.SetPolicy(pt)
 
 	t.Run("CertOnly_NoTLS", func(t *testing.T) {

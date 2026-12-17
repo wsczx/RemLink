@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wsczx/remlink/session"
 )
 
 // 验证外部同步返回被新增/更新的用户名，供上层失效缓存
@@ -13,7 +14,7 @@ func TestSyncUsersReturnsChanged(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	p := &Policy{Name: "sync-changed-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	p := &Policy{PolicyRules: session.PolicyRules{Name: "sync-changed-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}}
 	require.NoError(t, testDB(t).Policies.SetPolicy(p))
 	g := &Group{Name: "sync-changed-group", Status: 1, PolicyId: p.Id}
 	require.NoError(t, testDB(t).Groups.SetGroup(g))
@@ -44,7 +45,7 @@ func TestSyncUsersNoOTPNoSpuriousChange(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	p := &Policy{Name: "sync-no-otp-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	p := &Policy{PolicyRules: session.PolicyRules{Name: "sync-no-otp-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}}
 	require.NoError(t, testDB(t).Policies.SetPolicy(p))
 	g := &Group{Name: "sync-no-otp-group", Status: 1, PolicyId: p.Id}
 	require.NoError(t, testDB(t).Groups.SetGroup(g))
@@ -72,7 +73,7 @@ func TestSyncSourceUsersPanicIsolatedPerGroup(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	p := &Policy{Name: "panic-isolation-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}
+	p := &Policy{PolicyRules: session.PolicyRules{Name: "panic-isolation-policy", Status: 1, ClientDns: []ValData{{Val: "114.114.114.114"}}}}
 	require.NoError(t, testDB(t).Policies.SetPolicy(p))
 	profile := json.RawMessage(`{"step":[{"type":"wxwork","provider":"dummy"}]}`)
 	require.NoError(t, testDB(t).Groups.SetGroup(&Group{

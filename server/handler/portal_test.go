@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
@@ -56,11 +58,11 @@ func TestValidatePasswordStrength(t *testing.T) {
 func createPortalLoginSetup(t *testing.T, username, password, groupName string) {
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-" + groupName,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
@@ -171,11 +173,11 @@ func TestPortalLogin_Disabled(t *testing.T) {
 func createPortalPasswordUser(t *testing.T, username, password string) (*dbdata.User, string) {
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-pwd",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	_ = dbtest.DB(t).Policies.SetPolicy(pt)
 
 	g := &dbdata.Group{
@@ -345,11 +347,11 @@ func TestPortalChangePassword_ExternalUser(t *testing.T) {
 
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-ext",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	_ = dbtest.DB(t).Policies.SetPolicy(pt)
 	_ = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "default",
@@ -435,11 +437,11 @@ func TestPortalResetPassword_Success(t *testing.T) {
 
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "plcy-reset",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
@@ -574,7 +576,7 @@ func TestPortalLogin_OTP(t *testing.T) {
 		c.SendOtp = false
 	})
 
-	pt := &dbdata.Policy{Name: "plcy-otp", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "plcy-otp", ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}, Status: 1}}
 	_ = dbtest.DB(t).Policies.SetPolicy(pt)
 	_ = dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name:        "otpgrp",

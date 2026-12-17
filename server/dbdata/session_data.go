@@ -75,22 +75,15 @@ func (st *Policies) SessionPolicy(user, group string) (*session.ConnSettings, er
 	}
 	u := &User{}
 	_ = st.users().GetByUsername(user, u)
-	raw := &session.ConnSettings{
-		Username: user, GroupId: g.Id, GroupName: group,
-		OutDev:   g.OutDev,
-		AllowLan: p.AllowLan, Bandwidth: p.Bandwidth, BandwidthUp: p.BandwidthUp,
-		TrafficQuota: p.TrafficQuota, TrafficReset: p.TrafficReset,
-		TrafficPeriod: trafficPeriod(u),
-		EnableFakeDNS: p.EnableFakeDNS, PreferIPv6: p.PreferIPv6,
-		DsExcludeDomains: p.DsExcludeDomains, DsIncludeDomains: p.DsIncludeDomains,
-		RouteInclude: toRouteEntries(p.RouteInclude), RouteExclude: toRouteEntries(p.RouteExclude),
-		SplitDns: toRouteEntries(g.SplitDns), ClientDns: toRouteEntries(p.ClientDns),
-		LinkAcl:           toAclRules(p.LinkAcl),
-		FakeDNSUpstream:   p.FakeDNSUpstream,
-		FakeDNSIncludeSet: p.FakeDNSIncludeSet, FakeDNSExcludeSet: p.FakeDNSExcludeSet,
-	}
+	raw := session.CopyPolicyRules(&p.PolicyRules)
+	raw.Username = user
+	raw.GroupId = g.Id
+	raw.GroupName = group
+	raw.OutDev = g.OutDev
+	raw.SplitDns = toRouteEntries(g.SplitDns)
+	raw.TrafficPeriod = trafficPeriod(u)
 	raw.PolicyVersion = raw.ComputePolicyVersion()
-	return session.CopyConnSettings(raw), nil
+	return raw, nil
 }
 
 func (st *Policies) groups() *Groups { return st.db.Groups }
@@ -110,28 +103,14 @@ func (st *Policies) SessionQuotaExceeded(c *session.ConnSettings) (bool, int64) 
 	if c == nil {
 		return false, 0
 	}
-	return st.QuotaExceeded(c.Username, &Policy{
+	return st.QuotaExceeded(c.Username, &Policy{PolicyRules: session.PolicyRules{
 		TrafficQuota: c.TrafficQuota, TrafficReset: c.TrafficReset,
+	},
 	})
 }
 
 func toRouteEntries(src []ValData) []session.RouteEntry {
-	dst := make([]session.RouteEntry, len(src))
-	for i, v := range src {
-		dst[i] = session.RouteEntry{Val: v.Val, IpMask: v.IpMask}
-	}
-	return dst
-}
-
-func toAclRules(src []GroupLinkAcl) []session.AclRule {
-	dst := make([]session.AclRule, len(src))
-	for i, v := range src {
-		dst[i] = session.AclRule{
-			Action: v.Action, Protocol: v.Protocol, IpProto: int(v.IpProto),
-			Val: v.Val, Port: v.Port, Ports: v.Ports, IpNet: v.IpNet,
-		}
-	}
-	return dst
+	return append([]session.RouteEntry(nil), src...)
 }
 
 func (ua *UserActLogs) Emit(log session.ActLog, userAgent string) {

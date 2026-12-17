@@ -56,7 +56,53 @@ func TestConnSettingsComputePolicyVersion(t *testing.T) {
 	ast.NotEqual(first, settings.ComputePolicyVersion())
 }
 
-func TestCopyConnSettingsDeepCopy(t *testing.T) {
+func TestPolicyVersionIgnoresDisplayOnlyFields(t *testing.T) {
+	base := &PolicyRules{
+		Name: "p", Note: "策略备注", Status: 1,
+		Bandwidth: 100,
+		ClientDns: []RouteEntry{{Val: "1.1.1.1", Note: "dns备注"}},
+		SplitDns:  []RouteEntry{{Val: "split.example"}},
+		LinkAcl:   []AclRule{{Action: "allow", Val: "0.0.0.0/0", Note: "acl备注"}},
+		Username:  "u", GroupName: "g", TrafficPeriod: "20260101000000",
+	}
+	first := base.ComputePolicyVersion()
+
+	changed := *CopyPolicyRules(base)
+	changed.Note = "改策略备注"
+	changed.ClientDns[0].Note = "改dns备注"
+	changed.LinkAcl[0].Note = "改acl备注"
+	changed.Name = "改名"
+	changed.Username = "other"
+	changed.GroupName = "other-g"
+	changed.TrafficPeriod = "20270202000000"
+	assert.Equal(t, first, changed.ComputePolicyVersion(), "展示字段与身份计费字段不应影响策略版本")
+
+	changed.Bandwidth = 200
+	assert.NotEqual(t, first, changed.ComputePolicyVersion(), "策略字段变化应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.OutDev = "eth1"
+	assert.NotEqual(t, first, changed.ComputePolicyVersion(), "出网网卡变化应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.SplitDns[0].Val = "changed.example"
+	assert.NotEqual(t, first, changed.ComputePolicyVersion(), "分割 DNS 变化应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.FakeDNSIncludeSet = map[string]struct{}{"new.example": {}}
+	assert.NotEqual(t, first, changed.ComputePolicyVersion(), "FakeDNS 域名集合变化应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.FakeDNSInclude = "仅格式不同 "
+	assert.Equal(t, first, changed.ComputePolicyVersion(), "FakeDNS 原始字符串格式变化不应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.SplitDns[0].Note = "改备注"
+	changed.ClientDns[0].Note = "改备注"
+	assert.Equal(t, first, changed.ComputePolicyVersion(), "条目备注变化不应影响策略版本")
+}
+
+func TestCopyPolicyRulesDeepCopy(t *testing.T) {
 	_, ipNet, _ := net.ParseCIDR("10.0.0.0/8")
 	raw := &ConnSettings{
 		ClientDns:         []RouteEntry{{Val: "8.8.8.8"}},
@@ -66,7 +112,7 @@ func TestCopyConnSettingsDeepCopy(t *testing.T) {
 			Ports: map[uint16]int8{443: 1},
 		}},
 	}
-	s := CopyConnSettings(raw)
+	s := CopyPolicyRules(raw)
 	s.ClientDns[0].Val = "1.1.1.1"
 	s.LinkAcl[0].Ports[443] = 0
 	s.LinkAcl[0].IpNet.IP[0] = 9

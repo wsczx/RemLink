@@ -101,7 +101,7 @@ func TestLinkAuthOTP(t *testing.T) {
 	setupHandlerFixtures(t)
 
 	dns := []dbdata.ValData{{Val: "8.8.8.8"}}
-	pt := dbdata.Policy{Name: "otp-test-policy", Status: 1, ClientDns: dns}
+	pt := dbdata.Policy{PolicyRules: session.PolicyRules{Name: "otp-test-policy", Status: 1, ClientDns: dns}}
 	err := dbtest.DB(t).Policies.SetPolicy(&pt)
 	ast.Nil(err)
 	group := "otp-test-group"
@@ -249,11 +249,11 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
 	setupHandlerFixtures(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name:      "sso-otp-test-policy",
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
 		Status:    1,
-	}
+	}}
 	err := dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 
@@ -379,7 +379,7 @@ func TestCreateSession(t *testing.T) {
 	username := "session-test-user"
 
 	dns := []dbdata.ValData{{Val: "8.8.8.8"}}
-	pt := &dbdata.Policy{Name: "session-test-policy", Status: 1, ClientDns: dns}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "session-test-policy", Status: 1, ClientDns: dns}}
 	err = dbtest.DB(t).Policies.SetPolicy(pt)
 	ast.Nil(err)
 	g := dbdata.Group{Name: group, Status: 1, PolicyId: pt.Id}

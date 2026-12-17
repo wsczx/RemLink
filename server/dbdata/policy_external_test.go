@@ -1,11 +1,13 @@
 package dbdata_test
 
 import (
+	"testing"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
-	"testing"
+	"github.com/wsczx/remlink/session"
 )
 
 func TestSetPolicyErrorMessages(t *testing.T) {
@@ -13,12 +15,12 @@ func TestSetPolicyErrorMessages(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	valid := func() *dbdata.Policy {
-		return &dbdata.Policy{
+		return &dbdata.Policy{PolicyRules: session.PolicyRules{
 			Name:         "policy-validate",
 			Status:       1,
 			ClientDns:    []dbdata.ValData{{Val: "8.8.8.8"}},
 			RouteInclude: nil, // 默认路由
-		}
+		}}
 	}
 	// 非默认路由，用于绕过「默认路由必须设 DNS」的前置检查
 	splitRoute := func(p *dbdata.Policy) {
@@ -93,7 +95,7 @@ func TestSetPolicyNormalization(t *testing.T) {
 	dbtest.SetupDB(t)
 	ast := assert.New(t)
 
-	p := &dbdata.Policy{Name: "policy-norm", Status: 1, ClientDns: []dbdata.ValData{{Val: " 8.8.8.8 "}}, TrafficQuota: 100}
+	p := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "policy-norm", Status: 1, ClientDns: []dbdata.ValData{{Val: " 8.8.8.8 "}}, TrafficQuota: 100}}
 	ast.NoError(dbtest.DB(t).Policies.SetPolicy(p))
 
 	ast.Equal("monthly", p.TrafficReset, "配额>0 且周期为空时应补 monthly")
@@ -105,7 +107,7 @@ func TestSetPolicyNormalization(t *testing.T) {
 
 func seedApplyPolicy(t *testing.T, name string, status int8) int {
 	t.Helper()
-	p := &dbdata.Policy{Name: name, Status: status, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	p := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: name, Status: status, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	if err := dbtest.DB(t).Policies.SetPolicy(p); err != nil {
 		t.Fatal(err)
 	}

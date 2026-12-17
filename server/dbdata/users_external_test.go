@@ -1,10 +1,12 @@
 package dbdata_test
 
 import (
+	"testing"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
-	"testing"
+	"github.com/wsczx/remlink/session"
 )
 
 // 编辑用户时，表单未提供的计数字段/创建时间/OTP 密钥不应被 AllCols 清零或重生成
@@ -12,7 +14,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 	dbtest.SetupDB(t)
 	ast := assert.New(t)
 	// SetUser 会按组名校验 Groups，测试库需先存在 default 组
-	ast.NoError(dbtest.DB(t).Policies.SetPolicy(&dbdata.Policy{Name: "test-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}))
+	ast.NoError(dbtest.DB(t).Policies.SetPolicy(&dbdata.Policy{PolicyRules: session.PolicyRules{Name: "test-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}))
 	ast.NoError(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{Name: "default", Status: 1, PolicyId: 1}))
 
 	u := &dbdata.User{
@@ -56,7 +58,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 func TestSetUser_ExplicitOtpSecretApplied(t *testing.T) {
 	dbtest.SetupDB(t)
 	ast := assert.New(t)
-	ast.NoError(dbtest.DB(t).Policies.SetPolicy(&dbdata.Policy{Name: "test-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}))
+	ast.NoError(dbtest.DB(t).Policies.SetPolicy(&dbdata.Policy{PolicyRules: session.PolicyRules{Name: "test-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}))
 	ast.NoError(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{Name: "default", Status: 1, PolicyId: 1}))
 
 	u := &dbdata.User{Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "secret123", OtpSecret: "OLD", Status: 1}

@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,7 +53,7 @@ func TestGenerateClientCert(t *testing.T) {
 	req.NoError(err, "生成客户端 CA 失败")
 
 	dns := []ValData{{Val: "8.8.8.8"}}
-	p := Policy{Name: "cert-test-policy", Status: 1, ClientDns: dns}
+	p := Policy{PolicyRules: session.PolicyRules{Name: "cert-test-policy", Status: 1, ClientDns: dns}}
 	err = testDB(t).Policies.SetPolicy(&p)
 	req.NoError(err)
 	group := "cert-test-group"
@@ -99,7 +101,7 @@ func TestCertificateAuthFlow(t *testing.T) {
 	username := "auth-test-user"
 
 	dns := []ValData{{Val: "8.8.8.8"}}
-	pt := Policy{Name: "auth-test-policy", Status: 1, ClientDns: dns}
+	pt := Policy{PolicyRules: session.PolicyRules{Name: "auth-test-policy", Status: 1, ClientDns: dns}}
 	err := testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
 	g := Group{Name: group, Status: 1, PolicyId: pt.Id}
@@ -139,7 +141,7 @@ func TestValidateClientCert(t *testing.T) {
 	req.NoError(err, "初始化客户端 CA 失败")
 
 	dns := []ValData{{Val: "8.8.8.8"}}
-	pt := Policy{Name: "cert-gen-test-policy", Status: 1, ClientDns: dns}
+	pt := Policy{PolicyRules: session.PolicyRules{Name: "cert-gen-test-policy", Status: 1, ClientDns: dns}}
 	err = testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
 	group := "test-group"
@@ -214,7 +216,7 @@ func TestClientCertConcurrency(t *testing.T) {
 
 	group := "test-group"
 	username := "test-user"
-	pt := Policy{Name: "maxdev-test-policy", Status: 1, ClientDns: []ValData{{Val: "8.8.8.8"}}}
+	pt := Policy{PolicyRules: session.PolicyRules{Name: "maxdev-test-policy", Status: 1, ClientDns: []ValData{{Val: "8.8.8.8"}}}}
 	err := testDB(t).Policies.SetPolicy(&pt)
 	req.NoError(err)
 	req.NoError(testDB(t).Groups.SetGroup(&Group{Name: group, Status: 1, PolicyId: pt.Id}))

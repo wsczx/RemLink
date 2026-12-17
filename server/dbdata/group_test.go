@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
@@ -33,11 +35,11 @@ func TestGetGroupNames(t *testing.T) {
 	})
 	ast.Nil(err)
 
-	defaultPolicy := &Policy{
+	defaultPolicy := &Policy{PolicyRules: session.PolicyRules{
 		Name:      "group-test-default",
 		ClientDns: []ValData{{Val: "114.114.114.114"}},
 		Status:    1,
-	}
+	}}
 	err = testDB(t).Policies.SetPolicy(defaultPolicy)
 	ast.Nil(err)
 	pid := defaultPolicy.Id
@@ -57,25 +59,25 @@ func TestGetGroupNames(t *testing.T) {
 	err = testDB(t).Groups.SetGroup(&g4)
 	ast.Nil(err)
 
-	p5 := &Policy{
+	p5 := &Policy{PolicyRules: session.PolicyRules{
 		Name:             "group-test-g5",
 		ClientDns:        []ValData{{Val: "114.114.114.114"}},
 		RouteInclude:     []ValData{{Val: "10.0.0.0/8"}},
 		DsIncludeDomains: "baidu.com,163.com",
 		Status:           1,
-	}
+	}}
 	err = testDB(t).Policies.SetPolicy(p5)
 	ast.Nil(err)
 	g5 := Group{Name: "g5", PolicyId: p5.Id}
 	err = testDB(t).Groups.SetGroup(&g5)
 	ast.Nil(err)
 
-	p6 := &Policy{
+	p6 := &Policy{PolicyRules: session.PolicyRules{
 		Name:             "group-test-g6",
 		ClientDns:        []ValData{{Val: "114.114.114.114"}},
 		DsExcludeDomains: "com.cn,qq.com",
 		Status:           1,
-	}
+	}}
 	err = testDB(t).Policies.SetPolicy(p6)
 	ast.Nil(err)
 	g6 := Group{Name: "g6", PolicyId: p6.Id}
@@ -106,7 +108,7 @@ func TestGetGroupNamesNormal_Hidden(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
 
-	pt := &Policy{Name: "hidden-test-policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}
+	pt := &Policy{PolicyRules: session.PolicyRules{Name: "hidden-test-policy", ClientDns: []ValData{{Val: "114.114.114.114"}}, Status: 1}}
 	ast.Nil(testDB(t).Policies.SetPolicy(pt))
 
 	vis := &Group{Name: "hidden-vis", Status: 1, PolicyId: pt.Id}
@@ -130,7 +132,7 @@ func TestAnyGroupHasCertAuth(t *testing.T) {
 		defer closeIpdata()
 		defer testDB(t).Groups.InvalidateCertAuthCache()
 
-		pt := &Policy{Name: "cert-auth-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
+		pt := &Policy{PolicyRules: session.PolicyRules{Name: "cert-auth-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}}
 		ast.Nil(testDB(t).Policies.SetPolicy(pt))
 		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-yes", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"cert"},{"type":"local"}]}`)}))
@@ -144,7 +146,7 @@ func TestAnyGroupHasCertAuth(t *testing.T) {
 		defer closeIpdata()
 		defer testDB(t).Groups.InvalidateCertAuthCache()
 
-		pt := &Policy{Name: "cert-auth-none", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
+		pt := &Policy{PolicyRules: session.PolicyRules{Name: "cert-auth-none", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}}
 		ast.Nil(testDB(t).Policies.SetPolicy(pt))
 		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-no", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"local"}]}`)}))
@@ -160,7 +162,7 @@ func TestInvalidateCertAuthCache(t *testing.T) {
 		defer closeIpdata()
 		defer testDB(t).Groups.InvalidateCertAuthCache()
 
-		pt := &Policy{Name: "cert-inv-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}
+		pt := &Policy{PolicyRules: session.PolicyRules{Name: "cert-inv-default", ClientDns: []ValData{{Val: "8.8.8.8"}}, Status: 1}}
 		ast.Nil(testDB(t).Policies.SetPolicy(pt))
 		ast.Nil(testDB(t).Groups.SetGroup(&Group{Name: "cert-inv", Status: 1, PolicyId: pt.Id,
 			AuthProfile: json.RawMessage(`{"step":[{"type":"cert"}]}`)}))
@@ -326,7 +328,7 @@ func TestGroupsVerifyAuthWithLocalProfile(t *testing.T) {
 	defer closeIpdata()
 
 	db := testDB(t)
-	p := &Policy{Name: "verify-local-policy", Status: 1, TrafficQuota: 0, ClientDns: []ValData{{Val: "8.8.8.8"}}}
+	p := &Policy{PolicyRules: session.PolicyRules{Name: "verify-local-policy", Status: 1, TrafficQuota: 0, ClientDns: []ValData{{Val: "8.8.8.8"}}}}
 	require.NoError(t, db.Policies.SetPolicy(p))
 	require.NoError(t, db.Groups.SetGroup(&Group{Name: "verify-local-group", PolicyId: p.Id, Status: 1}))
 	require.NoError(t, db.Users.SetUser(&User{Username: "verify-local", Groups: []string{"verify-local-group"}, PinCode: "123456", Status: 1}))
