@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 )
 
@@ -21,24 +22,34 @@ func (s *Service) SavePolicy(v *dbdata.Policy) error {
 	return nil
 }
 
-// 关闭引用指定策略的在线会话
+// 断开引用指定策略的在线会话；查询同步完成，关闭会话异步执行
 func (s *Service) invalidatePolicySessions(policyID int) {
+	groupNames := make([]string, 0)
 	groups, err := s.groups.GetAllGroups()
 	if err == nil {
 		for _, g := range groups {
 			if g.PolicyId == policyID {
-				s.sessionManager.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+				groupNames = append(groupNames, g.Name)
 			}
 		}
 	}
+	usernames := make([]string, 0)
 	var users []dbdata.User
 	if err := s.users.FindAll(&users); err == nil {
 		for _, u := range users {
 			if u.PolicyId == policyID {
-				s.sessionManager.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+				usernames = append(usernames, u.Username)
 			}
 		}
 	}
+	base.SafeGo(func() {
+		for _, name := range groupNames {
+			s.sessionManager.CloseGroupSessions(name, dbdata.UserLogoutReconn)
+		}
+		for _, name := range usernames {
+			s.sessionManager.CloseUserSessions(name, dbdata.UserLogoutReconn)
+		}
+	})
 }
 
 // 批量应用组策略并关闭受影响组会话
@@ -47,11 +58,17 @@ func (s *Service) ApplyGroupPolicy(ids []int, policyID int) (int, error) {
 	if err != nil {
 		return count, err
 	}
+	groupNames := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if g, err := s.groups.GetByID(id); err == nil {
-			s.sessionManager.CloseGroupSessions(g.Name, dbdata.UserLogoutReconn)
+			groupNames = append(groupNames, g.Name)
 		}
 	}
+	base.SafeGo(func() {
+		for _, name := range groupNames {
+			s.sessionManager.CloseGroupSessions(name, dbdata.UserLogoutReconn)
+		}
+	})
 	return count, nil
 }
 
@@ -65,9 +82,15 @@ func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
 	if err != nil {
 		return count, err
 	}
+	usernames := make([]string, 0, len(users))
 	for _, u := range users {
-		s.sessionManager.CloseUserSessions(u.Username, dbdata.UserLogoutReconn)
+		usernames = append(usernames, u.Username)
 	}
+	base.SafeGo(func() {
+		for _, name := range usernames {
+			s.sessionManager.CloseUserSessions(name, dbdata.UserLogoutReconn)
+		}
+	})
 	return count, nil
 }
 

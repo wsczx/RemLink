@@ -432,6 +432,7 @@ func (cs *ConnSession) Close() {
 		cs.Sess.manager.limiter.LimitClient(cs.Username, true)
 		cs.rateWg.Wait() // 确保 ratePeriod 退出后再结算，避免流量丢失
 		cs.payloadChannels()
+		cs.flushBandwidth()
 		cs.settleTraffic()
 		cs.Sess.manager.addUserActLog(cs, loginTime)
 	})
@@ -542,19 +543,16 @@ func (cs *ConnSession) ratePeriod() {
 	var quotaTick int
 	var policyTick int
 
-	for range tick.C {
+	for {
 		select {
 		case <-cs.CloseChan:
+			cs.flushBandwidth()
 			return
-		default:
+		case <-tick.C:
 		}
 
 		// 速率统计：清零本周期计数，更新每秒速率，累加会话总量
-		rtUp := cs.BandwidthUp.Swap(0)
-		rtDown := cs.BandwidthDown.Swap(0)
-		cs.BandwidthUpPeriod.Swap(rtUp / BandwidthPeriodSec)
-		cs.BandwidthDownPeriod.Swap(rtDown / BandwidthPeriodSec)
-		cs.traffic.Add(rtUp, rtDown)
+		cs.flushBandwidth()
 
 		if cs.ConnSettings != nil && cs.manager.policy != nil {
 			policyTick++
@@ -584,6 +582,14 @@ func (cs *ConnSession) ratePeriod() {
 			return
 		}
 	}
+}
+
+func (cs *ConnSession) flushBandwidth() {
+	up := cs.BandwidthUp.Swap(0)
+	down := cs.BandwidthDown.Swap(0)
+	cs.BandwidthUpPeriod.Swap(up / BandwidthPeriodSec)
+	cs.BandwidthDownPeriod.Swap(down / BandwidthPeriodSec)
+	cs.traffic.Add(up, down)
 }
 
 // 把未入库的流量写回 Engine，CAS 保证并发安全

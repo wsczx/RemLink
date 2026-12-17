@@ -31,7 +31,10 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 		return err
 	}
 	if oldExisted && groupSessionFieldsChanged(&old, v) {
-		s.sessionManager.CloseGroupSessions(oldName, dbdata.UserLogoutAdmin)
+		disconnectGroup := oldName
+		base.SafeGo(func() {
+			s.sessionManager.CloseGroupSessions(disconnectGroup, dbdata.UserLogoutAdmin)
+		})
 	}
 
 	// 组配置变化后成员 Token 中固化的组信息可能过期，统一在 service 触发撤回
