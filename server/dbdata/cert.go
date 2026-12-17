@@ -1,6 +1,7 @@
 package dbdata
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -18,7 +19,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/wsczx/remlink/pkg/utils"
@@ -37,25 +37,18 @@ import (
 	"github.com/wsczx/remlink/pkg/security"
 )
 
-var (
-	// nameToCertificate mutex
-	ntcMux            sync.RWMutex
-	nameToCertificate = make(map[string]*tls.Certificate)
-	tempCert          *tls.Certificate
-	tempCertMux       sync.Mutex
-	// 主证书 SHA1 指纹，随主证书加载/更换同步更新（认证 XML 中下发，客户端据此信任服务器证书）
-	mainCertHash atomic.Value
-)
-
 // 返回当前主证书的 SHA1 指纹，尚未加载证书时返回空串
-func GetMainCertHash() string {
-	if h, ok := mainCertHash.Load().(string); ok && h != "" {
+func (st *Certs) MainCertHash() string {
+	if st == nil {
+		return ""
+	}
+	if h, ok := st.mainCertHash.Load().(string); ok && h != "" {
 		return h
 	}
 	// 指纹未登记时从 default 证书算，避免认证 XML 的 server-cert-hash 下发空值
-	ntcMux.RLock()
-	cert, ok := nameToCertificate["default"]
-	ntcMux.RUnlock()
+	st.ntcMux.RLock()
+	cert, ok := st.nameToCertificate["default"]
+	st.ntcMux.RUnlock()
 	if !ok || cert == nil || len(cert.Certificate) == 0 {
 		return ""
 	}
@@ -337,7 +330,6 @@ func (c *LeGoClient) SaveCert(wild bool) error {
 func ParseCert(settings *Settings) (*tls.Certificate, *time.Time, error) {
 	cert, err := tryLoadCert(settings)
 	if err != nil {
-
 		if e := PrivateCert(settings); e != nil {
 			return nil, nil, e
 		}
@@ -350,7 +342,37 @@ func ParseCert(settings *Settings) (*tls.Certificate, *time.Time, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if isDefaultSelfSigned(parseCert) && !certCoversLocalIP(parseCert) {
+		base.Warn("默认自签证书 SAN 未覆盖当前服务器 IP，IP 直连 WebAuth 可能报证书错误；请手动重新生成或导入包含该 IP 的证书")
+	}
 	return cert, &parseCert.NotAfter, nil
+}
+
+func isDefaultSelfSigned(cert *x509.Certificate) bool {
+	if cert.SerialNumber == nil || cert.SerialNumber.Cmp(big.NewInt(1658)) != 0 {
+		return false
+	}
+	cn := strings.ToLower(cert.Subject.CommonName)
+	if cn != "remlink" && cn != "localhost" {
+		return false
+	}
+	if !bytes.Equal(cert.RawIssuer, cert.RawSubject) {
+		return false
+	}
+	return cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) == nil
+}
+
+func certCoversLocalIP(cert *x509.Certificate) bool {
+	have := make(map[string]bool, len(cert.IPAddresses))
+	for _, ip := range cert.IPAddresses {
+		have[ip.String()] = true
+	}
+	for _, ip := range localIPAddresses() {
+		if !have[ip.String()] {
+			return false
+		}
+	}
+	return true
 }
 
 func tryLoadCert(settings *Settings) (*tls.Certificate, error) {
@@ -436,9 +458,18 @@ func PrivateCert(settings *Settings) error {
 	return nil
 }
 
+func loopbackAddresses() []net.IP {
+	return []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+}
+
 // 返回本机全部网卡的 IP 地址（含回环），供自签证书 SAN 使用
 func localIPAddresses() []net.IP {
-	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	ips := loopbackAddresses()
+	if host, _, err := net.SplitHostPort(base.GetCfg().ServerAddr); err == nil {
+		if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() {
+			ips = append(ips, ip)
+		}
+	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		return ips
@@ -451,36 +482,36 @@ func localIPAddresses() []net.IP {
 	return ips
 }
 
-func getTempCertificate() (*tls.Certificate, error) {
-	tempCertMux.Lock()
-	defer tempCertMux.Unlock()
-	if tempCert == nil {
+func (st *Certs) getTempCertificate() (*tls.Certificate, error) {
+	st.tempCertMux.Lock()
+	defer st.tempCertMux.Unlock()
+	if st.tempCert == nil {
 		cert, err := selfsign.GenerateSelfSignedWithDNS("localhost")
 		if err != nil {
 			return nil, err
 		}
-		tempCert = &cert
+		st.tempCert = &cert
 	}
-	return tempCert, nil
+	return st.tempCert, nil
 }
 
 // Copy from tls.Config BuildNameToCertificate()
 // setDefault=true 时该证书作为默认证书（default ），false 时仅按 SAN 注册
-func buildNameToCertificate(cert *tls.Certificate, setDefault bool) {
-	ntcMux.Lock()
-	defer ntcMux.Unlock()
+func (st *Certs) buildNameToCertificate(cert *tls.Certificate, setDefault bool) {
+	st.ntcMux.Lock()
+	defer st.ntcMux.Unlock()
 
 	if setDefault {
 
-		for k := range nameToCertificate {
-			delete(nameToCertificate, k)
+		for k := range st.nameToCertificate {
+			delete(st.nameToCertificate, k)
 		}
 
-		nameToCertificate["default"] = cert
+		st.nameToCertificate["default"] = cert
 		// 同步更新主证书指纹（SHA1），保证运行期更换证书后认证 XML 下发的指纹与实际证书一致
 		h := sha1.New()
 		h.Write(cert.Certificate[0])
-		mainCertHash.Store(strings.ToUpper(hex.EncodeToString(h.Sum(nil))))
+		st.mainCertHash.Store(strings.ToUpper(hex.EncodeToString(h.Sum(nil))))
 	}
 
 	x509Cert, err := x509.ParseCertificate(cert.Certificate[0])
@@ -494,13 +525,13 @@ func buildNameToCertificate(cert *tls.Certificate, setDefault bool) {
 		base.Info("┏ Load Certificate: ", commonName)
 		base.Info("┠╌╌ Start Time:     ", startTime)
 		base.Info("┖╌╌ Expired Time:   ", expiredTime)
-		nameToCertificate[commonName] = cert
+		st.nameToCertificate[commonName] = cert
 	}
 	for _, san := range x509Cert.DNSNames {
 		base.Info("┏ Load Certificate: ", san)
 		base.Info("┠╌╌ Start Time:     ", startTime)
 		base.Info("┖╌╌ Expired Time:   ", expiredTime)
-		nameToCertificate[san] = cert
+		st.nameToCertificate[san] = cert
 	}
 }
 
@@ -537,30 +568,30 @@ func (st *Certs) CheckAndRenewCert() {
 	renewSingleCert("WebVPN 泛域名证书", true, st.db, config, parseCertWild)
 }
 func (st *Certs) GetCertificateBySNI(commonName string) (*tls.Certificate, error) {
-	ntcMux.RLock()
-	defer ntcMux.RUnlock()
+	st.ntcMux.RLock()
+	defer st.ntcMux.RUnlock()
 
 	name := strings.ToLower(commonName)
-	if cert, ok := nameToCertificate[name]; ok {
+	if cert, ok := st.nameToCertificate[name]; ok {
 		return cert, nil
 	}
 	if len(name) > 0 {
 		labels := strings.Split(name, ".")
 		labels[0] = "*"
 		wildcardName := strings.Join(labels, ".")
-		if cert, ok := nameToCertificate[wildcardName]; ok {
+		if cert, ok := st.nameToCertificate[wildcardName]; ok {
 			return cert, nil
 		}
 	}
 
-	if cert, ok := nameToCertificate["default"]; ok {
+	if cert, ok := st.nameToCertificate["default"]; ok {
 		return cert, nil
 	}
 
-	return getTempCertificate()
+	return st.getTempCertificate()
 }
 func (st *Certs) LoadCertificate(cert *tls.Certificate) {
-	buildNameToCertificate(cert, true)
+	st.buildNameToCertificate(cert, true)
 }
 
 // 注入多张证书到 SNI 表（不清旧映射，实现多证书并存）
@@ -568,7 +599,7 @@ func (st *Certs) LoadCertificate(cert *tls.Certificate) {
 func (st *Certs) LoadCertificates(certs []*tls.Certificate) {
 	for _, c := range certs {
 		if c != nil {
-			buildNameToCertificate(c, false)
+			st.buildNameToCertificate(c, false)
 		}
 	}
 }

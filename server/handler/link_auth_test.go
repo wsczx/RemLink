@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"crypto/sha1"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
@@ -57,6 +60,7 @@ func setupHandlerFixtures(t *testing.T) {
 	testPortal.resetTokens = &portalResetTokenStore{used: make(map[string]int64)}
 	testLinkAuth.users = testServices.DB.Users
 	testLinkAuth.settings = testServices.DB.Settings
+	testLinkAuth.certs = testServices.DB.Certs
 	testSSO.providers = testServices.DB.Providers
 	testPortal.users = testServices.DB.Users
 	testPortal.settings = testServices.DB.Settings
@@ -163,4 +167,15 @@ func TestLinkAuth_AuthCert(t *testing.T) {
 			t.Error("expected 200 with auth error page, got", w.Code)
 		}
 	})
+}
+
+func TestLinkAuthCertHashUsesLoadedCertificate(t *testing.T) {
+	db := dbtest.SetupDB(t)
+	cert, err := selfsign.GenerateSelfSignedWithDNS("vpn.example.com")
+	require.NoError(t, err)
+	db.Certs.LoadCertificate(&cert)
+
+	linkAuth := NewLinkAuthService(Services{DB: db})
+	want := sha1.Sum(cert.Certificate[0])
+	require.Equal(t, strings.ToUpper(hex.EncodeToString(want[:])), linkAuth.CertHash())
 }

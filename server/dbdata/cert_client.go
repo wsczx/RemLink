@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wsczx/remlink/pkg/utils"
@@ -25,11 +27,21 @@ import (
 )
 
 // 客户端证书的存储入口
-type Certs struct{ *table[ClientCertData] }
+type Certs struct {
+	*table[ClientCertData]
+	ntcMux            sync.RWMutex
+	nameToCertificate map[string]*tls.Certificate
+	tempCert          *tls.Certificate
+	tempCertMux       sync.Mutex
+	mainCertHash      atomic.Value
+}
 
 // 创建绑定指定 DB 的存储入口
 func NewCerts(db *DB) *Certs {
-	return &Certs{table: &table[ClientCertData]{db: db}}
+	return &Certs{
+		table:             &table[ClientCertData]{db: db},
+		nameToCertificate: make(map[string]*tls.Certificate),
+	}
 }
 
 // 客户端证书数据结构

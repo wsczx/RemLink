@@ -27,6 +27,7 @@ type LinkAuthService struct {
 	otpQR        http.HandlerFunc
 	users        *dbdata.Users
 	settings     *dbdata.Settings
+	certs        *dbdata.Certs
 }
 
 func NewLinkAuthService(services Services) *LinkAuthService {
@@ -42,11 +43,17 @@ func NewLinkAuthService(services Services) *LinkAuthService {
 		otpQR:        services.OTPQR,
 		users:        services.DB.Users,
 		settings:     services.DB.Settings,
+		certs:        services.DB.Certs,
 	}
 }
 
 // 返回主证书 SHA1 指纹（随证书更换实时更新）
-func (s *LinkAuthService) CertHash() string { return dbdata.GetMainCertHash() }
+func (s *LinkAuthService) CertHash() string {
+	if s == nil || s.certs == nil {
+		return ""
+	}
+	return s.certs.MainCertHash()
+}
 
 // 认证入口
 func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
