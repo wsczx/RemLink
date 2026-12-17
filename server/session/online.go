@@ -151,17 +151,17 @@ func (m *SessionManager) ListOnline(search_cate string, search_text string, show
 
 func (m *SessionManager) loadOnlineUsers(names []string) map[string]SessionUser {
 	out := make(map[string]SessionUser)
-	if m.sources == nil || m.sources.Users == nil || len(names) == 0 {
+	if m.data == nil || m.data.Users == nil || len(names) == 0 {
 		return out
 	}
-	if batch, ok := m.sources.Users.(UsersBatch); ok {
+	if batch, ok := m.data.Users.(UsersBatch); ok {
 		users, err := batch.GetMany(names)
 		if err == nil {
 			return users
 		}
 	}
 	for _, name := range names {
-		if user, err := m.sources.Users.Get(name); err == nil {
+		if user, err := m.data.Users.SessionUser(name); err == nil {
 			out[name] = user
 		}
 	}

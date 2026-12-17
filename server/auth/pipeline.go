@@ -74,7 +74,7 @@ type Pipeline struct {
 }
 
 // 根据配置创建认证管道
-func GetPipeline(profile GroupAuthProfile, sources *Sources) (*Pipeline, error) {
+func GetPipeline(profile GroupAuthProfile, data *Data) (*Pipeline, error) {
 	if len(profile.Step) == 0 {
 		return nil, fmt.Errorf("认证配置未包含任何步骤")
 	}
@@ -90,10 +90,10 @@ func GetPipeline(profile GroupAuthProfile, sources *Sources) (*Pipeline, error) 
 
 		// 注入 Provider 配置
 		if cfg.Provider != "" {
-			if sources == nil || sources.Providers == nil {
+			if data == nil || data.Providers == nil {
 				return nil, fmt.Errorf("步骤 %d 引用了 Provider %q，但未提供数据来源", i, cfg.Provider)
 			}
-			configMap, err := sources.Providers.Config(cfg.Provider, cfg.Type)
+			configMap, err := data.Providers.Config(cfg.Provider, cfg.Type)
 			if err != nil {
 				return nil, fmt.Errorf("解析 Provider %q（步骤 %d）失败: %w", cfg.Provider, i, err)
 			}

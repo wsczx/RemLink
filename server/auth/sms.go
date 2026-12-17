@@ -180,11 +180,11 @@ func (a *SmsAuth) Name() string { return "sms" }
 func (a *SmsAuth) Authenticate(ctx *Context) (StepResult, error) {
 	sms := ctx.GetSMS()
 	if sms.Phone == "" {
-		// 优先从已加载的 UserInfo 读取手机号；未加载时通过 usersGet 加载一次并缓存
+		// 优先从已加载的 UserInfo 读取手机号；未加载时通过 LoginUser 加载一次并缓存
 		if ub := ctx.UserInfo; ub != nil && ub.Phone != "" {
 			sms.Phone = ub.Phone
 		} else if ctx.Conn.Username != "" {
-			u, err := ctx.Sources.Users.Get(ctx.Conn.Username)
+			u, err := ctx.Users.LoginUser(ctx.Conn.Username)
 			if err == nil && u.Phone != "" {
 				sms.Phone = u.Phone
 			}

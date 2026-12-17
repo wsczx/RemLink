@@ -26,11 +26,11 @@ type SessionManager struct {
 	fakeDNS   *FakeDNSManager
 	fakeDNSMu sync.Mutex
 	policy    *PolicyRuntime
-	sources   *Sources
+	data      *Data
 	events    SessionEvents
 }
 
-func NewSessionManager(sources *Sources) *SessionManager {
+func NewSessionManager(data *Data) *SessionManager {
 	m := &SessionManager{
 		sessions: make(map[string]*Session),
 		dtlsIds:  make(map[string]string),
@@ -38,12 +38,12 @@ func NewSessionManager(sources *Sources) *SessionManager {
 		firewall: &FirewallManager{},
 		events:   NoopSessionEvents{},
 	}
-	m.sources = sources
-	if sources != nil {
-		m.policy = NewPolicyRuntime(sources.Policies)
+	m.data = data
+	if data != nil {
+		m.policy = NewPolicyRuntime(data.Policies)
 	}
-	if sources != nil && sources.IPMaps != nil {
-		m.pools = NewIPPool(sources.IPMaps)
+	if data != nil && data.IPMaps != nil {
+		m.pools = NewIPPool(data.IPMaps)
 	} else {
 		m.pools = NewIPPool(nil)
 	}
@@ -58,8 +58,8 @@ func (m *SessionManager) SetNodeID(id string) {
 	if m.Pools() != nil {
 		m.Pools().SetNodeID(id)
 	}
-	if m.sources != nil {
-		if setter, ok := m.sources.Metrics.(interface{ SetNodeID(string) }); ok {
+	if m.data != nil {
+		if setter, ok := m.data.Metrics.(interface{ SetNodeID(string) }); ok {
 			setter.SetNodeID(id)
 		}
 	}
@@ -298,12 +298,12 @@ func (s *Session) NewConn() *ConnSession {
 		return nil
 	}
 
-	if s.manager.sources == nil || s.manager.sources.Users == nil || s.manager.sources.Groups == nil || s.manager.sources.Policies == nil {
+	if s.manager.data == nil || s.manager.data.Users == nil || s.manager.data.Groups == nil || s.manager.data.Policies == nil {
 		base.Error("会话数据源未配置:", s.Group)
 		s.manager.limiter.LimitClient(username, true)
 		return nil
 	}
-	group, err := s.manager.sources.Groups.Get(s.Group)
+	group, err := s.manager.data.Groups.SessionGroup(s.Group)
 	if err != nil {
 		base.Error(err)
 		s.manager.limiter.LimitClient(username, true)
@@ -325,7 +325,7 @@ func (s *Session) NewConn() *ConnSession {
 			base.Warn("IPv6 地址池分配失败，客户端将以纯 v4 接入:", username)
 		}
 	}
-	user, _ := s.manager.sources.Users.Get(username)
+	user, _ := s.manager.data.Users.SessionUser(username)
 
 	cSess := &ConnSession{
 		Sess:           s,
@@ -361,7 +361,7 @@ func (s *Session) NewConn() *ConnSession {
 	cSess.dSess.Store(dSess)
 
 	// 编译不可变快照：用户个人策略优先于组策略
-	cSess.ConnSettings, err = s.manager.sources.Policies.Get(username, group.Name)
+	cSess.ConnSettings, err = s.manager.data.Policies.SessionPolicy(username, group.Name)
 	if err != nil || cSess.ConnSettings == nil {
 		base.Error("策略加载失败，拒绝连接:", username, group.Name)
 		s.manager.pools.Release(ip, ip6, macAddr)
@@ -369,7 +369,7 @@ func (s *Session) NewConn() *ConnSession {
 		return nil
 	}
 
-	if exceeded, used := s.manager.sources.Policies.QuotaExceeded(cSess.ConnSettings); exceeded {
+	if exceeded, used := s.manager.data.Policies.SessionQuotaExceeded(cSess.ConnSettings); exceeded {
 		base.Warn("流量配额已超，拒绝连接:", username, "used:", used, "quota:", cSess.ConnSettings.TrafficQuota)
 		s.manager.pools.Release(ip, ip6, macAddr)
 		s.manager.limiter.LimitClient(username, true)
@@ -578,7 +578,7 @@ func (cs *ConnSession) ratePeriod() {
 		}
 		quotaTick = 0
 		cs.settleTraffic()
-		if exceeded, _ := cs.manager.sources.Policies.QuotaExceeded(cs.ConnSettings); exceeded {
+		if exceeded, _ := cs.manager.data.Policies.SessionQuotaExceeded(cs.ConnSettings); exceeded {
 			base.Warn("流量配额超限，强制下线:", cs.Username)
 			base.SafeGo(func() { cs.CloseSess(userLogoutQuota) }) // 异步避免死锁
 			return
@@ -591,7 +591,7 @@ func (cs *ConnSession) settleTraffic() {
 	if cs.ConnSettings == nil || cs.ConnSettings.TrafficQuota <= 0 {
 		return
 	}
-	cs.traffic.Settle(tokenOf(cs), periodOf(cs), cs.Username, cs.manager.sources.Policies)
+	cs.traffic.Settle(tokenOf(cs), periodOf(cs), cs.Username, cs.manager.data.Policies)
 }
 
 const defaultMtu = 1460
@@ -821,14 +821,14 @@ func (m *SessionManager) CloseGroupSessions(group string, code ...uint8) {
 // 记录用户下线日志，包含登出原因、上下行流量和在线时长
 // 记录连接成功审计
 func (m *SessionManager) AddUserConnected(cs *ConnSession, remoteAddr, info string) {
-	if m == nil || m.sources == nil || m.sources.Audit == nil || cs == nil {
+	if m == nil || m.data == nil || m.data.Audit == nil || cs == nil {
 		return
 	}
 	groupName := ""
 	if cs.ConnSettings != nil {
 		groupName = cs.ConnSettings.GroupName
 	}
-	m.sources.Audit.Emit(ActLog{
+	m.data.Audit.Emit(ActLog{
 		Username: cs.Username, Nickname: cs.Nickname, GroupName: groupName,
 		IpAddr: cs.IpAddr.String(), RemoteAddr: remoteAddr,
 		Status: UserConnected, Info: info,
@@ -837,10 +837,10 @@ func (m *SessionManager) AddUserConnected(cs *ConnSession, remoteAddr, info stri
 }
 
 func (m *SessionManager) addUserActLog(cs *ConnSession, loginTime time.Time) {
-	if m.sources == nil || m.sources.Audit == nil {
+	if m.data == nil || m.data.Audit == nil {
 		return
 	}
-	audit := m.sources.Audit
+	audit := m.data.Audit
 	info := audit.LogoutReason(cs.LogoutCode())
 	duration := time.Since(loginTime)
 	up, down := cs.traffic.Total()
@@ -855,10 +855,10 @@ func (m *SessionManager) addUserActLog(cs *ConnSession, loginTime time.Time) {
 }
 
 func (m *SessionManager) addUserActLogBySess(sess *Session, code ...uint8) {
-	if m.sources == nil || m.sources.Audit == nil {
+	if m.data == nil || m.data.Audit == nil {
 		return
 	}
-	audit := m.sources.Audit
+	audit := m.data.Audit
 	var reason uint8 = userLogoutBanner
 	if len(code) > 0 {
 		reason = code[0]

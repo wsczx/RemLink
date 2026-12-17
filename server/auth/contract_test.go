@@ -12,7 +12,7 @@ import (
 
 type contractUsers map[string]auth.LoginUser
 
-func (f contractUsers) Get(name string) (auth.LoginUser, error) {
+func (f contractUsers) LoginUser(name string) (auth.LoginUser, error) {
 	u, ok := f[name]
 	if !ok {
 		return auth.LoginUser{}, errors.New("用户不存在")
@@ -26,8 +26,6 @@ func (f contractUsers) Label(username, nickname string) string {
 	}
 	return username
 }
-
-func (f contractUsers) UserNamesInGroups([]string) ([]string, error) { return nil, nil }
 
 type contractGroups struct {
 	profiles map[string]json.RawMessage
@@ -54,8 +52,6 @@ func (f contractGroups) AuthProfile(name string) (json.RawMessage, error) {
 func (f contractGroups) SSOUseDefaultBrowser(name, ssoType string) (bool, error) {
 	return f.external[name+ssoType], nil
 }
-
-func (f contractGroups) GetGroupNames() []string { return nil }
 
 func (f contractGroups) ByName(name string) (*auth.GroupInfo, error) {
 	profile, ok := f.profiles[name]
@@ -100,12 +96,12 @@ type contractCertificates struct{}
 
 func (contractCertificates) Trusted(*x509.Certificate, string) bool { return false }
 
-// 内存 fake 实现 auth.Sources 契约，与 dbdata 实现共用同一套断言
-func TestAuthSourcesContract(t *testing.T) {
+// 内存 fake 实现 auth.Data 契约，与 dbdata 实现共用同一套断言
+func TestAuthDataContract(t *testing.T) {
 	profile, _ := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "wxwork", Provider: "contract-sso"}}})
 
 	dbtest.Suite(t, dbtest.Fixture{
-		Sources: auth.Sources{
+		Data: auth.Data{
 			Users: contractUsers{
 				"contract-user": {
 					Username: "contract-user",

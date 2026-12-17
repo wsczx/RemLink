@@ -60,8 +60,8 @@ func (m *SessionManager) saveStatsInfo(ctx context.Context) {
 				if save {
 					count = 0
 				}
-				if m.sources != nil && m.sources.Metrics != nil {
-					m.sources.Metrics.Update(save, StatsSample{
+				if m.data != nil && m.data.Metrics != nil {
+					m.data.Metrics.Update(save, StatsSample{
 						At:     time.Now().Unix(),
 						Online: strconv.Itoa(onlineNum), NumGroups: string(numData),
 						Up: up, Down: down,

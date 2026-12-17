@@ -2,8 +2,8 @@ package session
 
 import "time"
 
-// 会话域数据来源
-type Sources struct {
+// 会话域数据能力，生产实现由 dbdata.NewSessionData 装配
+type Data struct {
 	Users    Users
 	Groups   Groups
 	Policies Policies
@@ -12,29 +12,29 @@ type Sources struct {
 	IPMaps   IPMaps
 }
 
-// 用户查询
+// 会话用户查询，生产实现：dbdata.Users
 type Users interface {
-	Get(name string) (SessionUser, error)
+	SessionUser(name string) (SessionUser, error)
 }
 
-// 批量用户查询，避免在线列表逐会话访问存储
+// 批量用户查询，生产实现：dbdata.Users
 type UsersBatch interface {
 	GetMany(names []string) (map[string]SessionUser, error)
 }
 
-// 组查询
+// 会话组查询，生产实现：dbdata.Groups
 type Groups interface {
-	Get(name string) (SessionGroup, error)
+	SessionGroup(name string) (SessionGroup, error)
 }
 
-// 策略查询与配额操作
+// 会话策略查询与配额操作，生产实现：dbdata.Policies
 type Policies interface {
-	Get(user, group string) (*ConnSettings, error)
-	QuotaExceeded(settings *ConnSettings) (bool, int64)
+	SessionPolicy(user, group string) (*ConnSettings, error)
+	SessionQuotaExceeded(settings *ConnSettings) (bool, int64)
 	AddSettlement(sessionToken, period, username string, cursor, delta int64) error
 }
 
-// 会话审计记录
+// 会话审计记录，生产实现：dbdata.UserActLogs
 type ActLog struct {
 	Username, Nickname, GroupName, IpAddr, RemoteAddr string
 	DeviceType, PlatformVersion                       string
@@ -43,7 +43,7 @@ type ActLog struct {
 	Info                                              string
 }
 
-// 审计投递
+// 审计投递，生产实现：dbdata.UserActLogs
 type Audit interface {
 	Emit(log ActLog, userAgent string)
 	LogoutReason(code uint8) string
@@ -59,7 +59,7 @@ type StatsSample struct {
 	CpuPercent, MemPercent float64
 }
 
-// 统计投递
+// 统计投递，生产实现：dbdata.Stats
 type Metrics interface {
 	Update(save bool, s StatsSample)
 }
@@ -77,7 +77,7 @@ type IPMap struct {
 	NodeID                          string
 }
 
-// IP/MAC 绑定查询
+// IP/MAC 绑定查询，生产实现：dbdata.IpMaps
 type IPMaps interface {
 	ByIP(ip string, dest *IPMap) error
 	ByMAC(mac, group string) (*IPMap, error)

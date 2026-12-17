@@ -18,7 +18,7 @@ func (o *recordingEvents) Closed(token string) { o.closed = append(o.closed, tok
 
 func TestSessionEvents(t *testing.T) {
 	obs := &recordingEvents{}
-	m := NewSessionManager(testSources())
+	m := NewSessionManager(testData())
 	m.SetEvents(obs)
 
 	s := m.Add(&Session{})

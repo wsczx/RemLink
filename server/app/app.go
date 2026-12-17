@@ -108,7 +108,7 @@ func (a *App) Start(ctx context.Context) error {
 	syslogHub := handler.NewSyslogHub()
 	locks := auth.NewLockManager()
 	tokens := jwt.NewTokenManager(dbdata.NewWebVpnRevocations(a.db.WebVpn))
-	authSvc := auth.NewService(dbdata.NewAuthSources(a.db))
+	authSvc := auth.NewService(dbdata.NewAuthData(a.db))
 	clusterMode := base.GetCfg().ClusterMode
 	nodeID := "local"
 	if clusterMode {
@@ -123,7 +123,7 @@ func (a *App) Start(ctx context.Context) error {
 	webVpn := a.db.WebVpn
 	clusterNodes := a.db.ClusterNodes
 
-	sessions := session.NewSessionManager(dbdata.NewSessionSources(a.db, nodeID))
+	sessions := session.NewSessionManager(dbdata.NewSessionData(a.db, nodeID))
 	sessions.Pools().SetNodeID(nodeID)
 	a.cluster = cluster.NewManager(nodeID, sessions, cluster.Tables{
 		Nodes: clusterNodes, Commands: a.db.ClusterCommands,

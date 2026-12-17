@@ -462,21 +462,28 @@ func (st *Groups) VerifyAuth(name, pwd string, authProfile json.RawMessage) erro
 		return fmt.Errorf("认证配置解析失败: %w", err)
 	}
 
-	sources := &auth.Sources{
-		Providers:    &AuthProviders{db: st.db},
-		Certificates: &AuthCertificates{db: st.db},
+	data := &auth.Data{
+		Users:        st.db.Users,
+		Groups:       st.db.Groups,
+		Providers:    st.db.Providers,
+		Certificates: st.db.Certs,
 	}
-	pipeline, err := auth.GetPipeline(*profile, sources)
+	pipeline, err := auth.GetPipeline(*profile, data)
 	if err != nil {
 		return err
 	}
 
+	groupName := ""
+	user := &User{}
+	if err := st.db.Users.GetByUsername(name, user); err == nil && len(user.Groups) > 0 {
+		groupName = user.Groups[0]
+	}
 	ctx := &auth.Context{
-		Sources: sources,
+		Data: data,
 		Conn: auth.ConnInfo{
 			Username:  name,
 			Password:  pwd,
-			GroupName: "",
+			GroupName: groupName,
 		},
 	}
 

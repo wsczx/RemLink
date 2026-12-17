@@ -42,7 +42,7 @@ func TestAllProvidersBuildPipeline(t *testing.T) {
 
 	for _, p := range providers {
 		profile := GroupAuthProfile{Step: []AuthMethodConfig{{Type: p.Name}}}
-		pipeline, err := GetPipeline(profile, &Sources{Providers: &fakeProviders{cfg: map[string]map[string]any{}}})
+		pipeline, err := GetPipeline(profile, &Data{Providers: &fakeProviders{cfg: map[string]map[string]any{}}})
 		ast.NoError(err, "认证器 %q 装配失败", p.Name)
 		if pipeline != nil {
 			ast.Len(pipeline.Steps, 1)

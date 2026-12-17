@@ -9,7 +9,7 @@ import (
 
 type fakeSessionUsers struct{ data map[string]SessionUser }
 
-func (f *fakeSessionUsers) Get(name string) (SessionUser, error) {
+func (f *fakeSessionUsers) SessionUser(name string) (SessionUser, error) {
 	u, ok := f.data[name]
 	if !ok {
 		return SessionUser{}, nil
@@ -19,7 +19,7 @@ func (f *fakeSessionUsers) Get(name string) (SessionUser, error) {
 
 type fakeSessionGroups struct{ data map[string]SessionGroup }
 
-func (f *fakeSessionGroups) Get(name string) (SessionGroup, error) {
+func (f *fakeSessionGroups) SessionGroup(name string) (SessionGroup, error) {
 	g, ok := f.data[name]
 	if !ok {
 		return SessionGroup{}, nil
@@ -32,19 +32,19 @@ type fakeSessionPolicies struct {
 	err      error
 }
 
-func (f *fakeSessionPolicies) Get(_, _ string) (*ConnSettings, error) {
+func (f *fakeSessionPolicies) SessionPolicy(_, _ string) (*ConnSettings, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	return f.settings, nil
 }
-func (f *fakeSessionPolicies) QuotaExceeded(*ConnSettings) (bool, int64) {
+func (f *fakeSessionPolicies) SessionQuotaExceeded(*ConnSettings) (bool, int64) {
 	return false, 0
 }
 func (f *fakeSessionPolicies) AddSettlement(string, string, string, int64, int64) error { return nil }
 
-func testSources() *Sources {
-	return &Sources{
+func testData() *Data {
+	return &Data{
 		Users:    &fakeSessionUsers{data: map[string]SessionUser{}},
 		Groups:   &fakeSessionGroups{data: map[string]SessionGroup{}},
 		Policies: &fakeSessionPolicies{settings: &ConnSettings{}},
