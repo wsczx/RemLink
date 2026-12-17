@@ -200,7 +200,6 @@ export default {
     configStatusReason() {
       if (!this.status.enabled) return ''
       const latest = Number(this.overview.revision || 0)
-      const hash = this.overview.config_hash || ''
       if (!this.configPendingNodes.length) return `所有节点已加载配置版本 ${latest}`
       return this.configPendingNodes.map(n => this.configPendingReason(n)).join('；')
     },
@@ -241,7 +240,7 @@ export default {
       if (hash && loadedHash && hash !== loadedHash) {
         return `节点 ${row.node_id || '?'} 配置内容不一致`
       }
-      if (!!row.needs_restart) return `节点 ${row.node_id || '?'} 仍需重启后生效`
+      if (row.needs_restart) return `节点 ${row.node_id || '?'} 仍需重启后生效`
       return ''
     },
     restartReason(row) {
