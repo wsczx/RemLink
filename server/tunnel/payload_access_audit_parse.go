@@ -2,9 +2,10 @@ package tunnel
 
 import (
 	"encoding/binary"
-	"github.com/wsczx/remlink/session"
 	"net"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/songgao/water/waterutil"
 	"github.com/wsczx/remlink/base"

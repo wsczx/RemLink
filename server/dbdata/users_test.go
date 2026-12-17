@@ -1,10 +1,11 @@
 package dbdata
 
 import (
-	"github.com/stretchr/testify/assert"
-	"github.com/wsczx/remlink/pkg/utils"
 	"net/url"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/pkg/utils"
 )
 
 func TestRemoveGroupFromUsers(t *testing.T) {

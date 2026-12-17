@@ -2,8 +2,9 @@ package handler
 
 import (
 	"encoding/json"
-	"github.com/wsczx/remlink/auth"
 	"net/http"
+
+	"github.com/wsczx/remlink/auth"
 )
 
 // 重新发送短信验证码

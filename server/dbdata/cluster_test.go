@@ -2,10 +2,11 @@ package dbdata
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
-	"testing"
 )
 
 func TestSaveConfigLegacyModeKeepsServerConfig(t *testing.T) {

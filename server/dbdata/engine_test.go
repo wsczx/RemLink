@@ -1,11 +1,12 @@
 package dbdata
 
 import (
+	"path"
+	"testing"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
-	"path"
-	"testing"
 )
 
 type testAuthStub struct {

@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/binary"
-	"github.com/wsczx/remlink/session"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wsczx/remlink/session"
 
 	"github.com/songgao/water/waterutil"
 	"github.com/wsczx/remlink/base"

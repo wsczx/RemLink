@@ -3,10 +3,11 @@ package handler
 import (
 	"fmt"
 
-	"github.com/wsczx/remlink/auth"
-	"github.com/wsczx/remlink/base"
 	"net"
 	"net/http"
+
+	"github.com/wsczx/remlink/auth"
+	"github.com/wsczx/remlink/base"
 )
 
 // 为 WebAuth 流程构建 SSO OAuth 跳转 URL

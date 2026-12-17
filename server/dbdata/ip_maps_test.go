@@ -1,9 +1,10 @@
 package dbdata
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/pkg/utils"

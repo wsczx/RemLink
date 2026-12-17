@@ -3,8 +3,9 @@ package tunnel
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/wsczx/remlink/session"
 	"testing"
+
+	"github.com/wsczx/remlink/session"
 )
 
 func TestCSTPDecoderReassemblesStreamFrames(t *testing.T) {
