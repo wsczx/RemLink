@@ -8,17 +8,18 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-var (
-	// 管理员操作日志异步写入池
-	adminOpLogPool = utils.NewWorkerPool(1, 100)
-)
-
 // 管理操作日志的存储入口
-type AdminLogs struct{ *table[AdminOpLog] }
+type AdminLogs struct {
+	*table[AdminOpLog]
+	pool *utils.WorkerPool
+}
 
 // 创建绑定指定 DB 的存储入口
 func NewAdminLogs(db *DB) *AdminLogs {
-	return &AdminLogs{table: &table[AdminOpLog]{db: db}}
+	return &AdminLogs{
+		table: &table[AdminOpLog]{db: db},
+		pool:  utils.NewWorkerPool(1, 100),
+	}
 }
 
 // 操作类型中文名
@@ -52,7 +53,7 @@ func (st *AdminLogs) AdminLog(opType, opTarget, detail, clientIP string) {
 		ClientIp:  clientIP,
 	}
 
-	adminOpLogPool.Submit(func() {
+	st.pool.Submit(func() {
 		if err := st.Insert(&logEntry); err != nil {
 			base.Error("写入管理员操作日志失败:", err)
 		}

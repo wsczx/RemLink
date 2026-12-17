@@ -17,7 +17,7 @@ func (a *App) RunMaintenance() (handled bool, message string, err error) {
 	if err := a.OpenStore(); err != nil {
 		return true, "", fmt.Errorf("数据库初始化失败: %w", err)
 	}
-	defer dbdata.Stop()
+	defer func() { _ = a.db.Close() }()
 
 	switch {
 	case cmd.DisableAdminOtp:

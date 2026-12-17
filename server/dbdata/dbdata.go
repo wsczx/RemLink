@@ -53,8 +53,26 @@ func NewDB(engine *Engine) *DB {
 
 func (s *DB) Engine() *Engine { return s.engine }
 
+// 关闭 DB 持有的连接池与底层引擎
+func (s *DB) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.Release()
+	if s.engine == nil || s.engine.engine == nil {
+		return nil
+	}
+	return s.engine.engine.Close()
+}
+
 func (s *DB) Release() {
-	if s != nil && s.UserActLogs != nil && s.UserActLogs.Pool != nil {
+	if s == nil {
+		return
+	}
+	if s.UserActLogs != nil && s.UserActLogs.Pool != nil {
 		s.UserActLogs.Pool.Release()
+	}
+	if s.AdminLogs != nil && s.AdminLogs.pool != nil {
+		s.AdminLogs.pool.Release()
 	}
 }

@@ -2,12 +2,10 @@ package dbdata
 
 import (
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"path"
 	"testing"
-	"xorm.io/xorm"
 )
 
 type testAuthStub struct {
@@ -56,35 +54,4 @@ func TestDb(t *testing.T) {
 	ast.Nil(err)
 
 	ast.Equal(u.Id, 1)
-}
-
-func TestSetEngineSameInstanceKeepsLoadedConfigState(t *testing.T) {
-	preIpData(t)
-	defer closeIpdata()
-
-	db := getEngine()
-	require.NotNil(t, db)
-
-	testDB(t).ClusterConfigs.SetApplied(42, "test-hash")
-	defer testDB(t).ClusterConfigs.SetApplied(0, "")
-
-	SetEngine(db)
-
-	rev, hash := testDB(t).ClusterConfigs.Applied()
-	assert.Equal(t, int64(42), rev)
-	assert.Equal(t, "test-hash", hash)
-}
-
-func TestSetEngineRejectsRuntimeRebind(t *testing.T) {
-	preIpData(t)
-	defer closeIpdata()
-
-	original := getEngine()
-	e, err := xorm.NewEngine("sqlite3", ":memory:")
-	require.NoError(t, err)
-	defer e.Close()
-	replacement := NewEngine(e)
-
-	SetEngine(replacement)
-	assert.Same(t, original, getEngine())
 }

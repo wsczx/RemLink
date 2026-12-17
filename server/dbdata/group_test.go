@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/security"
 )
@@ -310,4 +311,18 @@ func TestCheckCidrOverlapMasterDev(t *testing.T) {
 	_, v4Net, err := net.ParseCIDR("192.168.200.0/24")
 	ast.NoError(err)
 	ast.NoError(gv4.checkCidrOverlap(v4Net, false), "v4 组网段不与 lo/v6 池重叠不应拦")
+}
+
+func TestGroupsVerifyAuthWithLocalProfile(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	db := testDB(t)
+	p := &Policy{Name: "verify-local-policy", Status: 1, TrafficQuota: 0, ClientDns: []ValData{{Val: "8.8.8.8"}}}
+	require.NoError(t, db.Policies.SetPolicy(p))
+	require.NoError(t, db.Groups.SetGroup(&Group{Name: "verify-local-group", PolicyId: p.Id, Status: 1}))
+	require.NoError(t, db.Users.SetUser(&User{Username: "verify-local", Groups: []string{"verify-local-group"}, PinCode: "123456", Status: 1}))
+	profile := json.RawMessage(`{"step":[{"type":"local"}]}`)
+
+	require.NoError(t, db.Groups.VerifyAuth("verify-local", "123456", profile))
 }

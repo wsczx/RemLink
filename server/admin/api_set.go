@@ -374,7 +374,7 @@ func (a *Api) SetRestart(w http.ResponseWriter, r *http.Request) {
 		a.SessionManager.StopFakeDNS()
 		// 清理残留的 macvtap 网卡，防止重启后撞名
 		destroyLvtap()
-		if err := dbdata.Stop(); err != nil {
+		if err := a.DB.Close(); err != nil {
 			base.Warn("db stop before restart:", err)
 		}
 		if err := base.RestartProcess(); err != nil {
@@ -656,7 +656,7 @@ func (a *Api) SetDbSwitch(w http.ResponseWriter, r *http.Request) {
 		a.SessionManager.CleanupAllNatRules()
 		a.SessionManager.StopFakeDNS()
 		destroyLvtap()
-		if err := dbdata.Stop(); err != nil {
+		if err := a.DB.Close(); err != nil {
 			base.Warn("db stop before switch restart:", err)
 		}
 		if err := base.RestartProcess(); err != nil {
