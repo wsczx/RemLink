@@ -11,7 +11,7 @@ type batchUsersStub struct {
 	getCalls   int
 }
 
-func (s *batchUsersStub) Get(name string) (SessionUser, error) {
+func (s *batchUsersStub) SessionUser(name string) (SessionUser, error) {
 	s.getCalls++
 	return SessionUser{Nickname: name}, nil
 }
@@ -27,7 +27,7 @@ func (s *batchUsersStub) GetMany(names []string) (map[string]SessionUser, error)
 
 func TestListOnlineUsesBatchUsers(t *testing.T) {
 	users := &batchUsersStub{}
-	m := NewSessionManager(&Sources{Users: users})
+	m := NewSessionManager(&Data{Users: users})
 	for i := range 3 {
 		sess := &Session{
 			Username: fmt.Sprintf("user-%d", i),

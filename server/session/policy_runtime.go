@@ -14,7 +14,7 @@ func (r *PolicyRuntime) Version(username, group string) string {
 	if r == nil || r.policies == nil {
 		return ""
 	}
-	policy, err := r.policies.Get(username, group)
+	policy, err := r.policies.SessionPolicy(username, group)
 	if err != nil || policy == nil {
 		return ""
 	}

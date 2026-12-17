@@ -16,7 +16,7 @@ import (
 
 func fakeAuthContext() *Context {
 	return &Context{
-		Sources: &Sources{
+		Data: &Data{
 			Users:        &fakeUsers{users: map[string]LoginUser{}},
 			Groups:       &fakeGroups{profiles: map[string]json.RawMessage{}, enabled: map[string]bool{}},
 			Providers:    &fakeProviders{cfg: map[string]map[string]any{}},
@@ -29,7 +29,7 @@ func TestFakeAuthenticatorLocal(t *testing.T) {
 	hash, err := utils.PasswordHash("pass1234")
 	require.NoError(t, err)
 	ctx := fakeAuthContext()
-	ctx.Sources.Users.(*fakeUsers).users["alice"] = LoginUser{
+	ctx.Users.(*fakeUsers).users["alice"] = LoginUser{
 		Username: "alice", Status: 1, Groups: []string{"staff"}, PasswordHash: hash,
 	}
 
@@ -68,9 +68,9 @@ func TestFakeAuthenticatorCert(t *testing.T) {
 	assert.Equal(t, StepFail, result)
 	assert.ErrorContains(t, err, "证书验证失败")
 
-	ctx.Sources.Certificates.(*fakeCertificates).trusted["alice:"] = true
+	ctx.Certificates.(*fakeCertificates).trusted["alice:"] = true
 	limit := time.Now().Add(time.Hour)
-	ctx.Sources.Users.(*fakeUsers).users["alice"] = LoginUser{
+	ctx.Users.(*fakeUsers).users["alice"] = LoginUser{
 		Username: "alice", Nickname: "Alice", Status: 1, Groups: []string{"staff"}, LimitTime: &limit,
 	}
 	result, err = (&CertAuth{}).Authenticate(ctx)

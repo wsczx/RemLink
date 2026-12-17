@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func certAuthTestSources(trusted bool) *Sources {
-	return &Sources{
+func certAuthTestData(trusted bool) *Data {
+	return &Data{
 		Users: &fakeUsers{users: map[string]LoginUser{
 			"client": {
 				Username:     "client",
@@ -74,8 +74,8 @@ func TestCertAuth_Name(t *testing.T) {
 func TestCertAuth_NoCert(t *testing.T) {
 	a := &CertAuth{}
 	ctx := &Context{
-		Sources: certAuthTestSources(true),
-		Conn:    ConnInfo{GroupName: "g1"},
+		Data: certAuthTestData(true),
+		Conn: ConnInfo{GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -90,7 +90,7 @@ func TestCertAuth_NoOU(t *testing.T) {
 	cert, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
 	ctx := &Context{
-		Sources: certAuthTestSources(true),
+		Data: certAuthTestData(true),
 		Conn: ConnInfo{
 			GroupName: "g1",
 			TLS:       &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}},
@@ -109,7 +109,7 @@ func TestCertAuth_GroupMismatch(t *testing.T) {
 	cert, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
 	ctx := &Context{
-		Sources: certAuthTestSources(true),
+		Data: certAuthTestData(true),
 		Conn: ConnInfo{
 			Username:  "client",
 			GroupName: "g1",
@@ -130,7 +130,7 @@ func TestCertAuth_Untrusted(t *testing.T) {
 	cert, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
 	ctx := &Context{
-		Sources: certAuthTestSources(false), // not trusted
+		Data: certAuthTestData(false), // not trusted
 		Conn: ConnInfo{
 			Username:  "client",
 			GroupName: "g1",
@@ -151,7 +151,7 @@ func TestCertAuth_Pass(t *testing.T) {
 	cert, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
 	ctx := &Context{
-		Sources: certAuthTestSources(true),
+		Data: certAuthTestData(true),
 		Conn: ConnInfo{
 			Username:  "client",
 			GroupName: "g1",

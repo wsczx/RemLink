@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// 真实存储适配器实现 auth.Sources 契约，与内存 fake 共用同一套断言
-func TestAuthSourcesContract(t *testing.T) {
+// 真实存储适配器实现 auth.Data 契约，与内存 fake 共用同一套断言
+func TestAuthDataContract(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	pt := &dbdata.Policy{Name: "contract-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
@@ -47,7 +47,7 @@ func TestAuthSourcesContract(t *testing.T) {
 
 	db := dbtest.DB(t)
 	dbtest.Suite(t, dbtest.Fixture{
-		Sources:       *dbdata.NewAuthSources(db),
+		Data:          *dbdata.NewAuthData(db),
 		User:          "contract-user",
 		MissingUser:   "contract-missing-user",
 		Group:         "contract-group",
@@ -128,30 +128,30 @@ func TestDialectStoreContract(t *testing.T) {
 	assert.Equal(t, group.Name, gotIP.Group)
 
 	db := dbtest.DB(t)
-	sources := dbdata.NewSessionSources(db)
-	su, err := sources.Users.Get(user.Username)
+	data := dbdata.NewSessionData(db)
+	su, err := data.Users.SessionUser(user.Username)
 	require.NoError(t, err)
 	assert.Equal(t, user.Nickname, su.Nickname)
 	assert.Equal(t, user.TrafficUsed, su.TrafficUsed)
 
-	sg, err := sources.Groups.Get(group.Name)
+	sg, err := data.Groups.SessionGroup(group.Name)
 	require.NoError(t, err)
 	assert.Equal(t, group.ClientCidr, sg.ClientCidr)
 
-	sp, err := sources.Policies.Get(user.Username, group.Name)
+	sp, err := data.Policies.SessionPolicy(user.Username, group.Name)
 	require.NoError(t, err)
 	assert.NotNil(t, sp)
 	assert.Equal(t, policy.Bandwidth, sp.Bandwidth)
 	assert.Equal(t, "10.10.0.0/16", sp.RouteInclude[0].Val)
 
 	sip := &session.IPMap{}
-	require.NoError(t, sources.IPMaps.ByIP(ipMap.IpAddr, sip))
+	require.NoError(t, data.IPMaps.ByIP(ipMap.IpAddr, sip))
 	assert.Equal(t, user.Username, sip.Username)
 	assert.True(t, net.ParseIP(ipMap.IpAddr).Equal(net.ParseIP(sip.IpAddr)))
 }
 
 // 验证存储模型投影到会话 ConnSettings 时关键字段不丢失
-func TestSessionSourcesContract(t *testing.T) {
+func TestSessionDataContract(t *testing.T) {
 	dbtest.SetupDB(t)
 
 	p := &dbdata.Policy{
@@ -187,13 +187,13 @@ func TestSessionSourcesContract(t *testing.T) {
 	require.NoError(t, dbtest.DB(t).Users.SetUser(u))
 
 	db := dbtest.DB(t)
-	su, err := dbdata.NewSessionSources(db).Users.(*dbdata.SessionUsers).Get(u.Username)
+	su, err := dbdata.NewSessionData(db).Users.SessionUser(u.Username)
 	require.NoError(t, err)
 	assert.Equal(t, u.Nickname, su.Nickname)
 	assert.Equal(t, u.Mtu, su.Mtu)
 	assert.Equal(t, u.TrafficUsed, su.TrafficUsed)
 
-	sg, err := dbdata.NewSessionSources(db).Groups.(*dbdata.SessionGroups).Get(g.Name)
+	sg, err := dbdata.NewSessionData(db).Groups.SessionGroup(g.Name)
 	require.NoError(t, err)
 	assert.Equal(t, g.Id, sg.Id)
 	assert.Equal(t, g.Name, sg.Name)
@@ -203,7 +203,7 @@ func TestSessionSourcesContract(t *testing.T) {
 	require.Len(t, sg.SplitDns, 1)
 	assert.Equal(t, "split.example", sg.SplitDns[0].Val)
 
-	settings, err := dbdata.NewSessionSources(db).Policies.(*dbdata.SessionPolicies).Get(u.Username, g.Name)
+	settings, err := dbdata.NewSessionData(db).Policies.SessionPolicy(u.Username, g.Name)
 	require.NoError(t, err)
 	require.NotNil(t, settings)
 
@@ -236,7 +236,7 @@ func TestSessionSourcesContract(t *testing.T) {
 	assert.Equal(t, "80,443", settings.LinkAcl[0].Port)
 }
 
-func TestSessionIPMapsSaveAddressKeepsLeaseFields(t *testing.T) {
+func TestSessionIPMapDataSaveAddressKeepsLeaseFields(t *testing.T) {
 	dbtest.SetupDB(t)
 	row := &dbdata.IpMap{
 		IpAddr: "192.0.2.10", IpAddr6: "2001:db8::10", MacAddr: "00:11:22:33:44:55",
@@ -250,7 +250,7 @@ func TestSessionIPMapsSaveAddressKeepsLeaseFields(t *testing.T) {
 	before := &dbdata.IpMap{}
 	require.NoError(t, dbtest.DB(t).IpMaps.GetByID(row.Id, before))
 
-	maps := dbdata.NewSessionSources(dbtest.DB(t)).IPMaps.(*dbdata.SessionIPMaps)
+	maps := dbtest.DB(t).IpMaps
 	entry := &session.IPMap{
 		Id: before.Id, IpAddr: before.IpAddr, IpAddr6: before.IpAddr6,
 		MacAddr: before.MacAddr, Group: before.Group, Username: "user-b",

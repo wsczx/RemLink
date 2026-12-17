@@ -136,9 +136,9 @@ func NewOTPAuth(l OTPLimiter, c OTPChecker, s OTPSender) *OTPAuth {
 func (a *OTPAuth) Name() string { return "otp" }
 
 func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
-	// 确保用户信息已加载：首步非 local 时由 Authenticate 预加载，否则在此通过 usersGet 加载一次
+	// 确保用户信息已加载：首步非 local 时由 Authenticate 预加载，否则在此通过 LoginUser 加载一次
 	if ctx.UserInfo == nil {
-		u, err := ctx.Sources.Users.Get(ctx.Conn.Username)
+		u, err := ctx.Users.LoginUser(ctx.Conn.Username)
 		if err != nil {
 			base.Warn("OTP验证失败：用户不在本地库中:", ctx.Conn.Username)
 			return StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)

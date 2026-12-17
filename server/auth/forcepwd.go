@@ -26,8 +26,8 @@ func (f *ForcePwd) Name() string { return "forcepwd" }
 func (f *ForcePwd) Authenticate(ctx *Context) (StepResult, error) {
 	f.ctx = ctx
 	if ctx.UserInfo == nil {
-		if ctx.Sources != nil && ctx.Sources.Users != nil && ctx.Conn.Username != "" {
-			if u, err := ctx.Sources.Users.Get(ctx.Conn.Username); err == nil {
+		if ctx.Data != nil && ctx.Users != nil && ctx.Conn.Username != "" {
+			if u, err := ctx.Users.LoginUser(ctx.Conn.Username); err == nil {
 				ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 			}
 		}

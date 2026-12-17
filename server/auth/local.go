@@ -19,7 +19,7 @@ func (a *LocalAuth) Authenticate(ctx *Context) (StepResult, error) {
 		return StepFail, fmt.Errorf("用户名或密码格式错误")
 	}
 
-	u, err := ctx.Sources.Users.Get(ctx.Conn.Username)
+	u, err := ctx.Users.LoginUser(ctx.Conn.Username)
 	if err != nil {
 		// 防用户枚举：用户名不存在与密码错误返回一致的文案
 		base.Debug("local auth account invalid:", ctx.Conn.Username)

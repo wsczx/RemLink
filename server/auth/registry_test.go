@@ -40,10 +40,6 @@ func (p *failingProviders) Config(name, typ string) (map[string]any, error) {
 	return nil, p.err
 }
 
-func (p *failingProviders) WXWorkConfig(name string) (*WXWorkConfig, error)     { return nil, nil }
-func (p *failingProviders) FeishuConfig(name string) (*FeishuConfig, error)     { return nil, nil }
-func (p *failingProviders) DingtalkConfig(name string) (*DingtalkConfig, error) { return nil, nil }
-
 func TestRegister_Duplicate_Panics(t *testing.T) {
 	ast := assert.New(t)
 	cleanup := testRegister("dup_test", &mockAuth{name: "dup_test", result: StepPass})
@@ -173,11 +169,11 @@ func TestGetPipeline_WithProvider_ResolverFails(t *testing.T) {
 	cleanup := testRegister("prov_fail", &providerAuth{})
 	defer cleanup()
 
-	sources := &Sources{Providers: &failingProviders{err: fmt.Errorf("连接 bad-ldap 失败")}}
+	data := &Data{Providers: &failingProviders{err: fmt.Errorf("连接 bad-ldap 失败")}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{
 		{Type: "prov_fail", Provider: "bad-ldap"},
 	}}
-	pipeline, err := GetPipeline(profile, sources)
+	pipeline, err := GetPipeline(profile, data)
 
 	assert.Nil(t, pipeline)
 	assert.NotNil(t, err)
@@ -189,13 +185,13 @@ func TestGetPipeline_WithProvider_Success(t *testing.T) {
 	cleanup := testRegister("prov_ok", &providerAuth{})
 	defer cleanup()
 
-	sources := &Sources{Providers: &fakeProviders{cfg: map[string]map[string]any{
+	data := &Data{Providers: &fakeProviders{cfg: map[string]map[string]any{
 		"my-ldap": {"addr": "127.0.0.1:389"},
 	}}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{
 		{Type: "prov_ok", Provider: "my-ldap"},
 	}}
-	pipeline, err := GetPipeline(profile, sources)
+	pipeline, err := GetPipeline(profile, data)
 
 	assert.Nil(t, err)
 	assert.NotNil(t, pipeline)
@@ -236,11 +232,11 @@ func TestGetPipeline_EmptyConfigMap_NoOp(t *testing.T) {
 	defer cleanup()
 
 	// Provider 配置为空时不应报错
-	sources := &Sources{Providers: &fakeProviders{cfg: map[string]map[string]any{
+	data := &Data{Providers: &fakeProviders{cfg: map[string]map[string]any{
 		"empty-prov": {},
 	}}}
 	profile := GroupAuthProfile{Step: []AuthMethodConfig{{Type: "empty_cfg", Provider: "empty-prov"}}}
-	pipeline, err := GetPipeline(profile, sources)
+	pipeline, err := GetPipeline(profile, data)
 
 	assert.Nil(t, err)
 	assert.NotNil(t, pipeline)

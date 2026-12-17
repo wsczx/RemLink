@@ -36,7 +36,7 @@ func (a *CertAuth) Authenticate(ctx *Context) (StepResult, error) {
 	}
 
 	deviceID := ctx.Conn.DeviceID
-	if !ctx.Sources.Certificates.Trusted(clientCert, deviceID) {
+	if !ctx.Certificates.Trusted(clientCert, deviceID) {
 		return StepFail, fmt.Errorf("客户端证书验证失败")
 	}
 
@@ -48,7 +48,7 @@ func (a *CertAuth) Authenticate(ctx *Context) (StepResult, error) {
 	ctx.Identity = username
 
 	// 加载用户信息（含过期时间），供后续步骤与会话创建后 checkSession 检测在线期间到期
-	u, err := ctx.Sources.Users.Get(username)
+	u, err := ctx.Users.LoginUser(username)
 	if err == nil {
 		if u.Status != 1 {
 			base.Info("用户已被禁用，拒绝证书认证:", username)
@@ -60,7 +60,7 @@ func (a *CertAuth) Authenticate(ctx *Context) (StepResult, error) {
 		}
 		ctx.UserInfo = loginUserToAuthInfo(username, &u)
 		ctx.Conn.Nickname = u.Nickname
-		base.Info("用户通过证书认证:", ctx.Sources.Users.Label(username, u.Nickname))
+		base.Info("用户通过证书认证:", ctx.Users.Label(username, u.Nickname))
 	}
 
 	return StepPass, nil

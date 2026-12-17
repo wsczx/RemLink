@@ -10,11 +10,11 @@ type recordingPolicies struct {
 	deltas []int64
 }
 
-func (p *recordingPolicies) Get(string, string) (*ConnSettings, error) {
+func (p *recordingPolicies) SessionPolicy(string, string) (*ConnSettings, error) {
 	return nil, nil
 }
 
-func (p *recordingPolicies) QuotaExceeded(*ConnSettings) (bool, int64) {
+func (p *recordingPolicies) SessionQuotaExceeded(*ConnSettings) (bool, int64) {
 	return false, 0
 }
 
@@ -59,11 +59,11 @@ type versionPolicies struct {
 	version string
 }
 
-func (p *versionPolicies) Get(string, string) (*ConnSettings, error) {
+func (p *versionPolicies) SessionPolicy(string, string) (*ConnSettings, error) {
 	return &ConnSettings{PolicyVersion: p.version}, nil
 }
 
-func (p *versionPolicies) QuotaExceeded(*ConnSettings) (bool, int64) {
+func (p *versionPolicies) SessionQuotaExceeded(*ConnSettings) (bool, int64) {
 	return false, 0
 }
 

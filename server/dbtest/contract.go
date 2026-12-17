@@ -17,7 +17,7 @@ import (
 
 // 契约测试数据集
 type Fixture struct {
-	Sources auth.Sources
+	Data auth.Data
 
 	User          string // 已存在且启用的用户
 	MissingUser   string // 不存在的用户
@@ -30,38 +30,38 @@ type Fixture struct {
 
 // 对契约的每个能力做统一断言（同一套断言跑在 fake 与真实存储适配器上）
 func Suite(t *testing.T, f Fixture) {
-	t.Run("Users.Get_存在用户返回快照", func(t *testing.T) {
+	t.Run("Users.LoginUser_存在用户返回快照", func(t *testing.T) {
 		ast := assert.New(t)
-		u, err := f.Sources.Users.Get(f.User)
+		u, err := f.Data.Users.LoginUser(f.User)
 		ast.NoError(err)
 		ast.Equal(f.User, u.Username, "用户名必须回填")
 		ast.NotEmpty(u.Groups, "用户应带所属组")
 	})
 
-	t.Run("Users.Get_不存在用户报错", func(t *testing.T) {
-		_, err := f.Sources.Users.Get(f.MissingUser)
+	t.Run("Users.LoginUser_不存在用户报错", func(t *testing.T) {
+		_, err := f.Data.Users.LoginUser(f.MissingUser)
 		assert.Error(t, err, "不存在的用户必须报错")
 	})
 
 	t.Run("Groups.Enabled_启用组为真", func(t *testing.T) {
-		ok, err := f.Sources.Groups.Enabled(f.Group)
+		ok, err := f.Data.Groups.Enabled(f.Group)
 		assert.NoError(t, err)
 		assert.True(t, ok)
 	})
 
 	t.Run("Groups.Enabled_停用组为假", func(t *testing.T) {
-		ok, err := f.Sources.Groups.Enabled(f.DisabledGroup)
+		ok, err := f.Data.Groups.Enabled(f.DisabledGroup)
 		assert.NoError(t, err)
 		assert.False(t, ok, "停用组必须返回 false")
 	})
 
 	t.Run("Groups.Enabled_不存在组报错", func(t *testing.T) {
-		_, err := f.Sources.Groups.Enabled(f.MissingGroup)
+		_, err := f.Data.Groups.Enabled(f.MissingGroup)
 		assert.Error(t, err, "不存在的组必须报错")
 	})
 
 	t.Run("Groups.AuthProfile_返回组配置", func(t *testing.T) {
-		raw, err := f.Sources.Groups.AuthProfile(f.Group)
+		raw, err := f.Data.Groups.AuthProfile(f.Group)
 		assert.NoError(t, err)
 		var profile auth.GroupAuthProfile
 		assert.NoError(t, json.Unmarshal(raw, &profile))
@@ -69,24 +69,24 @@ func Suite(t *testing.T, f Fixture) {
 	})
 
 	t.Run("Groups.SSOUseDefaultBrowser_已配置返回真", func(t *testing.T) {
-		ok, err := f.Sources.Groups.SSOUseDefaultBrowser(f.Group, "wxwork")
+		ok, err := f.Data.Groups.SSOUseDefaultBrowser(f.Group, "wxwork")
 		assert.NoError(t, err)
 		assert.True(t, ok, "配置为默认浏览器的 SSO 必须返回 true")
 	})
 
 	t.Run("Providers.Config_存在返回配置", func(t *testing.T) {
-		cfg, err := f.Sources.Providers.Config(f.ProviderName, "wxwork")
+		cfg, err := f.Data.Providers.Config(f.ProviderName, "wxwork")
 		assert.NoError(t, err)
 		assert.NotNil(t, cfg)
 	})
 
 	t.Run("Providers.Config_不存在报错", func(t *testing.T) {
-		_, err := f.Sources.Providers.Config("no-such-provider", "wxwork")
+		_, err := f.Data.Providers.Config("no-such-provider", "wxwork")
 		assert.Error(t, err, "不存在的 Provider 必须报错")
 	})
 
 	t.Run("Certificates.Trusted_未登记证书不可信", func(t *testing.T) {
-		assert.False(t, f.Sources.Certificates.Trusted(selfSigned(t), "device-1"))
+		assert.False(t, f.Data.Certificates.Trusted(selfSigned(t), "device-1"))
 	})
 }
 

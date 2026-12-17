@@ -10,14 +10,14 @@ import (
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
-func newLocalTestSources() *Sources {
+func newLocalTestData() *Data {
 	now := time.Now()
 	expired := now.Add(-time.Hour)
 	hash, err := utils.PasswordHash("password123")
 	if err != nil {
 		panic(err)
 	}
-	return &Sources{
+	return &Data{
 		Users: &fakeUsers{users: map[string]LoginUser{
 			"alice": {
 				Username:     "alice",
@@ -99,8 +99,8 @@ func TestLocalAuth_Name(t *testing.T) {
 func TestLocalAuth_EmptyCredentials(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "", Password: "", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "", Password: "", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -110,8 +110,8 @@ func TestLocalAuth_EmptyCredentials(t *testing.T) {
 func TestLocalAuth_ShortPassword(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "alice", Password: "12345", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "alice", Password: "12345", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -121,8 +121,8 @@ func TestLocalAuth_ShortPassword(t *testing.T) {
 func TestLocalAuth_UserNotFound(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "nonexistent", Password: "password123", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "nonexistent", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -133,8 +133,8 @@ func TestLocalAuth_UserNotFound(t *testing.T) {
 func TestLocalAuth_DisabledUser(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "disabled", Password: "password123", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "disabled", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -144,8 +144,8 @@ func TestLocalAuth_DisabledUser(t *testing.T) {
 func TestLocalAuth_ExpiredUser(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "expired", Password: "password123", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "expired", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -156,8 +156,8 @@ func TestLocalAuth_ExpiredUser(t *testing.T) {
 func TestLocalAuth_LDAPUserRejected(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "ldapuser", Password: "password123", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "ldapuser", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -168,8 +168,8 @@ func TestLocalAuth_LDAPUserRejected(t *testing.T) {
 func TestLocalAuth_WrongGroup(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "wronggroup", Password: "password123", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "wronggroup", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)
@@ -180,15 +180,15 @@ func TestLocalAuth_WrongGroup(t *testing.T) {
 func TestLocalAuth_PlainPasswordMatch(t *testing.T) {
 	hash, err := utils.PasswordHash("password123")
 	require.NoError(t, err)
-	src := newLocalTestSources()
+	src := newLocalTestData()
 	u := src.Users.(*fakeUsers).users["alice"]
 	u.PasswordHash = hash
 	src.Users.(*fakeUsers).users["alice"] = u
 
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: src,
-		Conn:    ConnInfo{Username: "alice", Password: "password123", GroupName: "g1"},
+		Data: src,
+		Conn: ConnInfo{Username: "alice", Password: "password123", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepPass, r)
@@ -200,8 +200,8 @@ func TestLocalAuth_PlainPasswordMatch(t *testing.T) {
 func TestLocalAuth_PasswordMismatch(t *testing.T) {
 	a := &LocalAuth{}
 	ctx := &Context{
-		Sources: newLocalTestSources(),
-		Conn:    ConnInfo{Username: "alice", Password: "wrongpassword", GroupName: "g1"},
+		Data: newLocalTestData(),
+		Conn: ConnInfo{Username: "alice", Password: "wrongpassword", GroupName: "g1"},
 	}
 	r, err := a.Authenticate(ctx)
 	assert.Equal(t, StepFail, r)

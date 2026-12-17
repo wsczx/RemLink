@@ -4,8 +4,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"slices"
-	"sort"
 
 	"github.com/wsczx/remlink/pkg/utils"
 )
@@ -15,7 +13,7 @@ type fakeUsers struct {
 	users map[string]LoginUser
 }
 
-func (f *fakeUsers) Get(name string) (LoginUser, error) {
+func (f *fakeUsers) LoginUser(name string) (LoginUser, error) {
 	u, ok := f.users[name]
 	if !ok {
 		return LoginUser{}, utils.ErrNotFound
@@ -28,20 +26,6 @@ func (f *fakeUsers) Label(username, nickname string) string {
 		return username + "(" + nickname + ")"
 	}
 	return username
-}
-
-func (f *fakeUsers) UserNamesInGroups(groupNames []string) ([]string, error) {
-	names := make([]string, 0, len(f.users))
-	for name, u := range f.users {
-		for _, g := range u.Groups {
-			if slices.Contains(groupNames, g) {
-				names = append(names, name)
-				break
-			}
-		}
-	}
-	sort.Strings(names)
-	return names, nil
 }
 
 // 内存组查询
@@ -70,46 +54,6 @@ func (f *fakeGroups) SSOUseDefaultBrowser(name, ssoType string) (bool, error) {
 	return f.external[name+ssoType], nil
 }
 
-func (f *fakeGroups) GetGroupNames() []string {
-	names := make([]string, 0, len(f.profiles))
-	for name := range f.profiles {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-func (f *fakeGroups) ByName(name string) (*GroupInfo, error) {
-	p, ok := f.profiles[name]
-	if !ok {
-		return nil, errors.New("组不存在")
-	}
-	return &GroupInfo{Name: name, AuthProfile: p}, nil
-}
-
-func (f *fakeGroups) HasAuthType(authProfile json.RawMessage, authType string) bool {
-	for _, step := range parseSteps(authProfile) {
-		if step.Type == authType {
-			return true
-		}
-	}
-	return false
-}
-
-func parseSteps(raw json.RawMessage) []struct{ Type string } {
-	var profile struct {
-		Step []struct{ Type string } `json:"step"`
-	}
-	if err := json.Unmarshal(raw, &profile); err == nil && len(profile.Step) > 0 {
-		return profile.Step
-	}
-	var steps []struct{ Type string }
-	if err := json.Unmarshal(raw, &steps); err != nil {
-		return nil
-	}
-	return steps
-}
-
 // 内存认证源配置
 type fakeProviders struct {
 	cfg map[string]map[string]any
@@ -123,10 +67,6 @@ func (f *fakeProviders) Config(name, typ string) (map[string]any, error) {
 	return m, nil
 }
 
-func (f *fakeProviders) WXWorkConfig(name string) (*WXWorkConfig, error)     { return nil, nil }
-func (f *fakeProviders) FeishuConfig(name string) (*FeishuConfig, error)     { return nil, nil }
-func (f *fakeProviders) DingtalkConfig(name string) (*DingtalkConfig, error) { return nil, nil }
-
 // 内存证书信任查询
 type fakeCertificates struct {
 	trusted map[string]bool // key = subject common name + deviceID
@@ -136,7 +76,7 @@ func (f *fakeCertificates) Trusted(cert *x509.Certificate, deviceID string) bool
 	return f.trusted[cert.Subject.CommonName+":"+deviceID]
 }
 
-func buildSources(users *fakeUsers, groups *fakeGroups, providers *fakeProviders, certs *fakeCertificates) *Sources {
+func buildData(users *fakeUsers, groups *fakeGroups, providers *fakeProviders, certs *fakeCertificates) *Data {
 	if users == nil {
 		users = &fakeUsers{users: map[string]LoginUser{}}
 	}
@@ -149,5 +89,5 @@ func buildSources(users *fakeUsers, groups *fakeGroups, providers *fakeProviders
 	if certs == nil {
 		certs = &fakeCertificates{trusted: map[string]bool{}}
 	}
-	return &Sources{Users: users, Groups: groups, Providers: providers, Certificates: certs}
+	return &Data{Users: users, Groups: groups, Providers: providers, Certificates: certs}
 }

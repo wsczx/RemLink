@@ -33,7 +33,7 @@ var (
 	testAuthSession *AuthSessionManager
 	testLocks       *auth.LockManager
 	testWebvpn      *webvpn.WebVPNManager
-	testSources     *auth.Sources
+	testData        *auth.Data
 	testAuthSvc     *auth.Service
 	testSSO         *SSOHandler
 	testTokens      *jwt.TokenManager
@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 	auth.Registry.RegisterBuiltin()
 	session.SetPayloads(session.NewBufferPool())
 
-	testSources = &auth.Sources{}
+	testData = &auth.Data{}
 	testAuthSvc = nil
 	testSessions = session.NewSessionManager(nil)
 	testAuthSession = NewAuthSessionManager()

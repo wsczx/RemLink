@@ -9,24 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 )
-
-var testAuthSvc *auth.Service
-
-func init() {
-	auth.SetRegistry(auth.NewProviderRegistry())
-	auth.Registry.RegisterBuiltin()
-	SetPayloads(NewBufferPool())
-	sources := &auth.Sources{
-		Users:        fakeAuthUsers{},
-		Groups:       fakeAuthGroups{},
-		Providers:    fakeAuthProviders{},
-		Certificates: fakeAuthCertificates{},
-	}
-	testAuthSvc = auth.NewService(sources)
-}
 
 func TestNewSession(t *testing.T) {
 	ast := assert.New(t)
@@ -49,7 +33,7 @@ func TestConnSession(t *testing.T) {
 		c.MaxClient = 100
 		c.MaxUserClient = 3
 	})
-	src := testSources()
+	src := testData()
 	src.Groups.(*fakeSessionGroups).data["group1"] = SessionGroup{Id: 1, Name: "group1"}
 	m := NewSessionManager(src)
 	require.NoError(t, m.Pools().Init())
@@ -105,7 +89,7 @@ func TestNewConnReleasesIPWhenPolicyLoadFails(t *testing.T) {
 		MaxUserClient: 3,
 	})
 
-	src := testSources()
+	src := testData()
 	src.Groups.(*fakeSessionGroups).data["group1"] = SessionGroup{Id: 1, Name: "group1"}
 	policies := src.Policies.(*fakeSessionPolicies)
 	policies.err = errors.New("policy load failed")

@@ -37,9 +37,11 @@ func newRealtimeStore() *realtimeStore {
 var realtime = newRealtimeStore()
 
 type Stats struct {
-	db      *DB
-	Actions []string
-	Scopes  []string
+	db       *DB
+	nodeIDMu sync.RWMutex
+	nodeID   string
+	Actions  []string
+	Scopes   []string
 }
 
 type ScopeDetail struct {

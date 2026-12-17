@@ -51,11 +51,11 @@ type SSORequest struct {
 
 // 认证服务
 type Service struct {
-	sources *Sources
+	data *Data
 }
 
-func NewService(sources *Sources) *Service {
-	return &Service{sources: sources}
+func NewService(data *Data) *Service {
+	return &Service{data: data}
 }
 
 // 绑定认证服务数据源
@@ -64,13 +64,13 @@ func (s *Service) bind(ctx *Context) *Context {
 	if ctx == nil {
 		return nil
 	}
-	ctx.Sources = s.sources
+	ctx.Data = s.data
 	return ctx
 }
 
 // 新建认证上下文，并保存连接信息
 func (s *Service) NewContext(conn *ConnInfo) *Context {
-	ctx := &Context{Sources: s.sources}
+	ctx := &Context{Data: s.data}
 	if conn != nil {
 		ctx.Conn = *conn
 	}
@@ -102,7 +102,7 @@ func (s *Service) authenticate(ctx *Context, id *SSOIdentity) *PipelineResult {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
 
-	pipeline, err := GetPipeline(*profile, s.sources)
+	pipeline, err := GetPipeline(*profile, s.data)
 	if err != nil {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
@@ -151,7 +151,7 @@ func (s *Service) Resume(ctx *Context, input ChallengeInput, id *SSOIdentity) *P
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
 
-	pipeline, err := GetPipeline(*profile, s.sources)
+	pipeline, err := GetPipeline(*profile, s.data)
 	if err != nil {
 		return &PipelineResult{Result: StepFail, Err: err}
 	}
@@ -376,7 +376,7 @@ func (s *Service) CertAutoAuth(groupName string) bool {
 
 // 返回 SSO 浏览器模式（"external" 表示使用默认浏览器，否则为空）
 func (s *Service) SSOBrowserMode(ssoType, groupName string) string {
-	useDefaultBrowser, err := s.sources.Groups.SSOUseDefaultBrowser(groupName, ssoType)
+	useDefaultBrowser, err := s.data.Groups.SSOUseDefaultBrowser(groupName, ssoType)
 	if err != nil {
 		return ""
 	}
@@ -465,7 +465,7 @@ func (s *Service) loadUserInfo(ctx *Context) {
 	if ctx.Conn.Username == "" || ctx.UserInfo != nil {
 		return
 	}
-	if u, err := s.sources.Users.Get(ctx.Conn.Username); err == nil {
+	if u, err := s.data.Users.LoginUser(ctx.Conn.Username); err == nil {
 		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 	}
 }
@@ -475,7 +475,7 @@ func (s *Service) reloadUserInfo(ctx *Context) {
 	if ctx.Conn.Username == "" {
 		return
 	}
-	if u, err := s.sources.Users.Get(ctx.Conn.Username); err == nil {
+	if u, err := s.data.Users.LoginUser(ctx.Conn.Username); err == nil {
 		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
 	}
 }
@@ -485,7 +485,7 @@ func (s *Service) reloadAndCheckUser(ctx *Context) error {
 	if ctx.Conn.Username == "" {
 		return nil
 	}
-	u, err := s.sources.Users.Get(ctx.Conn.Username)
+	u, err := s.data.Users.LoginUser(ctx.Conn.Username)
 	if err != nil {
 		if utils.CheckErrNotFound(err) {
 			// 本地无此用户（三方源未同步），无状态可复核
@@ -512,14 +512,14 @@ func (s *Service) profile(groupName string) (*GroupAuthProfile, error) {
 }
 
 func (s *Service) group(name string) (*GroupInfo, error) {
-	ok, err := s.sources.Groups.Enabled(name)
+	ok, err := s.data.Groups.Enabled(name)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("用户组(%s)已禁用", name)
 	}
-	profile, err := s.sources.Groups.AuthProfile(name)
+	profile, err := s.data.Groups.AuthProfile(name)
 	if err != nil {
 		return nil, err
 	}

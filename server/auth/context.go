@@ -56,7 +56,7 @@ const (
 
 // 保存一次认证流程的上下文
 type Context struct {
-	Sources  *Sources
+	*Data
 	Conn     ConnInfo
 	UserInfo *UserInfo
 	Identity string // 身份断言（证书 CN 等），供管道末尾一致性检查
