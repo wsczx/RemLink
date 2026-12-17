@@ -21,14 +21,16 @@ type ClusterActions struct {
 	upgrader     *base.Upgrader
 	nodeID       string
 	manager      *cluster.Manager
+	db           *dbdata.DB
 	clusterNodes *dbdata.ClusterNodes
 }
 
-func NewClusterActions(sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodes) *ClusterActions {
+func NewClusterActions(db *dbdata.DB, sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodes) *ClusterActions {
 	if nodes == nil {
 		panic("cluster node store unbound")
 	}
 	return &ClusterActions{
+		db:       db,
 		sessions: sessions,
 		upgrader: upgrader,
 		nodeID:   nodeID,
@@ -55,8 +57,10 @@ func (a *ClusterActions) RestartNode(context.Context) error {
 		a.sessions.StopFakeDNS()
 	}
 	cleanupTunnelInterfaces()
-	if err := dbdata.Stop(); err != nil {
-		base.Warn("db stop before cluster restart:", err)
+	if a.db != nil {
+		if err := a.db.Close(); err != nil {
+			base.Warn("db stop before cluster restart:", err)
+		}
 	}
 	return base.RestartProcess()
 }

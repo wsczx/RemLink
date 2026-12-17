@@ -66,14 +66,3 @@ func Start(db *DB) error {
 	db.Groups.SyncFeishuUsers()
 	return nil
 }
-
-func Stop() error {
-	if adminOpLogPool != nil {
-		adminOpLogPool.Release()
-	}
-	s := getEngine()
-	if s == nil || s.engine == nil {
-		return nil
-	}
-	return s.engine.Close()
-}

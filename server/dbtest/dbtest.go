@@ -98,7 +98,7 @@ func SetupDB(t *testing.T) *dbdata.DB {
 		// 用例可能抬高整用户吊销阈值，复位避免影响后续用例
 		db.WebVpn.RevokeReset()
 		db.Release()
-		_ = dbdata.Stop()
+		_ = db.Close()
 		testDBs.Delete(t.Name())
 	})
 	return db

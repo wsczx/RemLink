@@ -57,7 +57,6 @@ func (a *App) bindDb(engine *dbdata.Engine) {
 		return
 	}
 	a.db = dbdata.NewDB(engine)
-	dbdata.SetEngine(engine)
 	notify.SetLoader(dbdata.NewNotifyLoader(a.db.Settings))
 	session.SetPayloads(session.NewBufferPool())
 }
@@ -74,10 +73,6 @@ func (a *App) OpenStore() error {
 	}
 	a.bindDb(engine)
 	return dbdata.Start(a.db)
-}
-
-func (a *App) SetEngine(s *dbdata.Engine) {
-	a.bindDb(s)
 }
 
 func (a *App) Start(ctx context.Context) error {
@@ -152,7 +147,7 @@ func (a *App) Start(ctx context.Context) error {
 		Cluster:        a.cluster,
 	}
 	a.cluster.SetLocks(locks)
-	a.cluster.SetNodeActions(service.NewClusterActions(sessions, a.upgrader, nodeID, a.cluster, clusterNodes))
+	a.cluster.SetNodeActions(service.NewClusterActions(a.db, sessions, a.upgrader, nodeID, a.cluster, clusterNodes))
 	authSession := handler.NewAuthSessionManager()
 	tap := tunnel.NewTapLink(sessions)
 	dtlsLimiter := tunnel.NewDTLSHandshakeLimiter()
@@ -225,7 +220,7 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.OpenStore(); err != nil {
 		return err
 	}
-	defer dbdata.Stop()
+	defer func() { _ = a.db.Close() }()
 	if err := a.Start(ctx); err != nil {
 		a.Stop()
 		return err

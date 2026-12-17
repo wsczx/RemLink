@@ -318,7 +318,6 @@ func TestExpiredUserCannotExchangeGrant(t *testing.T) {
 
 func TestExternalUserRequiresDBProjection(t *testing.T) {
 	setupDB(t)
-	defer dbdata.Stop()
 
 	policy := &dbdata.Policy{Name: "external-projection", Status: 1, TrafficQuota: 0, ClientDns: []dbdata.ValData{{Val: "1.1.1.1"}}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
