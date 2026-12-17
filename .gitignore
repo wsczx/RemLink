@@ -17,3 +17,5 @@ remlink_arm64
 # lock files: 项目使用 Yarn，禁止提交 npm lock
 web/package-lock.json
 *.upx
+
+coverage.txt
