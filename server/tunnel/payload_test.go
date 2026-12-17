@@ -1,11 +1,11 @@
 package tunnel
 
 import (
-	"github.com/wsczx/remlink/session"
 	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/session"
 )
 
 const (
@@ -17,7 +17,7 @@ func settingsFromPolicy(p *session.ConnSettings) *session.ConnSettings {
 	if p == nil {
 		return &session.ConnSettings{}
 	}
-	return session.CopyConnSettings(p)
+	return session.CopyPolicyRules(p)
 }
 
 func sessionGroupValue(g *session.SessionGroup) session.SessionGroup {

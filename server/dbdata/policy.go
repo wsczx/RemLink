@@ -13,6 +13,7 @@ import (
 	"github.com/songgao/water/waterutil"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/session"
 )
 
 // 策略与流量配额的存储入口
@@ -611,7 +612,7 @@ func (st *Policies) ByName(name string, dest *Policy) error {
 
 // 按 ID 删除策略
 func (st *Policies) Delete(id int) error {
-	return st.engine().Delete(&Policy{Id: id})
+	return st.engine().Delete(&Policy{PolicyRules: session.PolicyRules{Id: id}})
 }
 
 // 返回启用状态的策略数量

@@ -2,6 +2,10 @@ package dbdata_test
 
 import (
 	"encoding/json"
+	"net"
+	"testing"
+	"time"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
@@ -9,16 +13,13 @@ import (
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/session"
-	"net"
-	"testing"
-	"time"
 )
 
-// 真实存储适配器实现 auth.Data 契约，与内存 fake 共用同一套断言
+// 真实存储适配器实现 auth.Data
 func TestAuthDataContract(t *testing.T) {
 	dbtest.SetupDB(t)
 
-	pt := &dbdata.Policy{Name: "contract-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "contract-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	if err := dbtest.DB(t).Policies.SetPolicy(pt); err != nil {
 		t.Fatalf("SetPolicy: %v", err)
 	}
@@ -66,13 +67,13 @@ func TestDialectStoreContract(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	policy := &dbdata.Policy{
+	policy := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name: "dialect-policy", Status: 1,
 		Bandwidth: 1001, BandwidthUp: 1002,
 		TrafficQuota: 1003, TrafficReset: "monthly",
 		ClientDns:    []dbdata.ValData{{Val: "223.5.5.5"}},
 		RouteInclude: []dbdata.ValData{{Val: "10.10.0.0/16"}},
-	}
+	}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(policy))
 
 	group := &dbdata.Group{
@@ -154,7 +155,7 @@ func TestDialectStoreContract(t *testing.T) {
 func TestSessionDataContract(t *testing.T) {
 	dbtest.SetupDB(t)
 
-	p := &dbdata.Policy{
+	p := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name: "session-contract-policy", Status: 1,
 		AllowLan: true, Bandwidth: 1001, BandwidthUp: 1002,
 		TrafficQuota: 1003, TrafficReset: "monthly",
@@ -169,7 +170,7 @@ func TestSessionDataContract(t *testing.T) {
 		FakeDNSUpstream: "223.6.6.6",
 		FakeDNSInclude:  "included.example",
 		PreferIPv6:      true,
-	}
+	}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(p))
 
 	g := &dbdata.Group{
@@ -234,6 +235,10 @@ func TestSessionDataContract(t *testing.T) {
 	assert.Equal(t, dbdata.TCP, settings.LinkAcl[0].Protocol)
 	assert.Equal(t, "0.0.0.0/0", settings.LinkAcl[0].Val)
 	assert.Equal(t, "80,443", settings.LinkAcl[0].Port)
+
+	settings2, err := dbdata.NewSessionData(db).Policies.SessionPolicy(u.Username, g.Name)
+	require.NoError(t, err)
+	assert.Equal(t, settings.ComputePolicyVersion(), settings2.ComputePolicyVersion(), "同一策略连续构造版本必须稳定，否则在线连接会被反复判定过期")
 }
 
 func TestSessionIPMapDataSaveAddressKeepsLeaseFields(t *testing.T) {

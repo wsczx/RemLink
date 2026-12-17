@@ -10,6 +10,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
+	"github.com/wsczx/remlink/session"
 )
 
 func TestLoadPortalUser(t *testing.T) {
@@ -151,7 +152,7 @@ func TestPortalPolicyInfo(t *testing.T) {
 	ast.Nil(testSvc.PortalPolicyInfo(0), "policyId<=0 时无策略信息")
 	ast.Nil(testSvc.PortalPolicyInfo(-1))
 
-	pt := &dbdata.Policy{Name: "view-plcy", Status: 1, Bandwidth: 100, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "view-plcy", Status: 1, Bandwidth: 100, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	ast.Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 
 	info := testSvc.PortalPolicyInfo(pt.Id)
@@ -164,7 +165,7 @@ func TestPortalGroupsDetail(t *testing.T) {
 	setupServiceTest(t)
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{Name: "view-grp-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "view-grp-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	ast.Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	g := &dbdata.Group{
 		Name: "view-group", Status: 1, PolicyId: pt.Id,
@@ -189,7 +190,7 @@ func TestPortalUserInfo(t *testing.T) {
 	setupServiceTest(t)
 	ast := assert.New(t)
 
-	pt := &dbdata.Policy{Name: "view-user-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "view-user-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	ast.Nil(dbtest.DB(t).Policies.SetPolicy(pt))
 	ast.Nil(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{
 		Name: "view-user-group", Status: 1, PolicyId: pt.Id,

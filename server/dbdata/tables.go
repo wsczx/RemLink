@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/pkg/security"
+	"github.com/wsczx/remlink/session"
 )
 
 type Group struct {
@@ -103,34 +104,9 @@ type AccessAudit struct {
 	CreatedAt   time.Time `json:"created_at" xorm:"DateTime"`
 }
 
-// 策略定义 — 可被用户组和用户引用的独立策略实体
+// 策略定义 — 可被用户组和用户引用的独立策略实体；策略字段定义统一在 session.PolicyRules
 type Policy struct {
-	Id               int            `json:"id" xorm:"pk autoincr not null"`
-	Name             string         `json:"name" xorm:"varchar(60) not null unique"`
-	Note             string         `json:"note" xorm:"varchar(255)"`
-	AllowLan         bool           `json:"allow_lan" xorm:"Bool"`
-	ClientDns        []ValData      `json:"client_dns" xorm:"Text"`
-	RouteInclude     []ValData      `json:"route_include" xorm:"Text"`
-	RouteExclude     []ValData      `json:"route_exclude" xorm:"Text"`
-	DsExcludeDomains string         `json:"ds_exclude_domains" xorm:"Text"`
-	DsIncludeDomains string         `json:"ds_include_domains" xorm:"Text"`
-	LinkAcl          []GroupLinkAcl `json:"link_acl" xorm:"Text"`
-	Bandwidth        int            `json:"bandwidth" xorm:"Int"`             // 下行限速(Byte/s)
-	BandwidthUp      int            `json:"bandwidth_up" xorm:"Int"`          // 上行限速(Byte/s)
-	TrafficQuota     int64          `json:"traffic_quota" xorm:"BigInt"`      // 流量配额(字节), 0=不限
-	TrafficReset     string         `json:"traffic_reset" xorm:"varchar(10)"` // daily/weekly/monthly, 空=不限
-	// FakeDNS 配置
-	EnableFakeDNS   bool   `json:"enable_fakedns" xorm:"Bool"`
-	FakeDNSUpstream string `json:"fake_dns_upstream" xorm:"varchar(20)"`
-	FakeDNSInclude  string `json:"fake_dns_include" xorm:"LongText"`
-	FakeDNSExclude  string `json:"fake_dns_exclude" xorm:"LongText"`
-	PreferIPv6      bool   `json:"prefer_ipv6" xorm:"Bool"` // DNS 层优先 IPv6：FakeDNS 命中域名时引导双栈应用走 v6（仅双栈开启生效）
-	// 运行时计算字段（不持久化，加载后由 AddFakeDNSRules 预处理）
-	FakeDNSIncludeSet map[string]struct{} `json:"-" xorm:"-"`
-	FakeDNSExcludeSet map[string]struct{} `json:"-" xorm:"-"`
-	Status            int8                `json:"status" xorm:"Int default 1"` // 1正常 0 禁用
-	CreatedAt         time.Time           `json:"created_at" xorm:"DateTime created"`
-	UpdatedAt         time.Time           `json:"updated_at" xorm:"DateTime updated"`
+	session.PolicyRules `xorm:"extends"`
 }
 
 type StatsOnline struct {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/session"
 	"xorm.io/xorm"
 )
 
@@ -103,26 +104,26 @@ func defaultSettings(db *DB, cfg base.ServerConfig) []any {
 // 在事务内写入内置的默认策略与用户组
 // 同名记录已存在则跳过或校正关键字段，保证初始化可重跑
 func seedPoliciesGroupsTx(sess *xorm.Session) error {
-	pAll := &Policy{
+	pAll := &Policy{PolicyRules: session.PolicyRules{
 		Name:         "全局代理",
 		Note:         "系统初始化内置策略",
 		AllowLan:     true,
 		ClientDns:    []ValData{{Val: "114.114.114.114", Note: "默认dns"}},
 		RouteInclude: []ValData{{Val: ALL}},
 		Status:       1,
-	}
+	}}
 	if err := seedPolicyTx(sess, pAll); err != nil {
 		return err
 	}
 
-	pOps := &Policy{
+	pOps := &Policy{PolicyRules: session.PolicyRules{
 		Name:         "仅内网分流",
 		Note:         "系统初始化内置策略",
 		AllowLan:     true,
 		ClientDns:    []ValData{{Val: "114.114.114.114", Note: "默认dns"}},
 		RouteInclude: []ValData{{Val: "10.0.0.0/8"}},
 		Status:       1,
-	}
+	}}
 	if err := seedPolicyTx(sess, pOps); err != nil {
 		return err
 	}

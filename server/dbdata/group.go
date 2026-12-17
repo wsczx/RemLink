@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/songgao/water/waterutil"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/session"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 )
@@ -55,23 +55,9 @@ const (
 // 域名分流最大字符2万
 const DsMaxLen = 20000
 
-// 自上而下匹配，默认 allow * *
-type GroupLinkAcl struct {
-	Action   string               `json:"action"`      // allow、deny
-	Protocol string               `json:"protocol"`    // 支持 ALL、TCP、UDP、ICMP 协议
-	IpProto  waterutil.IPProtocol `json:"ip_protocol"` // 判断协议使用
-	Val      string               `json:"val"`
-	Port     string               `json:"port"` // 逗号分隔的端口或端口区间
-	Ports    map[uint16]int8      `json:"-"`    // 运行时匹配用，不序列化进库（避免大端口范围撑爆 TEXT 列）
-	IpNet    *net.IPNet           `json:"ip_net"`
-	Note     string               `json:"note"`
-}
-
-type ValData struct {
-	Val    string `json:"val"`
-	IpMask string `json:"ip_mask"`
-	Note   string `json:"note"`
-}
+// 策略快照类型别名：字段定义统一在 session.PolicyRules
+type GroupLinkAcl = session.AclRule
+type ValData = session.RouteEntry
 
 type GroupNameId struct {
 	Id   int    `json:"id"`

@@ -2,11 +2,13 @@ package dbdata_test
 
 import (
 	"encoding/json"
+	"testing"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
-	"testing"
+	"github.com/wsczx/remlink/session"
 )
 
 func TestSetGroupErrorMessages(t *testing.T) {
@@ -16,7 +18,7 @@ func TestSetGroupErrorMessages(t *testing.T) {
 
 	newPolicy := func(name string, status int8) int {
 		t.Helper()
-		p := &dbdata.Policy{Name: name, Status: status, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+		p := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: name, Status: status, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 		ast.NoError(dbtest.DB(t).Policies.SetPolicy(p))
 		return p.Id
 	}
@@ -104,7 +106,7 @@ func TestSetGroupDefaults(t *testing.T) {
 	dbtest.SetupDB(t)
 	ast := assert.New(t)
 
-	p := &dbdata.Policy{Name: "group-default-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	p := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "group-default-plcy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	ast.NoError(dbtest.DB(t).Policies.SetPolicy(p))
 
 	g := &dbdata.Group{

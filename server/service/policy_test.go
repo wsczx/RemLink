@@ -3,13 +3,15 @@ package service
 import (
 	"testing"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 )
 
 func TestPolicyChanged(t *testing.T) {
-	base := &dbdata.Policy{Id: 1, Name: "p", Note: "note", TrafficQuota: 100, Bandwidth: 10}
+	base := &dbdata.Policy{PolicyRules: session.PolicyRules{Id: 1, Name: "p", Note: "note", TrafficQuota: 100, Bandwidth: 10}}
 	cp := *base
 	cp.Note = "changed note"
 	assert.False(t, policyChanged(base, &cp), "改备注不触发失效")
@@ -30,10 +32,10 @@ func TestPolicyChanged(t *testing.T) {
 func TestSavePolicyInvalidatesSessions(t *testing.T) {
 	setupServiceTest(t)
 
-	pt := &dbdata.Policy{
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name: "p-invalidate", Status: 1, TrafficQuota: 100,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
-	}
+	}}
 	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	g := &dbdata.Group{Name: "g-invalidate", Status: 1, PolicyId: pt.Id}
 	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(g))
@@ -65,10 +67,10 @@ func TestSavePolicyInvalidatesSessions(t *testing.T) {
 func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 	setupServiceTest(t)
 
-	pA := &dbdata.Policy{Name: "p-personal-a", Status: 1, TrafficQuota: 100,
-		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
-	pB := &dbdata.Policy{Name: "p-personal-b", Status: 1, TrafficQuota: 200,
-		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pA := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "p-personal-a", Status: 1, TrafficQuota: 100,
+		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
+	pB := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "p-personal-b", Status: 1, TrafficQuota: 200,
+		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pA))
 	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pB))
 	g := &dbdata.Group{Name: "g-personal", Status: 1, PolicyId: pA.Id}
@@ -91,7 +93,7 @@ func TestPersonalPolicyInvalidatesOnlyItsUser(t *testing.T) {
 
 func TestApplyUserPolicy(t *testing.T) {
 	setupServiceTest(t)
-	pt := &dbdata.Policy{Name: "p-apply", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "p-apply", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	g := &dbdata.Group{Name: "g-apply", Status: 1, PolicyId: pt.Id}
 	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(g))
@@ -119,11 +121,11 @@ func TestApplyUserPolicy(t *testing.T) {
 }
 
 func TestPolicyChangedIgnoresItemNotes(t *testing.T) {
-	base := &dbdata.Policy{
+	base := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Id:           1,
 		ClientDns:    []dbdata.ValData{{Val: "1.1.1.1", Note: "old"}},
 		RouteInclude: []dbdata.ValData{{Val: "all", IpMask: "all", Note: "old"}},
-	}
+	}}
 	cp := *base
 	cp.ClientDns = []dbdata.ValData{{Val: "1.1.1.1", Note: "new"}}
 	cp.RouteInclude = []dbdata.ValData{{Val: "all", IpMask: "all", Note: "new"}}

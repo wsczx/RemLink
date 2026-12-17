@@ -10,6 +10,7 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/session"
 )
 
 func TestSameGroupsIgnoresOrder(t *testing.T) {
@@ -105,10 +106,10 @@ func TestRevokeDeletedUsers_CleansUpAll(t *testing.T) {
 // 建一个满足业务校验的策略，返回其 ID
 func seedPolicy(t *testing.T, name string, status int8) int {
 	t.Helper()
-	p := &dbdata.Policy{
+	p := &dbdata.Policy{PolicyRules: session.PolicyRules{
 		Name: name, Status: status,
 		ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}},
-	}
+	}}
 	if err := dbtest.DB(t).Policies.SetPolicy(p); err != nil {
 		t.Fatal(err)
 	}

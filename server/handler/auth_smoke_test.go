@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wsczx/remlink/session"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
@@ -19,7 +21,7 @@ import (
 // 准备一个本地密码认证的组与用户
 func setupSmokeGroupUser(t *testing.T, group, username, password string) {
 	t.Helper()
-	pt := &dbdata.Policy{Name: group + "-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: group + "-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	if err := dbtest.DB(t).Policies.SetPolicy(pt); err != nil {
 		t.Fatalf("SetPolicy: %v", err)
 	}
@@ -114,7 +116,7 @@ func TestSmoke_BreakpointResume(t *testing.T) {
 	const username = "smoke-otp-user"
 	const password = "SmokePass@123"
 
-	pt := &dbdata.Policy{Name: "smoke-otp-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}
+	pt := &dbdata.Policy{PolicyRules: session.PolicyRules{Name: "smoke-otp-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}
 	assert.NoError(t, dbtest.DB(t).Policies.SetPolicy(pt))
 	profile, _ := json.Marshal(auth.GroupAuthProfile{Step: []auth.AuthMethodConfig{{Type: "local"}, {Type: "otp"}}})
 	assert.NoError(t, dbtest.DB(t).Groups.SetGroup(&dbdata.Group{

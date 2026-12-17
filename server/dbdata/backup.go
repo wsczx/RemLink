@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wsczx/remlink/pkg/security"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/wsczx/remlink/pkg/security"
 
 	"github.com/wsczx/remlink/base"
 	"xorm.io/xorm"
@@ -647,36 +648,49 @@ func marshalEncryptedRow(v any) (json.RawMessage, error) {
 		return json.Marshal(v)
 	}
 	out := make(map[string]json.RawMessage, rv.NumField())
-	rt := rv.Type()
-	for i := 0; i < rv.NumField(); i++ {
-		f := rt.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		tag := f.Tag.Get("json")
-		if tag == "" || tag == "-" {
-			continue
-		}
-		name := tag
-		if before, _, ok := strings.Cut(tag, ","); ok {
-			name = before
-		}
-		fv := rv.Field(i)
-		if ej, ok := fv.Addr().Interface().(interface {
-			MarshalEncrypted() ([]byte, error)
-		}); ok {
-			b, err := ej.MarshalEncrypted()
+	var addFields func(reflect.Value) error
+	addFields = func(rv reflect.Value) error {
+		rt := rv.Type()
+		for i := 0; i < rv.NumField(); i++ {
+			f := rt.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			tag := f.Tag.Get("json")
+			fv := rv.Field(i)
+			if f.Anonymous && tag == "" && fv.Kind() == reflect.Struct {
+				if err := addFields(fv); err != nil {
+					return err
+				}
+				continue
+			}
+			if tag == "" || tag == "-" {
+				continue
+			}
+			name := tag
+			if before, _, ok := strings.Cut(tag, ","); ok {
+				name = before
+			}
+			if ej, ok := reflect.TypeAssert[interface {
+				MarshalEncrypted() ([]byte, error)
+			}](fv.Addr()); ok {
+				b, err := ej.MarshalEncrypted()
+				if err != nil {
+					return err
+				}
+				out[name] = b
+				continue
+			}
+			b, err := json.Marshal(fv.Interface())
 			if err != nil {
-				return nil, err
+				return err
 			}
 			out[name] = b
-			continue
 		}
-		b, err := json.Marshal(fv.Interface())
-		if err != nil {
-			return nil, err
-		}
-		out[name] = b
+		return nil
+	}
+	if err := addFields(rv); err != nil {
+		return nil, err
 	}
 	return json.Marshal(out)
 }
