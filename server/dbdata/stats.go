@@ -34,10 +34,9 @@ func newRealtimeStore() *realtimeStore {
 	}}
 }
 
-var realtime = newRealtimeStore()
-
 type Stats struct {
 	db       *DB
+	realtime *realtimeStore
 	nodeIDMu sync.RWMutex
 	nodeID   string
 	Actions  []string
@@ -55,9 +54,10 @@ type ScopeDetail struct {
 // 创建统计存储
 func NewStats(db *DB) *Stats {
 	return &Stats{
-		db:      db,
-		Actions: []string{"online", "network", "cpu", "mem"},
-		Scopes:  []string{"rt", "1h", "24h", "3d", "7d", "30d"},
+		db:       db,
+		realtime: newRealtimeStore(),
+		Actions:  []string{"online", "network", "cpu", "mem"},
+		Scopes:   []string{"rt", "1h", "24h", "3d", "7d", "30d"},
 	}
 }
 
@@ -79,13 +79,13 @@ func (s *Stats) ValidScope(scope string) bool {
 
 // 设置实时统计数据
 func (s *Stats) SetRealTime(action string, val any) {
-	realtime.mu.Lock()
-	defer realtime.mu.Unlock()
+	s.realtime.mu.Lock()
+	defer s.realtime.mu.Unlock()
 
-	items := realtime.data[action]
+	items := s.realtime.data[action]
 	if items == nil {
 		items = list.New()
-		realtime.data[action] = items
+		s.realtime.data[action] = items
 	}
 	if items.Len() >= RealTimeMaxSize {
 		items.Remove(items.Front())
@@ -95,10 +95,10 @@ func (s *Stats) SetRealTime(action string, val any) {
 
 // 获取实时统计数据
 func (s *Stats) GetRealTime(action string) (res []any) {
-	realtime.mu.Lock()
-	defer realtime.mu.Unlock()
+	s.realtime.mu.Lock()
+	defer s.realtime.mu.Unlock()
 
-	items := realtime.data[action]
+	items := s.realtime.data[action]
 	if items == nil {
 		return nil
 	}

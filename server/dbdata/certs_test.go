@@ -120,8 +120,7 @@ func TestCertificateAuthFlow(t *testing.T) {
 	valid := testDB(t).Certs.ValidateClientCert(cert, "test-ID")
 	ast.True(valid)
 
-	certData.Status = CertStatusDisabled
-	err = certData.UpdateStatus(CertStatusDisabled)
+	err = testDB(t).Certs.UpdateStatus(certData, CertStatusDisabled)
 	ast.Nil(err)
 	deviceID := "test-device-id"
 	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
@@ -189,7 +188,7 @@ func TestValidateClientCert(t *testing.T) {
 
 	cert.Subject.OrganizationalUnit[0] = group
 	certData.Status = CertStatusDisabled
-	err = certData.Save()
+	err = testDB(t).Certs.Save(certData)
 	ast.Nil(err)
 	valid = testDB(t).Certs.ValidateClientCert(cert, deviceID)
 	ast.False(valid)
@@ -283,7 +282,7 @@ func TestClientCertConcurrency(t *testing.T) {
 			t.Errorf("获取证书失败: %v", err)
 			return
 		}
-		_ = currentCert.Disable()
+		_ = testDB(t).Certs.Disable(currentCert)
 	}()
 
 	wg.Wait()

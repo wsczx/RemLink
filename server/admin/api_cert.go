@@ -378,7 +378,7 @@ func (a *Api) UpdateClientCertMaxDevices(w http.ResponseWriter, r *http.Request)
 
 	// 更新最大设备数
 	certData.MaxDevices = maxDevices
-	err = certData.Save()
+	err = a.DB.Certs.Save(certData)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("更新证书失败: %v", err))
 		return
@@ -453,7 +453,7 @@ func (a *Api) ChangeClientCertStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = clientCert.ChangeStatus()
+	err = a.DB.Certs.ChangeStatus(clientCert)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("证书状态切换失败: %v", err))
 		return
@@ -487,7 +487,7 @@ func (a *Api) DeleteClientCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = clientCert.Delete()
+	err = a.DB.Certs.Delete(clientCert)
 	if err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("证书删除失败: %v", err))
 		return
@@ -522,7 +522,7 @@ func (a *Api) BatchDeleteClientCert(w http.ResponseWriter, r *http.Request) {
 			failDetails = append(failDetails, fmt.Sprintf("%s/%s: 证书不存在", item.Username, item.Groupname))
 			continue
 		}
-		if err := clientCert.Delete(); err != nil {
+		if err := a.DB.Certs.Delete(clientCert); err != nil {
 			failCount++
 			failDetails = append(failDetails, fmt.Sprintf("%s/%s: 删除失败: %v", item.Username, item.Groupname, err))
 			continue
@@ -697,7 +697,7 @@ func (a *Api) UnbindDevice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 解绑设备
-	if err := cert.UnbindDevice(deviceID); err != nil {
+	if err := a.DB.Certs.UnbindDevice(cert, deviceID); err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("解绑设备失败: %v", err))
 		return
 	}
@@ -740,7 +740,7 @@ func (a *Api) UpdateClientCertDeviceBinding(w http.ResponseWriter, r *http.Reque
 
 	// 更新设备绑定开关
 	certData.DeviceBindingEnabled = deviceBindingEnabled
-	if err := certData.Save(); err != nil {
+	if err := a.DB.Certs.Save(certData); err != nil {
 		RespError(w, RespInternalErr, fmt.Sprintf("更新证书失败: %v", err))
 		return
 	}

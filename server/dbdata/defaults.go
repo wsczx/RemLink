@@ -205,7 +205,11 @@ func seedGroupTx(sess *xorm.Session, g *Group) error {
 	if err := target.normalizeSplitDns(); err != nil {
 		return err
 	}
-	if err := target.validateNetwork(); err != nil {
+	var others []Group
+	if err := sess.Find(&others); err != nil {
+		return err
+	}
+	if err := target.validateNetwork(others); err != nil {
 		return err
 	}
 	if err := target.validateAuthProfile(); err != nil {

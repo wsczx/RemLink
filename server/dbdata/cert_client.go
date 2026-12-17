@@ -46,7 +46,6 @@ func NewCerts(db *DB) *Certs {
 
 // 客户端证书数据结构
 type ClientCertData struct {
-	db                   *Engine                  `xorm:"-" json:"-"`
 	Id                   int                      `json:"id" xorm:"pk autoincr not null"`
 	Username             string                   `json:"username" xorm:"varchar(60)"`
 	Groupname            string                   `json:"groupname" xorm:"varchar(60)"`
@@ -111,13 +110,6 @@ const (
 	CertStatusExpired  = 2 // 过期
 )
 
-func (c *ClientCertData) engine() *Engine {
-	if c == nil || c.db == nil || c.db.engine == nil {
-		panic("dbdata DB unbound")
-	}
-	return c.db
-}
-
 // 获取证书状态描述
 func (c *ClientCertData) GetStatusText() string {
 	switch c.GetStatus() {
@@ -141,71 +133,71 @@ func (c *ClientCertData) GetStatus() int {
 }
 
 // 保存客户端证书
-func (c *ClientCertData) Save() error {
+func (st *Certs) Save(c *ClientCertData) error {
 	c.certMux.Lock()
 	defer c.certMux.Unlock()
 
 	if c.Id > 0 {
-		return c.engine().Save(c) // 更新现有记录
+		return st.engine().Save(c) // 更新现有记录
 	}
-	return c.engine().Insert(c)
+	return st.engine().Insert(c)
 }
 
 // 禁用证书
-func (c *ClientCertData) Disable() error {
-	return c.UpdateStatus(CertStatusDisabled)
+func (st *Certs) Disable(c *ClientCertData) error {
+	return st.UpdateStatus(c, CertStatusDisabled)
 }
 
 // 启用证书
-func (c *ClientCertData) Enable() error {
-	return c.UpdateStatus(CertStatusActive)
+func (st *Certs) Enable(c *ClientCertData) error {
+	return st.UpdateStatus(c, CertStatusActive)
 }
 
 // 删除证书记录
-func (c *ClientCertData) Delete() error {
+func (st *Certs) Delete(c *ClientCertData) error {
 	c.certMux.Lock()
 	defer c.certMux.Unlock()
 
-	return c.engine().Delete(c)
+	return st.engine().Delete(c)
 }
 
 // 切换证书状态
-func (c *ClientCertData) ChangeStatus() error {
+func (st *Certs) ChangeStatus(c *ClientCertData) error {
 	switch c.Status {
 	case CertStatusActive:
-		return c.Disable()
+		return st.Disable(c)
 	case CertStatusDisabled:
-		return c.Enable()
+		return st.Enable(c)
 	}
 	return fmt.Errorf("证书已过期，无法切换状态")
 }
 
 // 更新客户端证书状态
-func (c *ClientCertData) UpdateStatus(status int) error {
+func (st *Certs) UpdateStatus(c *ClientCertData, status int) error {
 	c.certMux.Lock()
 	c.Status = status
 	c.certMux.Unlock()
 
-	if _, err := c.engine().UpdateColumnsByID(c.Id, []string{"status"}, c); err != nil {
+	if _, err := st.engine().UpdateColumnsByID(c.Id, []string{"status"}, c); err != nil {
 		return fmt.Errorf("更新客户端证书状态失败: %w", err)
 	}
 	return nil
 }
 
 // 检查并更新证书状态为过期
-func (c *ClientCertData) CheckAndUpdateStatus() error {
+func (st *Certs) CheckAndUpdateStatus(c *ClientCertData) error {
 	c.certMux.Lock()
 	isExpired := c.Status != CertStatusExpired && time.Now().After(c.NotAfter)
 	c.certMux.Unlock()
 
 	if isExpired {
-		return c.UpdateStatus(CertStatusExpired)
+		return st.UpdateStatus(c, CertStatusExpired)
 	}
 	return nil
 }
 
 // 绑定设备ID
-func (c *ClientCertData) BindDevice(deviceID string) error {
+func (st *Certs) BindDevice(c *ClientCertData, deviceID string) error {
 	if !c.DeviceBindingEnabled {
 		return nil
 	}
@@ -217,8 +209,8 @@ func (c *ClientCertData) BindDevice(deviceID string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	cert := &ClientCertData{db: c.engine()}
-	has, err := c.engine().GetByID(c.Id, cert)
+	cert := &ClientCertData{}
+	has, err := st.engine().GetByID(c.Id, cert)
 	if err != nil || !has {
 		return fmt.Errorf("查询证书失败")
 	}
@@ -231,7 +223,7 @@ func (c *ClientCertData) BindDevice(deviceID string) error {
 	}
 
 	cert.DeviceId = append(cert.DeviceId, deviceID)
-	if _, err := c.engine().UpdateColumnsByID(c.Id, []string{"device_id"}, cert); err != nil {
+	if _, err := st.engine().UpdateColumnsByID(c.Id, []string{"device_id"}, cert); err != nil {
 		return fmt.Errorf("绑定设备ID失败: %w", err)
 	}
 
@@ -243,13 +235,13 @@ func (c *ClientCertData) BindDevice(deviceID string) error {
 }
 
 // 解绑设备ID
-func (c *ClientCertData) UnbindDevice(deviceID string) error {
+func (st *Certs) UnbindDevice(c *ClientCertData, deviceID string) error {
 	mu := getCertLock(c.Id)
 	mu.Lock()
 	defer mu.Unlock()
 
-	cert := &ClientCertData{db: c.engine()}
-	has, err := c.engine().GetByID(c.Id, cert)
+	cert := &ClientCertData{}
+	has, err := st.engine().GetByID(c.Id, cert)
 	if err != nil {
 		return fmt.Errorf("查询证书失败: %w", err)
 	}
@@ -269,7 +261,7 @@ func (c *ClientCertData) UnbindDevice(deviceID string) error {
 		return fmt.Errorf("未绑定")
 	}
 
-	if _, err := c.engine().UpdateColumnsByID(c.Id, []string{"device_id"}, cert); err != nil {
+	if _, err := st.engine().UpdateColumnsByID(c.Id, []string{"device_id"}, cert); err != nil {
 		return fmt.Errorf("解绑设备ID失败: %w", err)
 	}
 
@@ -318,9 +310,6 @@ func (st *Certs) GetClientCertList(pageSize, pageIndex int, username, groupname,
 	if err != nil {
 		return nil, 0, fmt.Errorf("获取客户端证书列表失败: %w", err)
 	}
-	for i := range certs {
-		certs[i].db = st.engine()
-	}
 	return certs, total, nil
 }
 
@@ -331,7 +320,7 @@ func (st *Certs) CountByGroupName(groupname string) (int64, error) {
 
 // 获取客户端证书
 func (st *Certs) GetClientCert(username, groupname string) (*ClientCertData, error) {
-	clientCert := &ClientCertData{db: st.engine()}
+	clientCert := &ClientCertData{}
 	has, err := st.sql().Where("username = ? AND groupname = ?", username, groupname).Get(clientCert)
 	if err != nil {
 		return nil, err
@@ -347,9 +336,6 @@ func (st *Certs) GetClientCertsByUsername(username string) ([]ClientCertData, er
 	var certs []ClientCertData
 	if err := st.engine().FindWhere(&certs, 0, 0, "username=?", username); err != nil {
 		return nil, err
-	}
-	for i := range certs {
-		certs[i].db = st.engine()
 	}
 	return certs, nil
 }
@@ -480,7 +466,7 @@ func (st *Certs) GenerateClientCert(username, groupname string, deviceBindingEna
 	}
 
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	clientCertData := &ClientCertData{db: st.engine(),
+	clientCertData := &ClientCertData{
 		Username:             username,
 		Groupname:            groupname,
 		IsCSRBased:           isCSRBased,
@@ -495,7 +481,7 @@ func (st *Certs) GenerateClientCert(username, groupname string, deviceBindingEna
 		MaxDevices:           maxDevices,
 	}
 
-	if err := clientCertData.Save(); err != nil {
+	if err := st.Save(clientCertData); err != nil {
 		return nil, fmt.Errorf("保存客户端证书失败: %w", err)
 	}
 
@@ -533,7 +519,7 @@ func (st *Certs) RenewClientCert(username, groupname string, csrData ...string) 
 	if old.IsCSRBased && len(csrData) == 0 {
 		return nil, fmt.Errorf("CSR 模式证书续期需重新上传 CSR")
 	}
-	if err := old.Delete(); err != nil {
+	if err := st.Delete(old); err != nil {
 		return nil, fmt.Errorf("删除旧证书失败: %w", err)
 	}
 	newCert, err := st.GenerateClientCert(username, groupname, old.DeviceBindingEnabled, old.MaxDevices, csrData...)
@@ -545,7 +531,7 @@ func (st *Certs) RenewClientCert(username, groupname string, csrData ...string) 
 		newNotAfter = time.Now().AddDate(0, 0, 365)
 	}
 	newCert.NotAfter = newNotAfter
-	if err := newCert.Save(); err != nil {
+	if err := st.Save(newCert); err != nil {
 		return nil, fmt.Errorf("更新续期后过期时间失败: %w", err)
 	}
 	return newCert, nil
@@ -557,7 +543,7 @@ func (st *Certs) GenerateClientP12FromDB(username, groupname, password string) (
 	if err != nil {
 		return nil, err
 	}
-	if err := clientCert.CheckAndUpdateStatus(); err != nil {
+	if err := st.CheckAndUpdateStatus(clientCert); err != nil {
 		base.Error("检查并更新证书状态失败:", err)
 	}
 	if clientCert.GetStatus() != CertStatusActive {
@@ -680,7 +666,7 @@ func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) boo
 	}
 
 	if !clientCertData.CheckDevice(deviceid) {
-		if err := clientCertData.BindDevice(deviceid); err != nil {
+		if err := st.BindDevice(clientCertData, deviceid); err != nil {
 			base.Error("证书验证失败：设备绑定失败:", err)
 			return false
 		} else {

@@ -83,15 +83,8 @@ func cidrOverlaps(a, b *net.IPNet) bool {
 	return a.Contains(b.IP) || b.Contains(a.IP)
 }
 
-func (g *Group) engine() *Engine {
-	if g == nil || g.db == nil || g.db.engine == nil {
-		panic("dbdata DB unbound")
-	}
-	return g.db
-}
-
-// 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠
-func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
+// 校验组自定义网段 ipNet 是否与全局 VPN 池或其他组的自定义网段重叠；others 为全量组，由调用方提供
+func checkCidrOverlap(g *Group, others []Group, ipNet *net.IPNet, isV6 bool) error {
 
 	globalCIDR := base.GetCfg().Ipv4CIDR
 	if isV6 {
@@ -103,13 +96,6 @@ func (g *Group) checkCidrOverlap(ipNet *net.IPNet, isV6 bool) error {
 		}
 	}
 
-	// 与其他组自定义网段重叠检测
-	var others []Group
-	if err := g.engine().Find(&others, 0, 0); err != nil {
-
-		base.Warn("检查组网段重叠失败:", err)
-		return nil
-	}
 	for _, og := range others {
 		if og.Id == g.Id {
 			continue
@@ -277,14 +263,26 @@ func (st *Groups) GetGroupNamesIds() []GroupNameId {
 
 // 新增或更新用户组配置（仅持久化；组员会话吊销等联动须由 service.SaveGroup 触发）
 func (st *Groups) SetGroup(g *Group) error {
-	g.db = st.engine()
 	if err := g.validateBasics(); err != nil {
 		return err
+	}
+	if g.PolicyId > 0 {
+		var policy Policy
+		if err := st.engine().Get("Id", g.PolicyId, &policy); err != nil {
+			return errors.New("引用的策略不存在")
+		}
+		if policy.Status != 1 {
+			return errors.New("引用的策略已停用，请选择启用的策略")
+		}
 	}
 	if err := g.normalizeSplitDns(); err != nil {
 		return err
 	}
-	if err := g.validateNetwork(); err != nil {
+	var others []Group
+	if err := st.engine().Find(&others, 0, 0); err != nil {
+		return fmt.Errorf("加载用户组失败: %w", err)
+	}
+	if err := g.validateNetwork(others); err != nil {
 		return err
 	}
 	if err := g.validateAuthProfile(); err != nil {
@@ -293,22 +291,13 @@ func (st *Groups) SetGroup(g *Group) error {
 	return st.persistGroup(g)
 }
 
-// 组名、启用状态与引用策略的校验
+// 组名与启用状态的校验
 func (g *Group) validateBasics() error {
 	if g.Name == "" {
 		return errors.New("用户组名错误")
 	}
 	if g.Status == 1 && g.PolicyId <= 0 {
 		return errors.New("启用的用户组必须指定策略")
-	}
-	if g.PolicyId > 0 {
-		var policy Policy
-		if err := g.engine().Get("Id", g.PolicyId, &policy); err != nil {
-			return errors.New("引用的策略不存在")
-		}
-		if policy.Status != 1 {
-			return errors.New("引用的策略已停用，请选择启用的策略")
-		}
 	}
 	return nil
 }
@@ -342,7 +331,7 @@ func (g *Group) countCidrFields() int {
 }
 
 // 校验独立 v4 网段与地址范围
-func (g *Group) validateV4Cidr() error {
+func (g *Group) validateV4Cidr(others []Group) error {
 	_, ipNet, err := net.ParseCIDR(g.ClientCidr)
 	if err != nil {
 		return fmt.Errorf("组 IP 网段格式无效: %w", err)
@@ -371,11 +360,11 @@ func (g *Group) validateV4Cidr() error {
 	if utils.Ip2long(start) >= utils.Ip2long(end) {
 		return errors.New("组 IP 起始地址必须小于结束地址")
 	}
-	return g.checkCidrOverlap(ipNet, false)
+	return checkCidrOverlap(g, others, ipNet, false)
 }
 
 // 校验独立 v6 网段；v4 四项未填齐时不允许单独配 v6
-func (g *Group) validateV6Cidr(v4FieldCount int) error {
+func (g *Group) validateV6Cidr(others []Group, v4FieldCount int) error {
 	g.ClientCidr6 = strings.TrimSpace(g.ClientCidr6)
 	if g.ClientCidr6 == "" {
 		return nil
@@ -393,11 +382,11 @@ func (g *Group) validateV6Cidr(v4FieldCount int) error {
 	if ones, bits := v6Net.Mask.Size(); bits != 128 || ones >= 128 {
 		return errors.New("组 IPv6 网段前缀须小于 128 才有分配空间")
 	}
-	return g.checkCidrOverlap(v6Net, true)
+	return checkCidrOverlap(g, others, v6Net, true)
 }
 
 // 校验出网网卡与独立 v4/v6 网段
-func (g *Group) validateNetwork() error {
+func (g *Group) validateNetwork(others []Group) error {
 	if g.OutDev != "" {
 		if _, err := net.InterfaceByName(g.OutDev); err != nil {
 			return fmt.Errorf("出网网卡 %s 不存在", g.OutDev)
@@ -407,13 +396,13 @@ func (g *Group) validateNetwork() error {
 	switch n {
 	case 0:
 	case 4:
-		if err := g.validateV4Cidr(); err != nil {
+		if err := g.validateV4Cidr(others); err != nil {
 			return err
 		}
 	default:
 		return errors.New("组 IP 配置必须全部填写：网段、起始地址、结束地址、网关")
 	}
-	return g.validateV6Cidr(n)
+	return g.validateV6Cidr(others, n)
 }
 
 // 校验认证流水线配置；未配置时补默认本地口令认证
@@ -652,11 +641,7 @@ func (st *Groups) CountByPolicy(policyId int) int {
 
 // 按 ID 加载用户组
 func (st *Groups) FindByID(id int, dest *Group) error {
-	if err := st.engine().Get("Id", id, dest); err != nil {
-		return err
-	}
-	dest.db = st.engine()
-	return nil
+	return st.engine().Get("Id", id, dest)
 }
 
 // 按 ID 加载用户组，返回指针
@@ -673,28 +658,17 @@ func (st *Groups) FindByName(name string) (*Group, error) {
 	if err := st.engine().Get("name", name, g); err != nil {
 		return nil, err
 	}
-	g.db = st.engine()
 	return g, nil
 }
 
 // 按名称加载用户组
 func (st *Groups) GetByName(name string, dest *Group) error {
-	if err := st.engine().Get("Name", name, dest); err != nil {
-		return err
-	}
-	dest.db = st.engine()
-	return nil
+	return st.engine().Get("Name", name, dest)
 }
 
 // 返回全量用户组列表
 func (st *Groups) FindAll(dest *[]Group) error {
-	if err := st.engine().Find(dest, 0, 0); err != nil {
-		return err
-	}
-	for i := range *dest {
-		(*dest)[i].db = st.engine()
-	}
-	return nil
+	return st.engine().Find(dest, 0, 0)
 }
 
 // 返回启用状态的用户组数量

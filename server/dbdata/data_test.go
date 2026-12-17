@@ -51,8 +51,7 @@ func TestDataBindToOwnDB(t *testing.T) {
 func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
 	preIpData(t)
 	defer closeIpdata()
-	db := NewDB(getEngine())
-	defer db.Release()
+	db := testDB(t)
 	data := NewSessionData(db)
 	data.Metrics.Update(false, session.StatsSample{
 		At:        1,
@@ -60,7 +59,7 @@ func TestSessionMetricsRealtimeVisibleToStatsInfo(t *testing.T) {
 		NumGroups: "realtime-owner",
 	})
 
-	result, err := testDB(t).Stats.GetData("online", "rt")
+	result, err := db.Stats.GetData("online", "rt")
 	assert.NoError(t, err)
 	assert.NotEmpty(t, result)
 	last, ok := result[len(result)-1].(StatsOnline)
