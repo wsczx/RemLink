@@ -61,8 +61,11 @@ func Start(db *DB) error {
 		base.LoadPersistedConfig(persisted)
 	}
 	db.WebVpn.LoadRevoke()
-	db.Groups.SyncLdapUsers()
-	db.Groups.SyncWXworkUsers()
-	db.Groups.SyncFeishuUsers()
+	// 外部用户同步异步执行避免外部服务慢/不可达时阻塞启动
+	base.SafeGo(func() {
+		db.Groups.SyncLdapUsers()
+		db.Groups.SyncWXworkUsers()
+		db.Groups.SyncFeishuUsers()
+	})
 	return nil
 }
