@@ -24,6 +24,10 @@ func (c *Cron) clearStatsInfo() {
 
 // 判断是否到达清理时间
 func (c *Cron) isClearTime() (int, bool) {
+	if c.tables.Settings == nil {
+		base.Error("Cron: 设置存储未注入，跳过清理任务")
+		return -1, false
+	}
 	dataLog, err := c.tables.Settings.GetAuditLog()
 	if err != nil {
 		base.Error("Cron SettingGetLog: ", err)

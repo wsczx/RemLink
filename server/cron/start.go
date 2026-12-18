@@ -2,6 +2,7 @@ package cron
 
 import (
 	"fmt"
+	"runtime/debug"
 	"time"
 
 	"github.com/go-co-op/gocron/v2"
@@ -52,7 +53,7 @@ func (c *Cron) syncUsers(sync func() []string) func() {
 func (c *Cron) Start() error {
 	jobs := []struct {
 		name, spec string
-		task       any
+		task       func()
 	}{
 		{"ClearAudit", "0 * * * *", c.clearAudit},
 		{"ClearStatsInfo", "0 * * * *", c.clearStatsInfo},
@@ -66,7 +67,16 @@ func (c *Cron) Start() error {
 		{"SyncDingtalkUsers", "0 0 * * *", c.syncUsers(c.tables.Groups.SyncDingtalkUsers)},
 	}
 	for _, j := range jobs {
-		if _, err := c.scheduler.NewJob(gocron.CronJob(j.spec, false), gocron.NewTask(j.task)); err != nil {
+		name := j.name
+		task := j.task
+		if _, err := c.scheduler.NewJob(gocron.CronJob(j.spec, false), gocron.NewTask(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					base.Error(fmt.Sprintf("定时任务 %s panic: %v\n%s", name, r, debug.Stack()))
+				}
+			}()
+			task()
+		})); err != nil {
 			return fmt.Errorf("注册定时任务 %s 失败: %w", j.name, err)
 		}
 	}
