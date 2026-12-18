@@ -3,9 +3,11 @@ package session
 import (
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -130,4 +132,108 @@ func TestNewDtlsConnConcurrent(t *testing.T) {
 
 	ast.Equal(int32(1), passed.Load())
 	ast.NotNil(cs.GetDtlsSession())
+}
+
+func TestRatePeriodStopsImmediatelyOnClose(t *testing.T) {
+	cs := &ConnSession{
+		CloseChan: make(chan struct{}),
+		traffic:   &TrafficLedger{},
+	}
+	cs.BandwidthUp.Store(100)
+	cs.BandwidthDown.Store(200)
+	cs.rateWg.Add(1)
+
+	done := make(chan struct{})
+	go func() {
+		cs.ratePeriod()
+		close(done)
+	}()
+	close(cs.CloseChan)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("ratePeriod 未在关闭后立即退出")
+	}
+
+	up, down := cs.traffic.Total()
+	require.Equal(t, uint64(100), up)
+	require.Equal(t, uint64(200), down)
+}
+
+type recordingEvents struct {
+	added  []string
+	closed []string
+}
+
+func (o *recordingEvents) Added(token string) {
+	o.added = append(o.added, token)
+}
+func (o *recordingEvents) Closed(token string) { o.closed = append(o.closed, token) }
+
+func TestSessionEvents(t *testing.T) {
+	obs := &recordingEvents{}
+	m := NewSessionManager(testData())
+	m.SetEvents(obs)
+
+	s := m.Add(&Session{})
+	assert.Equal(t, []string{s.Token}, obs.added)
+
+	m.CloseSess(s.Token)
+	assert.Equal(t, []string{s.Token}, obs.closed)
+}
+
+type batchUsersStub struct {
+	batchCalls int
+	getCalls   int
+}
+
+func (s *batchUsersStub) SessionUser(name string) (SessionUser, error) {
+	s.getCalls++
+	return SessionUser{Nickname: name}, nil
+}
+
+func (s *batchUsersStub) GetMany(names []string) (map[string]SessionUser, error) {
+	s.batchCalls++
+	out := make(map[string]SessionUser)
+	for _, name := range names {
+		out[name] = SessionUser{Nickname: name}
+	}
+	return out, nil
+}
+
+func TestListOnlineUsesBatchUsers(t *testing.T) {
+	users := &batchUsersStub{}
+	m := NewSessionManager(&Data{Users: users})
+	for i := range 3 {
+		sess := &Session{
+			Username: fmt.Sprintf("user-%d", i),
+			Group:    "group",
+			IsActive: true,
+		}
+		sess.CSess = &ConnSession{IpAddr: net.ParseIP("10.0.0.2")}
+		m.Add(sess)
+	}
+
+	rows := m.ListOnline("", "", false)
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 online sessions, got %d", len(rows))
+	}
+	if users.batchCalls != 1 {
+		t.Fatalf("expected one batch user query, got %d", users.batchCalls)
+	}
+	if users.getCalls != 0 {
+		t.Fatalf("expected no per-session user query, got %d", users.getCalls)
+	}
+}
+
+func TestStartStopsOnPoolInitFailure(t *testing.T) {
+	base.Test()
+	base.SetCfgForTest(&base.ServerConfig{Ipv4CIDR: "invalid"})
+	m := NewSessionManager(nil)
+	ctx := t.Context()
+
+	err := Start(ctx, m)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "IP池初始化失败")
 }
