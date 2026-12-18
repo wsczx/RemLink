@@ -168,7 +168,8 @@
                 <el-form-item>
                   <template slot="label">
                     管理员账号
-                    <el-tooltip content="填完整 DN（CN=admin,DC=abc,DC=com），或 UPN（admin@abc.com），或服务器支持的用户名" placement="top">
+                    <el-tooltip content="填完整 DN（CN=admin,DC=abc,DC=com），或 UPN（admin@abc.com），或服务器支持的用户名"
+                      placement="top">
                       <i class="el-icon-question help-icon"></i>
                     </el-tooltip>
                   </template>
@@ -233,7 +234,8 @@
                     </el-tooltip>
                   </template>
                   <el-input v-model="configForm.allowed_departments" placeholder="分号分隔，留空不限制">
-                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search" @click="openDirPicker('ou')">选择部门</el-button>
+                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search"
+                      @click="openDirPicker('ou')">选择部门</el-button>
                   </el-input>
                 </el-form-item>
               </el-col>
@@ -246,7 +248,8 @@
                     </el-tooltip>
                   </template>
                   <el-input v-model="configForm.allowed_groups" placeholder="分号分隔，留空不限制">
-                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search" @click="openDirPicker('group')">选择组</el-button>
+                    <el-button slot="append" class="dir-pick-btn" icon="el-icon-search"
+                      @click="openDirPicker('group')">选择组</el-button>
                   </el-input>
                 </el-form-item>
               </el-col>
@@ -275,6 +278,27 @@
                 </el-form-item>
               </el-col>
             </el-row>
+            <div class="advanced-row">
+              <el-button type="text" class="advanced-toggle" @click="showFilterAdvanced = !showFilterAdvanced">
+                <i :class="showFilterAdvanced ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
+                {{ configForm.user_filter ? '自定义用户过滤规则' : '高级：自定义用户过滤规则' }}
+              </el-button>
+              <el-form-item v-if="showFilterAdvanced">
+                <template slot="label">
+                  过滤规则
+                  <el-tooltip
+                    content="填写后替代上面四个筛选字段（互斥）。原样 AND 进 LDAP 搜索条件，如 AD 嵌套组：(memberOf:1.2.840.113556.1.4.1941:=CN=组DN)"
+                    placement="top">
+                    <i class="el-icon-question help-icon"></i>
+                  </el-tooltip>
+                </template>
+                <el-input v-model="configForm.user_filter" type="textarea" :rows="2"
+                  placeholder="留空则使用上面的简单筛选；填写后上面四项必须清空">
+                  <el-button slot="append" @click="configForm.user_filter = ''">清空</el-button>
+                </el-input>
+                <div class="form-tip form-tip-info">填了就完全接管用户筛选，简单筛选字段不再生效；与手动指定 BaseDN 同理，用于代码无法自动推导的场景</div>
+              </el-form-item>
+            </div>
             <div class="section-title"><i class="el-icon-mobile-phone"></i> OTP 动态验证</div>
             <el-form-item>
               <template slot="label">
@@ -616,17 +640,16 @@
     </el-dialog>
 
     <!-- LDAP 目录选择弹窗 -->
-    <el-dialog :close-on-click-modal="false" :title="dirPickerTitle" :visible.sync="dirPickerDialog"
-      width="560px" :append-to-body="true" center class="dir-picker-dialog">
+    <el-dialog :close-on-click-modal="false" :title="dirPickerTitle" :visible.sync="dirPickerDialog" width="560px"
+      :append-to-body="true" center class="dir-picker-dialog">
       <div class="dir-picker-toolbar">
-        <el-input v-model="dirFilterText" size="small" clearable
-          placeholder="搜索名称或 DN" prefix-icon="el-icon-search"></el-input>
+        <el-input v-model="dirFilterText" size="small" clearable placeholder="搜索名称或 DN"
+          prefix-icon="el-icon-search"></el-input>
         <span class="dir-picker-count">{{ dirCheckedCount }} 项已选</span>
       </div>
       <div v-loading="dirPickerLoading" class="dir-picker-body">
-        <el-tree ref="dirTree" :data="dirTreeData" node-key="dn" show-checkbox
-          :default-expanded-keys="dirExpandedKeys" :check-strictly="true"
-          :filter-node-method="filterDirNode" :props="{ label: 'name', children: 'children' }"
+        <el-tree ref="dirTree" :data="dirTreeData" node-key="dn" show-checkbox :default-expanded-keys="dirExpandedKeys"
+          :check-strictly="true" :filter-node-method="filterDirNode" :props="{ label: 'name', children: 'children' }"
           @check="onDirCheck" empty-text="未拉取到 OU 或组">
           <span slot-scope="{ node, data }" class="dir-node">
             <i :class="data.type === 'ou' ? 'el-icon-folder' : 'el-icon-user-solid'" class="dir-node-icon"></i>
@@ -652,7 +675,7 @@ const configDefaults = {
   ldap: {
     addr: "", tls: false, tls_verify: false, ldaps: false, bind_name: "", bind_pwd: "", domain: "", base_dn: "",
     object_class: "person", search_attr: "sAMAccountName",
-    allowed_groups: "", allowed_departments: "", allowed_userids: "", blocked_userids: "",
+    allowed_groups: "", allowed_departments: "", allowed_userids: "", blocked_userids: "", user_filter: "",
     sync_user_status: false, enable_otp: false, sync_users: false
   },
   radius: { addr: "", secret: "", nasip: "" },
@@ -699,6 +722,7 @@ export default {
       dirPickerDialog: false, dirPickerLoading: false, dirPickerType: 'ou', dirTreeData: [],
       dirFilterText: '', dirExpandedKeys: [], dirCheckedCount: 0,
       showAdvanced: false,
+      showFilterAdvanced: false,
     };
   },
   watch: {
@@ -797,6 +821,7 @@ export default {
         this.ruleForm = { id: 0, name: "", type: "ldap", status: 1 };
         this.configForm = Object.assign({}, configDefaults.ldap);
         this.showAdvanced = false;
+        this.showFilterAdvanced = false;
         return;
       }
       axios.get('/provider/detail', { params: { id: row.id } }).then(resp => {
@@ -811,10 +836,14 @@ export default {
         try { cfg = typeof p.config === 'string' ? JSON.parse(p.config) : (p.config || {}); }
         catch (e) { cfg = {}; }
         this.configForm = Object.assign({}, configDefaults[this.ruleForm.type] || {}, cfg);
-        if (this.ruleForm.type === 'ldap' && !this.configForm.allowed_groups && cfg.member_of) {
+        if (this.ruleForm.type === 'ldap' && !this.configForm.user_filter &&
+            !this.configForm.allowed_groups && cfg.member_of) {
           this.configForm.allowed_groups = cfg.member_of;
         }
+        // 旧字段已迁移到 allowed_groups，清除以免提交时与 user_filter 互斥冲突
+        if (this.ruleForm.type === 'ldap') delete this.configForm.member_of;
         this.showAdvanced = !!(this.configForm.base_dn && this.configForm.base_dn.trim());
+        this.showFilterAdvanced = !!(this.configForm.user_filter && this.configForm.user_filter.trim());
         // 后端下发的回调地址基础（VPN 服务端口），用于引导在开放平台填写回调 URL
         this.detailCallbackBase = data.callbackBase || "";
       }).catch(() => {

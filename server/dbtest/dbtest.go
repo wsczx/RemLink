@@ -95,6 +95,8 @@ func SetupDB(t *testing.T) *dbdata.DB {
 	db.WebVpn.RevokeReset()
 	notify.SetLoader(dbdata.NewNotifyLoader(db.Settings))
 	t.Cleanup(func() {
+		// 等待启动期异步同步结束，避免关库后仍访问数据库
+		dbdata.WaitStartupSync()
 		// 用例可能抬高整用户吊销阈值，复位避免影响后续用例
 		db.WebVpn.RevokeReset()
 		db.Release()

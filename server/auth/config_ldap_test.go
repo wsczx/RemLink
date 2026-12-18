@@ -2,6 +2,7 @@ package auth
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-ldap/ldap"
@@ -305,5 +306,139 @@ func TestBuildDirectoryTree(t *testing.T) {
 	}
 	if tree[2].Name != "行政" {
 		t.Fatalf("排序后末节点应为行政，实得 %#v", tree[2])
+	}
+}
+
+func TestLDAPConfig_UserFilterMutuallyExclusive(t *testing.T) {
+	base := LDAPConfig{
+		Addr: "127.0.0.1:389", BindName: "cn=admin", BindPwd: "pwd",
+		Domain: "example.com", ObjectClass: "person", SearchAttr: "sAMAccountName",
+	}
+	// 仅 filter：合法
+	c := base
+	c.UserFilter = "(memberOf=cn=vpn,dc=example,dc=com)"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("仅填 UserFilter 应合法: %v", err)
+	}
+	// filter + 任一简单筛选：非法
+	for name, mutate := range map[string]func(*LDAPConfig){
+		"允许组":  func(x *LDAPConfig) { x.AllowedGroups = "cn=g,dc=example,dc=com" },
+		"旧组字段": func(x *LDAPConfig) { x.MemberOf = "cn=g,dc=example,dc=com" },
+		"允许部门": func(x *LDAPConfig) { x.AllowedDepartments = "ou=u,dc=example,dc=com" },
+		"允许用户": func(x *LDAPConfig) { x.AllowedUserIDs = "alice" },
+		"拒绝用户": func(x *LDAPConfig) { x.BlockedUserIDs = "bob" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := base
+			x.UserFilter = "(memberOf=cn=vpn,dc=example,dc=com)"
+			mutate(&x)
+			if err := x.Validate(); err == nil {
+				t.Fatal("UserFilter 与简单筛选共存应报互斥错误")
+			}
+		})
+	}
+	// 无 filter：简单筛选照常合法
+	x := base
+	x.AllowedUserIDs = "alice"
+	if err := x.Validate(); err != nil {
+		t.Fatalf("无 filter 时简单筛选应合法: %v", err)
+	}
+}
+
+func TestLDAPConfig_SearchFilterWithUserFilter(t *testing.T) {
+	c := &LDAPConfig{
+		ObjectClass: "person", SearchAttr: "sAMAccountName",
+		UserFilter: "(memberOf:1.2.840.113556.1.4.1941:=CN=vpn,DC=example,DC=com)",
+	}
+	want := `(&(objectClass=person)(memberOf:1.2.840.113556.1.4.1941:=CN=vpn,DC=example,DC=com)(sAMAccountName=zhangsan))`
+	if got := c.SearchFilter("zhangsan"); got != want {
+		t.Fatalf("SearchFilter = %q, want %q", got, want)
+	}
+	if _, err := ldap.CompileFilter(c.SearchFilter("")); err != nil {
+		t.Fatalf("带 UserFilter 的过滤器应可编译: %v", err)
+	}
+}
+
+func TestExpandGroupMembers(t *testing.T) {
+	// 两层嵌套：域本地组 → 全局组 → 用户；含未命中用户、循环引用
+	groups := map[string]groupMembers{
+		"cn=local,dc=x": {dns: []string{"cn=global,dc=x", "cn=direct,dc=x"}},
+		"cn=global,dc=x": {
+			dns:  []string{"cn=u1,dc=x", "cn=u2,dc=x"},
+			uids: []string{"zhangsan"},
+		},
+		"cn=posix,dc=x":   {uids: []string{"lisi"}},
+		"cn=cycle-a,dc=x": {dns: []string{"cn=cycle-b,dc=x"}},
+		"cn=cycle-b,dc=x": {dns: []string{"cn=cycle-a,dc=x"}},
+	}
+	dns, uids := expandGroupMembers(groups, "cn=local,dc=x")
+	got := map[string]bool{}
+	for _, dn := range dns {
+		got[strings.ToLower(dn)] = true
+	}
+	for _, want := range []string{"cn=global,dc=x", "cn=direct,dc=x", "cn=u1,dc=x", "cn=u2,dc=x"} {
+		if !got[want] {
+			t.Fatalf("嵌套展开缺少成员 %s, got=%v", want, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Fatalf("嵌套展开成员数应为 4, got=%d %v", len(got), got)
+	}
+	if len(uids) != 1 || uids[0] != "zhangsan" {
+		t.Fatalf("嵌套组的 memberUid 应展开, got=%v", uids)
+	}
+	// posixGroup 的 memberUid 单独成组时也应拿到
+	_, posixUIDs := expandGroupMembers(groups, "cn=posix,dc=x")
+	if len(posixUIDs) != 1 || posixUIDs[0] != "lisi" {
+		t.Fatalf("posixGroup 的 memberUid 应展开, got=%v", posixUIDs)
+	}
+	// 循环引用应在有限步内终止
+	cyc, _ := expandGroupMembers(groups, "cn=cycle-a,dc=x")
+	if len(cyc) != 2 {
+		t.Fatalf("循环组展开应终止且含 2 个成员, got=%v", cyc)
+	}
+}
+
+func TestLDAPConfig_UserFilterSyntax(t *testing.T) {
+	c := LDAPConfig{
+		Addr: "127.0.0.1:389", BindName: "cn=admin", BindPwd: "pwd",
+		Domain: "example.com", ObjectClass: "person", SearchAttr: "sAMAccountName",
+		UserFilter: "(memberOf=cn=vpn,dc=example,dc=com)",
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("合法 filter 应通过校验: %v", err)
+	}
+	c.UserFilter = "(memberOf=cn=vpn,dc=example,dc=com" // 缺右括号
+	if err := c.Validate(); err == nil {
+		t.Fatal("非法 filter 应在保存时报错")
+	}
+}
+
+func TestLDAPAccess_CustomFilterStillBlocksDeniedUsers(t *testing.T) {
+	access := &LDAPAccess{
+		searchAttr:   "sAMAccountName",
+		customFilter: true,
+		blockedUsers: []string{"banned"},
+	}
+	entry := ldap.NewEntry("cn=x,dc=example,dc=com", map[string][]string{
+		"sAMAccountName": {"banned"},
+	})
+	if access.Allow(entry) {
+		t.Fatal("自定义过滤规则下拒绝名单仍应生效")
+	}
+}
+
+func TestLDAPAccess_CustomFilterAllowsNormalUser(t *testing.T) {
+	access := &LDAPAccess{
+		searchAttr:   "sAMAccountName",
+		customFilter: true,
+		blockedUsers: []string{"banned"},
+		allowedUsers: []string{"someone-else"}, // 互斥配置下应为空，此处验证不参与判定
+	}
+	entry := ldap.NewEntry("cn=x,dc=example,dc=com", map[string][]string{
+		"sAMAccountName": {"normal"},
+	})
+	if !access.Allow(entry) {
+		t.Fatal("自定义过滤规则下正常用户应放行")
 	}
 }

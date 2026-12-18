@@ -2,11 +2,17 @@ package dbdata
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
 )
+
+var startupSync sync.WaitGroup
+
+// 等待启动期的异步外部用户同步结束，避免关库后仍访问数据库
+func WaitStartupSync() { startupSync.Wait() }
 
 // 建立数据库连接
 func Open() (*Engine, error) {
@@ -62,7 +68,9 @@ func Start(db *DB) error {
 	}
 	db.WebVpn.LoadRevoke()
 	// 外部用户同步异步执行避免外部服务慢/不可达时阻塞启动
+	startupSync.Add(1)
 	base.SafeGo(func() {
+		defer startupSync.Done()
 		db.Groups.SyncLdapUsers()
 		db.Groups.SyncWXworkUsers()
 		db.Groups.SyncFeishuUsers()

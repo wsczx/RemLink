@@ -41,6 +41,7 @@ type LDAPConfig struct {
 	AllowedDepartments string `json:"allowed_departments"` // 允许的 OU/部门 DN，分号分隔，留空不限制
 	AllowedUserIDs     string `json:"allowed_userids"`     // 允许的用户 ID，逗号分隔，留空不限制
 	BlockedUserIDs     string `json:"blocked_userids"`     // 拒绝的用户 ID，逗号分隔
+	UserFilter         string `json:"user_filter"`         // 自定义用户过滤规则，填写后替代四个简单筛选字段
 	SyncUserStatus     bool   `json:"sync_user_status"`
 	EnableOtp          bool   `json:"enable_otp"` // 同步用户时启用 OTP
 	SyncUsers          bool   `json:"sync_users"` // 定时自动同步用户
@@ -95,18 +96,34 @@ func (c *LDAPConfig) Validate() error {
 	if c.SearchAttr == "" {
 		return fmt.Errorf("用户唯一 ID 不能为空")
 	}
-	for _, group := range c.ParseAllowedGroups() {
-		if !validateDN(group) {
-			return fmt.Errorf("允许的组 DN 格式有误: %s", group)
+	if strings.TrimSpace(c.UserFilter) != "" {
+		filled := func(v string) bool { return strings.TrimSpace(v) != "" }
+		if filled(c.AllowedGroups) || filled(c.MemberOf) || filled(c.AllowedDepartments) ||
+			filled(c.AllowedUserIDs) || filled(c.BlockedUserIDs) {
+			return fmt.Errorf("填写自定义用户过滤规则后，不允许再填写允许组/允许部门/允许用户/拒绝用户")
 		}
-	}
-	for _, dept := range c.ParseAllowedDepartments() {
-		if !validateDN(dept) {
-			return fmt.Errorf("允许的部门 DN 格式有误: %s", dept)
+		uf := strings.TrimSpace(c.UserFilter)
+		if strings.Count(uf, "(") != strings.Count(uf, ")") {
+			return fmt.Errorf("自定义用户过滤规则括号不匹配")
 		}
-		if !strings.EqualFold(dept, baseDN) &&
-			!strings.HasSuffix(strings.ToLower(dept), ","+strings.ToLower(baseDN)) {
-			return fmt.Errorf("允许的部门 %s 不在 BaseDN %s 之下", dept, baseDN)
+		if _, err := ldap.CompileFilter("(&(objectClass=" + c.ObjectClass + ")" +
+			uf + "(" + c.SearchAttr + "=*))"); err != nil {
+			return fmt.Errorf("自定义用户过滤规则语法有误: %w", err)
+		}
+	} else {
+		for _, group := range c.ParseAllowedGroups() {
+			if !validateDN(group) {
+				return fmt.Errorf("允许的组 DN 格式有误: %s", group)
+			}
+		}
+		for _, dept := range c.ParseAllowedDepartments() {
+			if !validateDN(dept) {
+				return fmt.Errorf("允许的部门 DN 格式有误: %s", dept)
+			}
+			if !strings.EqualFold(dept, baseDN) &&
+				!strings.HasSuffix(strings.ToLower(dept), ","+strings.ToLower(baseDN)) {
+				return fmt.Errorf("允许的部门 %s 不在 BaseDN %s 之下", dept, baseDN)
+			}
 		}
 	}
 	return nil
@@ -157,6 +174,10 @@ func (c *LDAPConfig) Connect() (*ldap.Conn, error) {
 // 构建 LDAP 搜索过滤器
 func (c *LDAPConfig) SearchFilter(username string) string {
 	f := "(objectClass=" + c.ObjectClass + ")"
+	if uf := strings.TrimSpace(c.UserFilter); uf != "" {
+		// 自定义过滤规则原样 AND 进搜索条件
+		f += uf
+	}
 	if username != "" {
 		f += "(" + c.SearchAttr + "=" + ldap.EscapeFilter(username) + ")"
 	} else {
@@ -188,23 +209,127 @@ func (c *LDAPConfig) ParseBlockedUserIDs() []string {
 	return parseNames(c.BlockedUserIDs)
 }
 
-// 按组 DN 取 member 属性；本地域组成员关系在组对象而非用户 memberOf
-func (c *LDAPConfig) ResolveGroupMembers(l *ldap.Conn, groupDN string) ([]string, error) {
-	searchRequest := ldap.NewSearchRequest(
-		groupDN,
-		ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 30, false,
-		"(objectClass=*)",
-		[]string{"member"},
-		nil,
+const (
+	// AD 递归成员匹配 OID
+	adChainMatchOID = "1.2.840.113556.1.4.1941"
+)
+
+const ldapPageSize = 100
+
+// 组的直接成员：DN 形式（member/uniqueMember）与 UID 形式（memberUid，posixGroup）
+type groupMembers struct {
+	dns  []string
+	uids []string
+}
+
+// 分页查询，避免 AD 默认 1000 条上限静默截断
+func (c *LDAPConfig) searchPaged(l *ldap.Conn, req *ldap.SearchRequest) (*ldap.SearchResult, error) {
+	req.Controls = []ldap.Control{ldap.NewControlPaging(ldapPageSize)}
+	return l.SearchWithPaging(req, ldapPageSize)
+}
+
+// 一次查询取所有组的直接成员映射，兼容 OpenLDAP/AD
+func (c *LDAPConfig) allGroupMembers(l *ldap.Conn) (map[string]groupMembers, error) {
+	filter := "(|(objectClass=group)(objectClass=groupOfNames)(objectClass=posixGroup)(objectClass=groupOfUniqueNames))"
+	req := ldap.NewSearchRequest(
+		c.ResolvedBaseDN(),
+		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 30, false,
+		filter, []string{"member", "uniqueMember", "memberUid"}, nil,
 	)
-	sr, err := l.Search(searchRequest)
+	sr, err := c.searchPaged(l, req)
 	if err != nil {
 		return nil, err
 	}
-	if len(sr.Entries) == 0 {
-		return nil, fmt.Errorf("未找到组对象: %s", groupDN)
+	out := make(map[string]groupMembers, len(sr.Entries))
+	for _, e := range sr.Entries {
+		out[strings.ToLower(e.DN)] = groupMembers{
+			dns:  append(e.GetAttributeValues("member"), e.GetAttributeValues("uniqueMember")...),
+			uids: e.GetAttributeValues("memberUid"),
+		}
 	}
-	return sr.Entries[0].GetAttributeValues("member"), nil
+	return out, nil
+}
+
+// 广度优先展开组的全部成员（含嵌套子组），去重防循环；DN 与 UID 分开返回
+func expandGroupMembers(groups map[string]groupMembers, root string) ([]string, []string) {
+	visited := map[string]struct{}{}
+	dnSet := map[string]struct{}{}
+	uidSet := map[string]struct{}{}
+	queue := []string{root}
+	for len(queue) > 0 {
+		next := make([]string, 0)
+		for _, dn := range queue {
+			if _, seen := visited[dn]; seen {
+				continue
+			}
+			visited[dn] = struct{}{}
+			members := groups[dn]
+			for _, member := range members.dns {
+				lower := strings.ToLower(member)
+				dnSet[lower] = struct{}{}
+				if _, isGroup := groups[lower]; isGroup {
+					next = append(next, lower)
+				}
+			}
+			for _, uid := range members.uids {
+				uidSet[strings.ToLower(uid)] = struct{}{}
+			}
+		}
+		queue = next
+	}
+	dns := make([]string, 0, len(dnSet))
+	for dn := range dnSet {
+		dns = append(dns, dn)
+	}
+	uids := make([]string, 0, len(uidSet))
+	for uid := range uidSet {
+		uids = append(uids, uid)
+	}
+	return dns, uids
+}
+
+// AD 用 OID 一次查所有允许组的嵌套成员
+func (c *LDAPConfig) adNestedMembers(l *ldap.Conn, groupDNs []string) ([]string, error) {
+	parts := make([]string, 0, len(groupDNs))
+	for _, dn := range groupDNs {
+		parts = append(parts, "(memberOf:"+adChainMatchOID+":="+ldap.EscapeFilter(dn)+")")
+	}
+	filter := "(&(objectClass=" + c.ObjectClass + ")(|" + strings.Join(parts, "") + "))"
+	req := ldap.NewSearchRequest(
+		c.ResolvedBaseDN(),
+		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 30, false,
+		filter, []string{"distinguishedName"}, nil,
+	)
+	sr, err := c.searchPaged(l, req)
+	if err != nil {
+		return nil, err
+	}
+	dns := make([]string, 0, len(sr.Entries))
+	for _, e := range sr.Entries {
+		dns = append(dns, e.DN)
+	}
+	return dns, nil
+}
+
+// 按 DN 直接查一层成员，不挑 objectClass，作为非标准组对象的兜底
+func (c *LDAPConfig) resolveGroupMembersDirect(l *ldap.Conn, groupDN string) (groupMembers, error) {
+	req := ldap.NewSearchRequest(
+		groupDN,
+		ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 30, false,
+		"(objectClass=*)", []string{"member", "uniqueMember", "memberUid"}, nil,
+	)
+	sr, err := l.Search(req)
+	if err != nil {
+		return groupMembers{}, err
+	}
+	if len(sr.Entries) == 0 {
+		return groupMembers{}, fmt.Errorf("未找到组对象: %s", groupDN)
+	}
+	e := sr.Entries[0]
+	return groupMembers{
+		dns:  append(e.GetAttributeValues("member"), e.GetAttributeValues("uniqueMember")...),
+		uids: e.GetAttributeValues("memberUid"),
+	}, nil
 }
 
 // 保存名单与允许组成员的预解析结果，登录和同步共用
@@ -215,9 +340,20 @@ type LDAPAccess struct {
 	allowedDepts  []string
 	allowedGroups []string
 	memberDNs     map[string]struct{}
+	memberUIDs    map[string]struct{}
+	customFilter  bool // 自定义过滤规则已在 LDAP 搜索层完成筛选
 }
 
-// 预解析名单与允许组成员 DN
+func (a *LDAPAccess) addGroupMembers(m groupMembers) {
+	for _, dn := range m.dns {
+		a.memberDNs[strings.ToLower(dn)] = struct{}{}
+	}
+	for _, uid := range m.uids {
+		a.memberUIDs[strings.ToLower(uid)] = struct{}{}
+	}
+}
+
+// 预解析名单与允许组成员
 func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
 	a := &LDAPAccess{
 		searchAttr:    c.SearchAttr,
@@ -226,17 +362,53 @@ func (c *LDAPConfig) NewLDAPAccess(l *ldap.Conn) (*LDAPAccess, error) {
 		allowedDepts:  c.ParseAllowedDepartments(),
 		allowedGroups: c.ParseAllowedGroups(),
 		memberDNs:     make(map[string]struct{}),
+		memberUIDs:    make(map[string]struct{}),
+		customFilter:  strings.TrimSpace(c.UserFilter) != "",
 	}
-	for _, groupDN := range a.allowedGroups {
-		dns, err := c.ResolveGroupMembers(l, groupDN)
-		if err != nil {
-			// 单个组解析失败不影响其他组，仍可用用户 memberOf 判定
-			base.Warn("LDAP 允许组解析失败，跳过组成员查询:", groupDN, err)
-			continue
-		}
+	if a.customFilter || len(a.allowedGroups) == 0 {
+		return a, nil
+	}
+	// AD：一次 OID 查询取所有允许组的全部嵌套成员
+	if dns, err := c.adNestedMembers(l, a.allowedGroups); err != nil {
+		base.Debug("LDAP 递归组查询失败，回退批量展开:", err)
+	} else if len(dns) > 0 {
 		for _, dn := range dns {
 			a.memberDNs[strings.ToLower(dn)] = struct{}{}
 		}
+		return a, nil
+	}
+	// 回退：一次取所有组关系，逐个允许组展开
+	groups, err := c.allGroupMembers(l)
+	if err != nil {
+		// 批量查询失败时逐组直接查一层，避免全部允许组失效
+		base.Warn("LDAP 组关系查询失败，回退逐组查询:", err)
+		for _, groupDN := range a.allowedGroups {
+			m, err := c.resolveGroupMembersDirect(l, groupDN)
+			if err != nil {
+				base.Warn("LDAP 允许组解析失败:", groupDN, err)
+				continue
+			}
+			a.addGroupMembers(m)
+		}
+		return a, nil
+	}
+	for _, groupDN := range a.allowedGroups {
+		root := strings.ToLower(groupDN)
+		var members groupMembers
+		if _, ok := groups[root]; ok {
+			dns, uids := expandGroupMembers(groups, root)
+			members = groupMembers{dns: dns, uids: uids}
+		} else {
+			// 非标准 objectClass 的组：按 DN 直接查一层
+			base.Debug("LDAP 组未命中标准 objectClass，回退按 DN 直接查成员:", groupDN)
+			m, err := c.resolveGroupMembersDirect(l, groupDN)
+			if err != nil {
+				base.Warn("LDAP 允许组解析失败:", groupDN, err)
+				continue
+			}
+			members = m
+		}
+		a.addGroupMembers(members)
 	}
 	return a, nil
 }
@@ -246,6 +418,9 @@ func (a *LDAPAccess) Allow(entry *ldap.Entry) bool {
 	id := entry.GetAttributeValue(a.searchAttr)
 	if slices.Contains(a.blockedUsers, id) {
 		return false
+	}
+	if a.customFilter {
+		return true // 筛选已在 LDAP 搜索层按 UserFilter 完成
 	}
 	if len(a.allowedDepts) > 0 {
 		inDept := false
@@ -263,6 +438,9 @@ func (a *LDAPAccess) Allow(entry *ldap.Entry) bool {
 
 	if len(a.allowedGroups) > 0 {
 		_, inGroup := a.memberDNs[strings.ToLower(entry.DN)]
+		if !inGroup {
+			_, inGroup = a.memberUIDs[strings.ToLower(id)]
+		}
 		if !inGroup {
 			userGroups := entry.GetAttributeValues("memberOf")
 			for _, groupDN := range a.allowedGroups {
