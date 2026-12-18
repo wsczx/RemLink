@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"encoding/base64"
+	"encoding/pem"
 	"slices"
 	"strings"
 	"testing"
@@ -440,5 +442,29 @@ func TestLDAPAccess_CustomFilterAllowsNormalUser(t *testing.T) {
 	})
 	if !access.Allow(entry) {
 		t.Fatal("自定义过滤规则下正常用户应放行")
+	}
+}
+
+func TestLDAPConfig_CaCertPool(t *testing.T) {
+	c := &LDAPConfig{CaCert: string(makeCertPEM("ldap-ca", ""))}
+	pool, err := c.caCertPool()
+	if err != nil {
+		t.Fatalf("合法 PEM CA 应解析成功: %v", err)
+	}
+	if pool == nil {
+		t.Fatal("证书池不应为空")
+	}
+	// Windows 导出的 Base64 DER（无 PEM 头尾）
+	block, _ := pem.Decode(makeCertPEM("ldap-ca-der", ""))
+	if block == nil {
+		t.Fatal("测试证书生成失败")
+	}
+	c.CaCert = base64.StdEncoding.EncodeToString(block.Bytes)
+	if _, err := c.caCertPool(); err != nil {
+		t.Fatalf("Base64 DER 应解析成功: %v", err)
+	}
+	c.CaCert = "not a pem"
+	if _, err := c.caCertPool(); err == nil {
+		t.Fatal("非法 CA 证书应报错")
 	}
 }

@@ -155,11 +155,25 @@
                 <el-form-item class="inline-switch-item" label-width="92px">
                   <template slot="label">
                     校验证书
-                    <el-tooltip content="开启后校验服务端证书（防中间人）；自签证书须先在系统部署 CA，默认关闭=兼容自签证书" placement="top">
+                    <el-tooltip content="开启后校验服务端证书（防中间人）；自签证书请在下方填写 CA，默认关闭=兼容自签证书" placement="top">
                       <i class="el-icon-question help-icon"></i>
                     </el-tooltip>
                   </template>
                   <el-switch v-model="configForm.tls_verify"></el-switch>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row v-if="configForm.tls_verify" :gutter="16">
+              <el-col :span="24">
+                <el-form-item>
+                  <template slot="label">
+                    CA 证书
+                    <el-tooltip content="自签 CA 证书，支持 PEM 或 Windows 导出的 Base64 格式 .cer；留空则使用系统根证书。仅在开启校验证书时生效" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.ca_cert" type="textarea" :rows="3"
+                    placeholder="PEM: -----BEGIN CERTIFICATE----- ... 或 Windows 导出的 Base64 .cer 内容"></el-input>
                 </el-form-item>
               </el-col>
             </el-row>
@@ -673,7 +687,7 @@ import axios from "axios";
 
 const configDefaults = {
   ldap: {
-    addr: "", tls: false, tls_verify: false, ldaps: false, bind_name: "", bind_pwd: "", domain: "", base_dn: "",
+    addr: "", tls: false, tls_verify: false, ldaps: false, ca_cert: "", bind_name: "", bind_pwd: "", domain: "", base_dn: "",
     object_class: "person", search_attr: "sAMAccountName",
     allowed_groups: "", allowed_departments: "", allowed_userids: "", blocked_userids: "", user_filter: "",
     sync_user_status: false, enable_otp: false, sync_users: false

@@ -4,6 +4,8 @@ package auth
 
 import (
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"regexp"
@@ -46,6 +48,7 @@ type LDAPConfig struct {
 	EnableOtp          bool   `json:"enable_otp"` // 同步用户时启用 OTP
 	SyncUsers          bool   `json:"sync_users"` // 定时自动同步用户
 	TlsVerify          bool   `json:"tls_verify"`
+	CaCert             string `json:"ca_cert"` // 自定义 CA 证书（PEM），校验自签 LDAP 服务端证书时使用
 }
 
 // 填充 LDAP 默认值
@@ -129,11 +132,35 @@ func (c *LDAPConfig) Validate() error {
 	return nil
 }
 
+// 解析自定义 CA 证书为根证书池，兼容 PEM 与 Base64 编码的 DER（Windows 导出的 .cer）
+func (c *LDAPConfig) caCertPool() (*x509.CertPool, error) {
+	pool := x509.NewCertPool()
+	raw := strings.TrimSpace(c.CaCert)
+	if pool.AppendCertsFromPEM([]byte(raw)) {
+		return pool, nil
+	}
+	// Windows 证书管理器导出的 Base64 .cer 无 PEM 头尾
+	if der, err := base64.StdEncoding.DecodeString(raw); err == nil {
+		if cert, err := x509.ParseCertificate(der); err == nil {
+			pool.AddCert(cert)
+			return pool, nil
+		}
+	}
+	return nil, fmt.Errorf("LDAP CA 证书格式有误，须为 PEM 或 Base64 编码的 DER")
+}
+
 // 建立 LDAP 连接
 func (c *LDAPConfig) Connect() (*ldap.Conn, error) {
 	// 默认不校验服务端证书；TlsVerify 开启后校验防中间人
 	tlsCfg := &tls.Config{
 		InsecureSkipVerify: !c.TlsVerify,
+	}
+	if c.TlsVerify && strings.TrimSpace(c.CaCert) != "" {
+		pool, err := c.caCertPool()
+		if err != nil {
+			return nil, err
+		}
+		tlsCfg.RootCAs = pool
 	}
 	if host, _, err := net.SplitHostPort(c.Addr); err == nil {
 		tlsCfg.ServerName = host
