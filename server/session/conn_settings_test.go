@@ -100,6 +100,14 @@ func TestPolicyVersionIgnoresDisplayOnlyFields(t *testing.T) {
 	changed.SplitDns[0].Note = "改备注"
 	changed.ClientDns[0].Note = "改备注"
 	assert.Equal(t, first, changed.ComputePolicyVersion(), "条目备注变化不应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.DomainDenySet = map[string]struct{}{"blocked.example": {}}
+	assert.NotEqual(t, first, changed.ComputePolicyVersion(), "域名过滤集合变化应影响策略版本")
+
+	changed = *CopyPolicyRules(base)
+	changed.DomainDeny = "仅格式不同 "
+	assert.Equal(t, first, changed.ComputePolicyVersion(), "域名过滤原始字符串格式变化不应影响策略版本")
 }
 
 func TestCopyPolicyRulesDeepCopy(t *testing.T) {
@@ -107,6 +115,8 @@ func TestCopyPolicyRulesDeepCopy(t *testing.T) {
 	raw := &ConnSettings{
 		ClientDns:         []RouteEntry{{Val: "8.8.8.8"}},
 		FakeDNSIncludeSet: map[string]struct{}{"example.com": {}},
+		DomainDenySet:     map[string]struct{}{"ads.example": {}},
+		DomainAllowSet:    map[string]struct{}{"www.ads.example": {}},
 		LinkAcl: []AclRule{{
 			Action: "allow", IpNet: ipNet,
 			Ports: map[uint16]int8{443: 1},
@@ -117,10 +127,16 @@ func TestCopyPolicyRulesDeepCopy(t *testing.T) {
 	s.LinkAcl[0].Ports[443] = 0
 	s.LinkAcl[0].IpNet.IP[0] = 9
 	s.FakeDNSIncludeSet["evil.com"] = struct{}{}
+	s.DomainDenySet["evil.com"] = struct{}{}
+	s.DomainAllowSet["evil.com"] = struct{}{}
 
 	assert.Equal(t, "8.8.8.8", raw.ClientDns[0].Val)
 	assert.Equal(t, int8(1), raw.LinkAcl[0].Ports[443])
 	assert.Equal(t, byte(10), raw.LinkAcl[0].IpNet.IP[0])
 	_, polluted := raw.FakeDNSIncludeSet["evil.com"]
+	assert.False(t, polluted)
+	_, polluted = raw.DomainDenySet["evil.com"]
+	assert.False(t, polluted)
+	_, polluted = raw.DomainAllowSet["evil.com"]
 	assert.False(t, polluted)
 }

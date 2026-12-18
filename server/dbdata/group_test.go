@@ -336,3 +336,9 @@ func TestGroupsVerifyAuthWithLocalProfile(t *testing.T) {
 
 	require.NoError(t, db.Groups.VerifyAuth("verify-local", "123456", profile))
 }
+
+func TestCheckDomainNamesAllowsSpacesAfterComma(t *testing.T) {
+	assert.NoError(t, CheckDomainNames("ads.example.com, tracker.example.com"))
+	assert.NoError(t, CheckDomainNames("a.example.com ,b.example.com,  c.example.com"))
+	assert.Error(t, CheckDomainNames("ads.example.com,,tracker.example.com"))
+}

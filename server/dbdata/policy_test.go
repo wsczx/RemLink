@@ -247,7 +247,7 @@ func TestAddTrafficUsedIdempotent(t *testing.T) {
 	ast.Equal(int64(500), got.TrafficUsed, "相同 delta 但新游标必须继续记账")
 }
 
-func TestPolicyColumnsUnchanged(t *testing.T) {
+func TestPolicyColumnsContract(t *testing.T) {
 	e, err := xorm.NewEngine("sqlite3", ":memory:")
 	require.NoError(t, err)
 	require.NoError(t, e.Sync2(new(Policy)))
@@ -261,6 +261,7 @@ func TestPolicyColumnsUnchanged(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"allow_lan", "bandwidth", "bandwidth_up", "client_dns", "created_at",
+		"domain_allow", "domain_deny",
 		"ds_exclude_domains", "ds_include_domains", "enable_fake_d_n_s", "fake_d_n_s_exclude",
 		"fake_d_n_s_include", "fake_d_n_s_upstream", "id", "link_acl", "name", "note",
 		"prefer_i_pv6", "route_exclude", "route_include", "status", "traffic_quota",
@@ -270,7 +271,7 @@ func TestPolicyColumnsUnchanged(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
-func TestPolicyJSONShapeUnchanged(t *testing.T) {
+func TestPolicyJSONShapeContract(t *testing.T) {
 	b, err := json.Marshal(&Policy{})
 	require.NoError(t, err)
 	var m map[string]json.RawMessage
@@ -282,6 +283,7 @@ func TestPolicyJSONShapeUnchanged(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"allow_lan", "bandwidth", "bandwidth_up", "client_dns", "created_at",
+		"domain_allow", "domain_deny",
 		"ds_exclude_domains", "ds_include_domains", "enable_fakedns", "fake_dns_exclude",
 		"fake_dns_include", "fake_dns_upstream", "id", "link_acl", "name", "note",
 		"prefer_ipv6", "route_exclude", "route_include", "status", "traffic_quota",

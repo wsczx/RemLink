@@ -494,6 +494,8 @@ export default {
         route_include: [{ val: 'all', note: '默认全局代理' }],
         route_exclude: [],
         link_acl: [],
+        domain_deny: '',
+        domain_allow: '',
         ds_include_domains: '',
         ds_exclude_domains: '',
         enable_fakedns: false,
@@ -638,6 +640,8 @@ export default {
         if (d.route_include === null) this.ruleForm.route_include = [{ val: 'all', note: '默认全局代理' }];
         if (d.route_exclude === null) this.ruleForm.route_exclude = [];
         if (d.link_acl === null) this.ruleForm.link_acl = [];
+        if (!d.domain_deny) this.ruleForm.domain_deny = '';
+        if (!d.domain_allow) this.ruleForm.domain_allow = '';
       }).catch(() => {
         this.$message.error('请求出错');
       });

@@ -55,6 +55,11 @@ type PolicyRules struct {
 	FakeDNSIncludeSet map[string]struct{} `json:"-" xorm:"-"`
 	FakeDNSExcludeSet map[string]struct{} `json:"-" xorm:"-"`
 
+	DomainAllow    string              `json:"domain_allow" xorm:"Text"`
+	DomainDeny     string              `json:"domain_deny" xorm:"Text"`
+	DomainAllowSet map[string]struct{} `json:"-" xorm:"-"`
+	DomainDenySet  map[string]struct{} `json:"-" xorm:"-"`
+
 	Status    int8      `json:"status" xorm:"Int default 1"`
 	CreatedAt time.Time `json:"created_at" xorm:"DateTime created"`
 	UpdatedAt time.Time `json:"updated_at" xorm:"DateTime updated"`
@@ -87,6 +92,8 @@ func (s *PolicyRules) ComputePolicyVersion() string {
 	snapshot.UpdatedAt = time.Time{}
 	snapshot.FakeDNSInclude = ""
 	snapshot.FakeDNSExclude = ""
+	snapshot.DomainAllow = ""
+	snapshot.DomainDeny = ""
 	snapshot.ClientDns = stripRouteNotes(snapshot.ClientDns)
 	snapshot.RouteInclude = stripRouteNotes(snapshot.RouteInclude)
 	snapshot.RouteExclude = stripRouteNotes(snapshot.RouteExclude)
@@ -98,8 +105,11 @@ func (s *PolicyRules) ComputePolicyVersion() string {
 		SplitDns          []RouteEntry        `json:"split_dns"`
 		FakeDNSIncludeSet map[string]struct{} `json:"fake_dns_include_set"`
 		FakeDNSExcludeSet map[string]struct{} `json:"fake_dns_exclude_set"`
+		DomainAllowSet    map[string]struct{} `json:"domain_allow_set"`
+		DomainDenySet     map[string]struct{} `json:"domain_deny_set"`
 	}{PolicyRules: &snapshot, OutDev: snapshot.OutDev, SplitDns: stripRouteNotes(snapshot.SplitDns),
-		FakeDNSIncludeSet: snapshot.FakeDNSIncludeSet, FakeDNSExcludeSet: snapshot.FakeDNSExcludeSet}
+		FakeDNSIncludeSet: snapshot.FakeDNSIncludeSet, FakeDNSExcludeSet: snapshot.FakeDNSExcludeSet,
+		DomainAllowSet: snapshot.DomainAllowSet, DomainDenySet: snapshot.DomainDenySet}
 	b, err := json.Marshal(view)
 	if err != nil {
 		return ""
@@ -131,6 +141,8 @@ func CopyPolicyRules(raw *PolicyRules) *PolicyRules {
 	s.SplitDns = cloneRoutes(raw.SplitDns)
 	s.FakeDNSIncludeSet = cloneStringSet(raw.FakeDNSIncludeSet)
 	s.FakeDNSExcludeSet = cloneStringSet(raw.FakeDNSExcludeSet)
+	s.DomainAllowSet = cloneStringSet(raw.DomainAllowSet)
+	s.DomainDenySet = cloneStringSet(raw.DomainDenySet)
 	return &s
 }
 

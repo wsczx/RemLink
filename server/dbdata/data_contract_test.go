@@ -170,6 +170,8 @@ func TestSessionDataContract(t *testing.T) {
 		FakeDNSUpstream: "223.6.6.6",
 		FakeDNSInclude:  "included.example",
 		PreferIPv6:      true,
+		DomainDeny:      "ads.example,tracker.example",
+		DomainAllow:     "www.ads.example",
 	}}
 	require.NoError(t, dbtest.DB(t).Policies.SetPolicy(p))
 
@@ -222,6 +224,9 @@ func TestSessionDataContract(t *testing.T) {
 	assert.True(t, settings.PreferIPv6)
 	assert.Equal(t, p.FakeDNSUpstream, settings.FakeDNSUpstream)
 	assert.Contains(t, settings.FakeDNSIncludeSet, "included.example")
+	assert.Contains(t, settings.DomainDenySet, "ads.example")
+	assert.Contains(t, settings.DomainDenySet, "tracker.example")
+	assert.Contains(t, settings.DomainAllowSet, "www.ads.example")
 	require.Len(t, settings.RouteInclude, 1)
 	assert.Equal(t, "10.10.0.0/16", settings.RouteInclude[0].Val)
 	require.Len(t, settings.RouteExclude, 1)

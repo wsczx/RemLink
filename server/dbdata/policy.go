@@ -88,10 +88,12 @@ func (st *Policies) clearTrafficResetAt(policyId int) {
 	}
 }
 
-// 预处理 FakeDNS 域名规则为 HashMap
-func (p *Policy) AddFakeDNSRules() {
+// 预处理域名规则为 HashMap
+func (p *Policy) PrepareDomains() {
 	p.FakeDNSIncludeSet = addDomainSet(p.FakeDNSInclude)
 	p.FakeDNSExcludeSet = addDomainSet(p.FakeDNSExclude)
+	p.DomainAllowSet = addDomainSet(p.DomainAllow)
+	p.DomainDenySet = addDomainSet(p.DomainDeny)
 }
 
 // 返回 FakeDNS 上游 DNS：优先专用配置，其次客户端 DNS，最后内置默认值
@@ -147,7 +149,7 @@ func (st *Policies) LoadPolicyById(id int) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("策略加载失败: %w", err)
 	}
-	p.AddFakeDNSRules()
+	p.PrepareDomains()
 	return p, nil
 }
 
@@ -414,6 +416,8 @@ func (p *Policy) normalizeFakeDns() error {
 func (p *Policy) validateDomains(isDefRoute bool) error {
 	p.DsIncludeDomains = strings.TrimSpace(p.DsIncludeDomains)
 	p.DsExcludeDomains = strings.TrimSpace(p.DsExcludeDomains)
+	p.DomainAllow = strings.TrimSpace(p.DomainAllow)
+	p.DomainDeny = strings.TrimSpace(p.DomainDeny)
 	if p.DsIncludeDomains != "" && p.DsExcludeDomains != "" {
 		return errors.New("包含/排除域名不能同时填写")
 	}
@@ -422,6 +426,12 @@ func (p *Policy) validateDomains(isDefRoute bool) error {
 	}
 	if err := CheckDomainNames(p.DsExcludeDomains); err != nil {
 		return fmt.Errorf("排除域名有误：%w", err)
+	}
+	if err := CheckDomainNames(p.DomainAllow); err != nil {
+		return fmt.Errorf("允许域名有误：%w", err)
+	}
+	if err := CheckDomainNames(p.DomainDeny); err != nil {
+		return fmt.Errorf("拒绝域名有误：%w", err)
 	}
 	if isDefRoute && p.DsIncludeDomains != "" {
 		return errors.New("默认路由, 不允许设置\"包含域名\", 请重新配置")

@@ -120,8 +120,11 @@ func policyChanged(old, next *dbdata.Policy) bool {
 		old.FakeDNSInclude != next.FakeDNSInclude ||
 		old.FakeDNSExclude != next.FakeDNSExclude
 
+	domainFilterChanged := old.DomainAllow != next.DomainAllow ||
+		old.DomainDeny != next.DomainDeny
+
 	return networkChanged || routeChanged ||
-		trafficChanged || fakeDNSChanged ||
+		trafficChanged || fakeDNSChanged || domainFilterChanged ||
 		old.Status != next.Status
 }
 

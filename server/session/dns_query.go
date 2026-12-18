@@ -25,9 +25,6 @@ type dnsQueryCtx struct {
 func (c *ConnSession) parseDNSQuery(pl *Payload) (dnsQueryCtx, bool) {
 	var ctx dnsQueryCtx
 	rp := c.ConnSettings
-	if c.FakeDNS == nil || !rp.EnableFakeDNS {
-		return ctx, false
-	}
 	if pl.LType != LTypeIPData || pl.PType != 0x00 {
 		return ctx, false
 	}
@@ -104,17 +101,33 @@ func (c *ConnSession) parseDNSQuery(pl *Payload) (dnsQueryCtx, bool) {
 	}
 
 	ctx.msg = msg
-	ctx.domain = strings.TrimSuffix(msg.Question[0].Name, ".")
+	ctx.domain = strings.ToLower(strings.TrimSuffix(msg.Question[0].Name, "."))
 	ctx.qType = msg.Question[0].Qtype
 	ctx.rawIP = pl.Data
 	ctx.policy = rp
 	return ctx, true
 }
 
+// 域名被拒绝时应答 NXDOMAIN，A/AAAA 通用
+func (c *ConnSession) answerNXDomain(ctx dnsQueryCtx) bool {
+	resp := new(dns.Msg)
+	resp.SetReply(ctx.msg)
+	resp.Rcode = dns.RcodeNameError
+	dnsResp, err := resp.Pack()
+	if err != nil {
+		return false
+	}
+	c.sendDNSResponse(buildDNSResponse(ctx.rawIP, ctx.v6Info, ctx.isV6, dnsResp))
+	return true
+}
+
 // 处理命中 FakeDNS 规则的 AAAA 查询
 // 双栈未开、或 IPv6 优先关闭、或上游确认无 AAAA 时返回 NODATA 引导客户端走 v4
 func (c *ConnSession) answerAAAARecord(ctx dnsQueryCtx) bool {
 	msg, domain := ctx.msg, ctx.domain
+	if c.FakeDNS == nil || !ctx.policy.EnableFakeDNS {
+		return false
+	}
 	if !c.FakeDNS.IsV6Enabled() {
 		return false // 未开双栈，不接管 AAAA，放行真实解析
 	}
@@ -193,6 +206,9 @@ func (c *ConnSession) suppressAForIPv6(ctx dnsQueryCtx) bool {
 
 // 处理命中 FakeDNS 规则的 A 查询：分配 v4 FakeIP、同步建立 DNAT 后应答
 func (c *ConnSession) answerARecord(ctx dnsQueryCtx) bool {
+	if c.FakeDNS == nil || !ctx.policy.EnableFakeDNS {
+		return false
+	}
 	if c.suppressAForIPv6(ctx) {
 		return true
 	}

@@ -96,19 +96,15 @@ func TestParseDNSQueryPacket_RejectsMalformed(t *testing.T) {
 	}
 }
 
-func TestParseDNSQueryPacket_RespectsEnableFakeDNS(t *testing.T) {
+func TestParseDNSQueryPacket_IndependentOfFakeDNS(t *testing.T) {
 	ast := assert.New(t)
 	c := newDNSQuerySession(t)
 	pkt := buildV4DNSQuery(t, "8.8.8.8", 53, "www.example.com", dns.TypeA)
 
 	c.ConnSettings.EnableFakeDNS = false
-	_, ok := c.parseDNSQuery(dnsPayload(pkt))
-	ast.False(ok, "未启用 FakeDNS 不解析")
-
-	c.ConnSettings.EnableFakeDNS = true
 	c.FakeDNS = nil
-	_, ok = c.parseDNSQuery(dnsPayload(pkt))
-	ast.False(ok, "FakeDNS 实例未注入不解析")
+	_, ok := c.parseDNSQuery(dnsPayload(pkt))
+	ast.True(ok, "域名过滤独立于 FakeDNS，未启用也要解析")
 }
 
 func TestInterceptDNS_DoesNotIntercept(t *testing.T) {
@@ -244,5 +240,48 @@ func TestDnsAddrEqual_v6(t *testing.T) {
 		if got := dnsAddrEqual(c.cfg, c.dst); got != c.want {
 			t.Errorf("dnsAddrEqual(%q, %v) = %v, want %v", c.cfg, c.dst, got, c.want)
 		}
+	}
+}
+
+func TestInterceptDNS_DomainFilter(t *testing.T) {
+	cases := []struct {
+		name    string
+		domain  string
+		qtype   uint16
+		deny    string
+		allow   string
+		fakeDNS bool
+		blocked bool
+	}{
+		{"deny 命中", "ads.example.com", dns.TypeA, "example.com", "", true, true},
+		{"deny 父域匹配子域", "sub.ads.test", dns.TypeA, "ads.test", "", true, true},
+		{"allow 作为例外", "www.example.com", dns.TypeA, "example.com", "www.example.com", true, false},
+		{"deny 不命中", "other.com", dns.TypeA, "example.com", "", true, false},
+		{"AAAA 同样被挡", "ads.example.com", dns.TypeAAAA, "example.com", "", true, true},
+		{"不开 FakeDNS 仍拦截", "ads.example.com", dns.TypeA, "example.com", "", false, true},
+		{"大小写混合查询仍拦截", "WWW.Ads.Example.COM", dns.TypeA, "example.com", "", true, true},
+		{"大小写混合 allow 例外", "WWW.Example.COM", dns.TypeA, "example.com", "www.example.com", true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ast := assert.New(t)
+			c := newDNSQuerySession(t)
+			c.PayloadOutCstp = make(chan *Payload, 1)
+			c.ConnSettings.EnableFakeDNS = tc.fakeDNS
+			c.ConnSettings.FakeDNSIncludeSet = nil // 不让 FakeIP 路径干扰域名过滤判定
+			if !tc.fakeDNS {
+				c.FakeDNS = nil
+			}
+			c.ConnSettings.DomainDenySet = map[string]struct{}{}
+			if tc.deny != "" {
+				c.ConnSettings.DomainDenySet[tc.deny] = struct{}{}
+			}
+			c.ConnSettings.DomainAllowSet = map[string]struct{}{}
+			if tc.allow != "" {
+				c.ConnSettings.DomainAllowSet[tc.allow] = struct{}{}
+			}
+			pkt := buildV4DNSQuery(t, "8.8.8.8", 53, tc.domain, tc.qtype)
+			ast.Equal(tc.blocked, c.InterceptDNS(dnsPayload(pkt)))
+		})
 	}
 }

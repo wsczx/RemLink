@@ -245,6 +245,18 @@
               添加 ACL 规则
             </el-button>
           </el-form-item>
+
+          <div class="section-title">域名过滤</div>
+          <el-form-item label="拒绝域名" prop="domain_deny" class="form-item-block">
+            <el-input type="textarea" :rows="4" v-model="form.domain_deny"
+              placeholder="如 ads.example.com,tracker.example.com，多个域名逗号分隔"></el-input>
+            <div class="form-tip">命中后返回域名不存在，直接阻断解析；支持父域匹配，填写 example.com 会匹配所有子域</div>
+          </el-form-item>
+          <el-form-item label="允许域名" prop="domain_allow" class="form-item-block">
+            <el-input type="textarea" :rows="4" v-model="form.domain_allow"
+              placeholder="如 www.example.com，作为拒绝规则的例外"></el-input>
+            <div class="form-tip">仅作为拒绝规则的例外：同时命中拒绝与允许时放行；只对走本系统 DNS 的明文查询生效，DoH/写死 IP 不受控，请用 IP ACL 兜底</div>
+          </el-form-item>
         </div>
       </el-tab-pane>
 

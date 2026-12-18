@@ -147,8 +147,9 @@ func CheckDomainNames(domains string) error {
 	strLen := 0
 	strSlice := strings.SplitSeq(domains, ",")
 	for val := range strSlice {
+		val = strings.TrimSpace(val)
 		if val == "" {
-			return errors.New(val + " 请以逗号分隔域名")
+			return errors.New("请以逗号分隔域名")
 		}
 		if !utils.ValidateDomainName(val) {
 			return errors.New(val + " 域名有误")

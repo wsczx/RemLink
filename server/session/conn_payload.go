@@ -338,13 +338,24 @@ func (c *ConnSession) checkLinkAcl(pl *Payload, dst net.IP) bool {
 
 // DNS 拦截 - 返回 FakeIP 或透明转发
 func (c *ConnSession) InterceptDNS(pl *Payload) bool {
+	rp := c.ConnSettings
+	if rp == nil || (!rp.EnableFakeDNS && len(rp.DomainDenySet) == 0) {
+		return false
+	}
 	ctx, ok := c.parseDNSQuery(pl)
 	if !ok {
 		return false
 	}
 
+	// 域名过滤：deny 优先，allow 作为例外；与 FakeDNS 无关
+	if len(ctx.policy.DomainDenySet) > 0 &&
+		matchDomainSet(ctx.domain, ctx.policy.DomainDenySet) &&
+		!matchDomainSet(ctx.domain, ctx.policy.DomainAllowSet) {
+		return c.answerNXDomain(ctx)
+	}
+
 	// 命中 FakeDNS 规则的 AAAA 查询
-	if ctx.qType == dns.TypeAAAA && shouldUseFakeIP(ctx.domain, ctx.policy) {
+	if ctx.qType == dns.TypeAAAA && ctx.policy.EnableFakeDNS && shouldUseFakeIP(ctx.domain, ctx.policy) {
 		return c.answerAAAARecord(ctx)
 	}
 
