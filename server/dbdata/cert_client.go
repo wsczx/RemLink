@@ -604,6 +604,11 @@ func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) boo
 		return false
 	}
 
+	if !slices.Contains(user.Groups, cert.Subject.OrganizationalUnit[0]) {
+		base.Error("证书验证失败：用户不在该组中:", user.Username)
+		return false
+	}
+
 	if len(cert.Subject.OrganizationalUnit) == 0 {
 		base.Error("证书验证失败：证书缺少组织单位(OU)信息")
 		return false
