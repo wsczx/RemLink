@@ -202,6 +202,8 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunnelParams) {
 	sess := params.sess
 	cSess := params.cSess
+	rp := cSess.ConnSettings
+	enableDTLS := base.GetCfg().ServerDTLS && !rp.DisableDTLS
 
 	base.Trace("params.ciphersuite", params.ciphersuite)
 	t.setHeader(w, "X-CSTP-Version", "1")
@@ -231,13 +233,11 @@ func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunn
 	if cmpName, ok := cSess.SetPickCmp("cstp", r.Header.Get("X-Cstp-Accept-Encoding")); ok {
 		t.setHeader(w, "X-CSTP-Content-Encoding", cmpName)
 	}
-	if base.GetCfg().ServerDTLS {
+	if enableDTLS {
 		if cmpName, ok := cSess.SetPickCmp("dtls", r.Header.Get("X-Dtls-Accept-Encoding")); ok {
 			t.setHeader(w, "X-DTLS-Content-Encoding", cmpName)
 		}
 	}
-
-	rp := cSess.ConnSettings
 
 	// 允许本地LAN访问vpn网络，必须放在路由的第一个
 	if rp.AllowLan {
@@ -345,16 +345,16 @@ func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunn
 
 	t.setHeader(w, "X-CSTP-Rekey-Time", cstpRekeyTimeSec)
 	t.setHeader(w, "X-CSTP-Rekey-Method", "new-tunnel")
-	t.setHeader(w, "X-DTLS-Rekey-Time", dtlsRekeyTimeSec)
-	t.setHeader(w, "X-DTLS-Rekey-Method", "new-tunnel")
 
 	t.setHeader(w, "X-CSTP-DPD", fmt.Sprintf("%d", params.dpd))
 	t.setHeader(w, "X-CSTP-Keepalive", fmt.Sprintf("%d", params.keepalive))
 	t.setHeader(w, "X-CSTP-MSIE-Proxy-Lockdown", "true")
 	t.setHeader(w, "X-CSTP-Smartcard-Removal-Disconnect", "true")
 	t.setHeader(w, "X-CSTP-MTU", fmt.Sprintf("%d", cSess.Mtu))
-	t.setHeader(w, "X-DTLS-MTU", fmt.Sprintf("%d", cSess.Mtu))
-	if base.GetCfg().ServerDTLS {
+	if enableDTLS {
+		t.setHeader(w, "X-DTLS-Rekey-Time", dtlsRekeyTimeSec)
+		t.setHeader(w, "X-DTLS-Rekey-Method", "new-tunnel")
+		t.setHeader(w, "X-DTLS-MTU", fmt.Sprintf("%d", cSess.Mtu))
 		t.setHeader(w, "X-DTLS-Session-ID", sess.DtlsSid)
 		t.setHeader(w, "X-DTLS-Port", params.dtlsPort)
 		t.setHeader(w, "X-DTLS-DPD", fmt.Sprintf("%d", params.dpd))

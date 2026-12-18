@@ -516,6 +516,7 @@ export default {
         link_acl: [],
         domain_deny: '',
         domain_allow: '',
+        disable_dtls: false,
         ds_include_domains: '',
         ds_exclude_domains: '',
         enable_fakedns: false,
@@ -662,6 +663,7 @@ export default {
         if (d.link_acl === null) this.ruleForm.link_acl = [];
         if (!d.domain_deny) this.ruleForm.domain_deny = '';
         if (!d.domain_allow) this.ruleForm.domain_allow = '';
+        if (typeof d.disable_dtls !== 'boolean') this.ruleForm.disable_dtls = false;
       }).catch(() => {
         this.$message.error('请求出错');
       });

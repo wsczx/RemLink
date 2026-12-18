@@ -257,6 +257,12 @@
               placeholder="如 www.example.com，作为拒绝规则的例外"></el-input>
             <div class="form-tip">仅作为拒绝规则的例外：同时命中拒绝与允许时放行；只对走本系统 DNS 的明文查询生效，DoH/写死 IP 不受控，请用 IP ACL 兜底</div>
           </el-form-item>
+
+          <div class="section-title">通道</div>
+          <el-form-item label="禁用 DTLS" prop="disable_dtls">
+            <el-switch v-model="form.disable_dtls"></el-switch>
+            <div class="form-tip">勾选后此策略的用户/组强制走 TCP 通道；仅在服务端已开启 DTLS 时有意义，修改服务端 DTLS 开关需重启服务</div>
+          </el-form-item>
         </div>
       </el-tab-pane>
 

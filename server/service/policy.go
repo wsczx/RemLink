@@ -162,8 +162,10 @@ func policyChanged(old, next *dbdata.Policy) bool {
 	domainFilterChanged := old.DomainAllow != next.DomainAllow ||
 		old.DomainDeny != next.DomainDeny
 
+	dtlsChanged := old.DisableDTLS != next.DisableDTLS
+
 	return networkChanged || routeChanged ||
-		trafficChanged || fakeDNSChanged || domainFilterChanged ||
+		trafficChanged || fakeDNSChanged || domainFilterChanged || dtlsChanged ||
 		old.Status != next.Status
 }
 

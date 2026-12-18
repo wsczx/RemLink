@@ -261,7 +261,7 @@ func TestPolicyColumnsContract(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"allow_lan", "bandwidth", "bandwidth_up", "client_dns", "created_at",
-		"domain_allow", "domain_deny",
+		"disable_d_t_l_s", "domain_allow", "domain_deny",
 		"ds_exclude_domains", "ds_include_domains", "enable_fake_d_n_s", "fake_d_n_s_exclude",
 		"fake_d_n_s_include", "fake_d_n_s_upstream", "id", "link_acl", "name", "note",
 		"prefer_i_pv6", "route_exclude", "route_include", "status", "traffic_quota",
@@ -283,7 +283,7 @@ func TestPolicyJSONShapeContract(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"allow_lan", "bandwidth", "bandwidth_up", "client_dns", "created_at",
-		"domain_allow", "domain_deny",
+		"disable_dtls", "domain_allow", "domain_deny",
 		"ds_exclude_domains", "ds_include_domains", "enable_fakedns", "fake_dns_exclude",
 		"fake_dns_include", "fake_dns_upstream", "id", "link_acl", "name", "note",
 		"prefer_ipv6", "route_exclude", "route_include", "status", "traffic_quota",

@@ -51,6 +51,7 @@ type PolicyRules struct {
 	FakeDNSInclude  string `json:"fake_dns_include" xorm:"LongText"`
 	FakeDNSExclude  string `json:"fake_dns_exclude" xorm:"LongText"`
 	PreferIPv6      bool   `json:"prefer_ipv6" xorm:"Bool"`
+	DisableDTLS     bool   `json:"disable_dtls" xorm:"Bool"` // 全局开启 DTLS 时个别策略强制走 TCP
 
 	FakeDNSIncludeSet map[string]struct{} `json:"-" xorm:"-"`
 	FakeDNSExcludeSet map[string]struct{} `json:"-" xorm:"-"`
