@@ -201,7 +201,8 @@
 
         <div class="dialog-footer">
           <el-button @click="closeDialog">取 消</el-button>
-          <el-button type="primary" icon="el-icon-check" @click="submitForm('ruleForm')">保存策略</el-button>
+          <el-button type="primary" icon="el-icon-check" @click="submitForm('ruleForm')" :loading="policySaving"
+            :disabled="policySaving">保存策略</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -401,6 +402,7 @@ export default {
       maxRouteRows: 2500,
       editDialog: false,
       isEdit: false,
+      policySaving: false,
       ruleForm: this.getDefaultForm(),
       rules: {
         name: [
@@ -473,6 +475,24 @@ export default {
     }
   },
   methods: {
+    // 保存前预估影响：有人在线则确认后执行，无人或预估失败时走通用确认
+    withImpactConfirm(payload, action, onCancel) {
+      const confirm = (msg) => this.$confirm(msg, '操作影响', {
+        confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning',
+      }).then(() => action()).catch(() => { if (onCancel) onCancel(); });
+      axios.post('/session/impact', payload).then(resp => {
+        const count = resp.data.code === 0 ? (resp.data.data.count || 0) : -1;
+        if (count === 0) {
+          action();
+        } else {
+          confirm(count > 0
+            ? `本次操作将断开 ${count} 个连接，是否继续？`
+            : '本次操作可能影响在线用户，是否继续？');
+        }
+      }).catch(() => {
+        confirm('无法预估在线影响，是否继续保存？');
+      });
+    },
     onResize() {
       this.windowWidth = window.innerWidth;
     },
@@ -683,22 +703,24 @@ export default {
         return;
       }
       this.applyLoading = true;
-      axios.post('/policy/apply_to_groups', {
-        policy_id: this.applyPolicyId,
-        group_ids: this.selectedGroupIds,
-      }).then(resp => {
-        this.applyLoading = false;
-        if (resp.data.code === 0) {
-          this.$message.success(resp.data.msg);
-          this.applyGroupsDialog = false;
-          this.getData(this.page);
-        } else {
-          this.$message.error(resp.data.msg);
-        }
-      }).catch(() => {
-        this.applyLoading = false;
-        this.$message.error('请求出错');
-      });
+      this.withImpactConfirm({ kind: 'apply_groups', group_ids: this.selectedGroupIds }, () => {
+        axios.post('/policy/apply_to_groups', {
+          policy_id: this.applyPolicyId,
+          group_ids: this.selectedGroupIds,
+        }).then(resp => {
+          this.applyLoading = false;
+          if (resp.data.code === 0) {
+            this.$message.success(resp.data.msg);
+            this.applyGroupsDialog = false;
+            this.getData(this.page);
+          } else {
+            this.$message.error(resp.data.msg);
+          }
+        }).catch(() => {
+          this.applyLoading = false;
+          this.$message.error('请求出错');
+        });
+      }, () => { this.applyLoading = false; });
     },
     doApplyToUsers() {
       if (this.selectedUserIds.length === 0) {
@@ -706,22 +728,24 @@ export default {
         return;
       }
       this.applyLoading = true;
-      axios.post('/policy/apply_to_users', {
-        policy_id: this.applyPolicyId,
-        user_ids: this.selectedUserIds,
-      }).then(resp => {
-        this.applyLoading = false;
-        if (resp.data.code === 0) {
-          this.$message.success(resp.data.msg);
-          this.applyUsersDialog = false;
-          this.getData(this.page);
-        } else {
-          this.$message.error(resp.data.msg);
-        }
-      }).catch(() => {
-        this.applyLoading = false;
-        this.$message.error('请求出错');
-      });
+      this.withImpactConfirm({ kind: 'apply_users', user_ids: this.selectedUserIds }, () => {
+        axios.post('/policy/apply_to_users', {
+          policy_id: this.applyPolicyId,
+          user_ids: this.selectedUserIds,
+        }).then(resp => {
+          this.applyLoading = false;
+          if (resp.data.code === 0) {
+            this.$message.success(resp.data.msg);
+            this.applyUsersDialog = false;
+            this.getData(this.page);
+          } else {
+            this.$message.error(resp.data.msg);
+          }
+        }).catch(() => {
+          this.applyLoading = false;
+          this.$message.error('请求出错');
+        });
+      }, () => { this.applyLoading = false; });
     },
     handleDel(row) {
       axios.post('/policy/del?id=' + row.id).then(resp => {
@@ -736,8 +760,10 @@ export default {
       });
     },
     submitForm(formName) {
+      if (this.policySaving) return;
       this.$refs[formName].validate((valid) => {
         if (!valid) return false;
+        this.policySaving = true;
         // 单位转换：Mbps → Byte/s，GB → 字节
         this.ruleForm.bandwidth = this.convertBandwidth(this.ruleForm.bandwidth_format, 'Mbps', 'BYTE');
         this.ruleForm.bandwidth_up = this.convertBandwidth(this.ruleForm.bandwidth_up_format, 'Mbps', 'BYTE');
@@ -745,17 +771,19 @@ export default {
         this.ruleForm.traffic_quota = quotaGb > 0 ? Math.round(quotaGb * 1024 * 1024 * 1024) : 0;
         if (this.ruleForm.traffic_quota === 0) this.ruleForm.traffic_reset = '';
         else if (!this.ruleForm.traffic_reset) this.ruleForm.traffic_reset = 'monthly';
-        axios.post('/policy/set', this.ruleForm).then(resp => {
-          if (resp.data.code === 0) {
-            this.$message.success(resp.data.msg);
-            this.getData(1);
-            this.editDialog = false;
-          } else {
-            this.$message.error(resp.data.msg);
-          }
-        }).catch(() => {
-          this.$message.error('请求出错');
-        });
+        this.withImpactConfirm({ kind: 'policy_save', policy: this.ruleForm }, () => {
+          axios.post('/policy/set', this.ruleForm).then(resp => {
+            if (resp.data.code === 0) {
+              this.$message.success(resp.data.msg);
+              this.getData(1);
+              this.editDialog = false;
+            } else {
+              this.$message.error(resp.data.msg);
+            }
+          }).catch(() => {
+            this.$message.error('请求出错');
+          }).finally(() => { this.policySaving = false; });
+        }, () => { this.policySaving = false; });
       });
     },
     openIpListDialog(type) {

@@ -50,6 +50,19 @@ func (o Onlines) Swap(i, j int) {
 	o[i], o[j] = o[j], o[i]
 }
 
+// 统计匹配 match 的会话数；每个会话只计一次
+func (m *SessionManager) CountSessions(match func(username, group string) bool) int {
+	count := 0
+	m.Range(func(v *Session) {
+		v.mux.RLock()
+		defer v.mux.RUnlock()
+		if match(v.Username, v.Group) {
+			count++
+		}
+	})
+	return count
+}
+
 // 返回在线会话列表，支持按用户名/组/MAC/IP/远端地址模糊搜索
 func (m *SessionManager) ListOnline(search_cate string, search_text string, show_sleeper bool) []Online {
 	if strings.TrimSpace(search_text) == "" {

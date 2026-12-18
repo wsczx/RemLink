@@ -804,8 +804,8 @@ func (m *SessionManager) CloseUserSessions(username string, code ...uint8) {
 	}
 }
 
-// 关闭指定组的全部会话
-func (m *SessionManager) CloseGroupSessions(group string, code ...uint8) {
+// 关闭指定组的会话；personal 中的用户跳过（其使用个人策略，不受组策略变更影响）
+func (m *SessionManager) CloseGroupSessions(group string, personal map[string]struct{}, code ...uint8) {
 	group = strings.TrimSpace(group)
 	if group == "" {
 		return
@@ -813,7 +813,8 @@ func (m *SessionManager) CloseGroupSessions(group string, code ...uint8) {
 	tokens := []string{}
 	m.Range(func(v *Session) {
 		v.mux.RLock()
-		matched := v.Group == group
+		_, skip := personal[v.Username]
+		matched := v.Group == group && !skip
 		v.mux.RUnlock()
 		if matched {
 			tokens = append(tokens, v.Token)

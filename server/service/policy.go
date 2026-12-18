@@ -1,55 +1,70 @@
 package service
 
 import (
-	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 )
 
 // 保存策略并按字段粒度失效在线会话
 func (s *Service) SavePolicy(v *dbdata.Policy) error {
-	old := &dbdata.Policy{}
-	found := false
-	if v.Id > 0 {
-		found = s.policies.FindByID(v.Id, old) == nil
-	}
+	changed := s.policyChangedForSessions(v)
 	if err := s.policies.SetPolicy(v); err != nil {
 		return err
 	}
-	if found && !policyChanged(old, v) {
-		return nil
+	if changed {
+		s.closeTargets(s.policyTargets(v.Id))
 	}
-	s.invalidatePolicySessions(v.Id)
 	return nil
 }
 
-// 断开引用指定策略的在线会话；查询同步完成，关闭会话异步执行
-func (s *Service) invalidatePolicySessions(policyID int) {
-	groupNames := make([]string, 0)
-	groups, err := s.groups.GetAllGroups()
-	if err == nil {
-		for _, g := range groups {
-			if g.PolicyId == policyID {
-				groupNames = append(groupNames, g.Name)
-			}
-		}
+// 已存在的策略是否发生会影响会话的字段变化；新建策略无人引用，不触发失效
+func (s *Service) policyChangedForSessions(v *dbdata.Policy) bool {
+	if v.Id <= 0 {
+		return false
 	}
-	usernames := make([]string, 0)
+	old := &dbdata.Policy{}
+	if s.policies.FindByID(v.Id, old) != nil {
+		return false
+	}
+	return policyChanged(old, v)
+}
+
+// 实际使用指定策略的在线会话目标：命中策略的组、个人策略命中该策略的用户；
+// 挂了其它个人策略的用户在使用组策略的会话中不受影响
+func (s *Service) policyTargets(policyID int) sessionTargets {
+	allGroups, err := s.groups.GetAllGroups()
+	if err != nil {
+		return newSessionTargets(nil, nil, nil)
+	}
 	var users []dbdata.User
-	if err := s.users.FindAll(&users); err == nil {
-		for _, u := range users {
-			if u.PolicyId == policyID {
-				usernames = append(usernames, u.Username)
-			}
+	if err := s.users.FindAll(&users); err != nil {
+		return newSessionTargets(nil, nil, nil)
+	}
+	groupNames, personal, others := usersAndGroupsOfPolicy(allGroups, users, policyID)
+	return newSessionTargets(personal, groupNames, others)
+}
+
+func usersAndGroupsOfPolicy(groups []dbdata.Group, users []dbdata.User, policyID int) (groupNames, personal, others []string) {
+	for _, g := range groups {
+		if g.PolicyId == policyID {
+			groupNames = append(groupNames, g.Name)
 		}
 	}
-	base.SafeGo(func() {
-		for _, name := range groupNames {
-			s.sessionManager.CloseGroupSessions(name, dbdata.UserLogoutReconn)
+	for _, u := range users {
+		if u.PolicyId == policyID {
+			personal = append(personal, u.Username)
+		} else if u.PolicyId > 0 {
+			others = append(others, u.Username)
 		}
-		for _, name := range usernames {
-			s.sessionManager.CloseUserSessions(name, dbdata.UserLogoutReconn)
-		}
-	})
+	}
+	return
+}
+
+// 保存策略前预估将断开的连接数
+func (s *Service) PolicyImpact(v *dbdata.Policy) int {
+	if !s.policyChangedForSessions(v) {
+		return 0
+	}
+	return s.countSessions(s.policyTargets(v.Id))
 }
 
 // 批量应用组策略并关闭受影响组会话
@@ -58,18 +73,33 @@ func (s *Service) ApplyGroupPolicy(ids []int, policyID int) (int, error) {
 	if err != nil {
 		return count, err
 	}
-	groupNames := make([]string, 0, len(ids))
+	s.closeTargets(s.groupTargets(ids))
+	return count, nil
+}
+
+func (s *Service) groupTargets(ids []int) sessionTargets {
+	names := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if g, err := s.groups.GetByID(id); err == nil {
-			groupNames = append(groupNames, g.Name)
+			names = append(names, g.Name)
 		}
 	}
-	base.SafeGo(func() {
-		for _, name := range groupNames {
-			s.sessionManager.CloseGroupSessions(name, dbdata.UserLogoutReconn)
+	// 组内挂个人策略的用户不受组策略变化影响
+	var users []dbdata.User
+	personal := make([]string, 0)
+	if err := s.users.FindAll(&users); err == nil {
+		for _, u := range users {
+			if u.PolicyId > 0 {
+				personal = append(personal, u.Username)
+			}
 		}
-	})
-	return count, nil
+	}
+	return newSessionTargets(nil, names, personal)
+}
+
+// 批量应用策略到组前预估将断开的连接数
+func (s *Service) ApplyGroupImpact(ids []int) int {
+	return s.countSessions(s.groupTargets(ids))
 }
 
 // 批量应用用户策略并关闭受影响用户会话
@@ -82,16 +112,25 @@ func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
 	if err != nil {
 		return count, err
 	}
-	usernames := make([]string, 0, len(users))
+	names := make([]string, 0, len(users))
 	for _, u := range users {
-		usernames = append(usernames, u.Username)
+		names = append(names, u.Username)
 	}
-	base.SafeGo(func() {
-		for _, name := range usernames {
-			s.sessionManager.CloseUserSessions(name, dbdata.UserLogoutReconn)
-		}
-	})
+	s.closeTargets(newSessionTargets(names, nil, nil))
 	return count, nil
+}
+
+// 批量应用策略到用户前预估将断开的连接数
+func (s *Service) ApplyUserImpact(ids []int) int {
+	users, err := s.users.ByIDs(ids)
+	if err != nil {
+		return 0
+	}
+	names := make([]string, 0, len(users))
+	for _, u := range users {
+		names = append(names, u.Username)
+	}
+	return s.countSessions(newSessionTargets(names, nil, nil))
 }
 
 // 策略字段变化会断开受影响的在线会话
@@ -157,10 +196,11 @@ func linkAclEqual(a, b []dbdata.GroupLinkAcl) bool {
 
 // 删除策略并关闭引用策略的在线会话
 func (s *Service) DeletePolicy(id int) error {
+	targets := s.policyTargets(id)
 	if err := s.policies.Delete(id); err != nil {
 		return err
 	}
-	s.invalidatePolicySessions(id)
+	s.closeTargets(targets)
 	return nil
 }
 
@@ -168,7 +208,7 @@ func (s *Service) DeletePolicy(id int) error {
 func (s *Service) ClearGroupPolicy(ids []int, policyID int) (int, error) {
 	count, err := s.groups.ClearPolicy(ids, policyID)
 	if err == nil && count > 0 {
-		s.invalidatePolicySessions(policyID)
+		s.closeTargets(s.policyTargets(policyID))
 	}
 	return count, err
 }
@@ -177,7 +217,7 @@ func (s *Service) ClearGroupPolicy(ids []int, policyID int) (int, error) {
 func (s *Service) ClearUserPolicy(ids []int, policyID int) (int, error) {
 	count, err := s.users.ClearPolicy(ids, policyID)
 	if err == nil && count > 0 {
-		s.invalidatePolicySessions(policyID)
+		s.closeTargets(s.policyTargets(policyID))
 	}
 	return count, err
 }

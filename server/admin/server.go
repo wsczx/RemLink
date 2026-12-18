@@ -198,6 +198,9 @@ func initRoute(ws http.Handler, api *Api) *mux.Router {
 	r.HandleFunc("/group/cert_check", api.GroupCertCheck)
 	r.HandleFunc("/group/cert_auth_check", api.GroupCertAuthCheck)
 
+	// 配置变更的影响预估
+	r.HandleFunc("/session/impact", api.SessionImpact).Methods(http.MethodPost).Name("session_impact")
+
 	// 策略管理
 	r.HandleFunc("/policy/list", api.PolicyList)
 	r.HandleFunc("/policy/names", api.PolicyNames)

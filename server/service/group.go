@@ -27,15 +27,11 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 		}
 	}
 	oldExisted := old.Id > 0
+	targets := s.groupSaveTargets(oldExisted, &old, v, oldName)
 	if err := s.groups.SetGroup(v); err != nil {
 		return err
 	}
-	if oldExisted && groupSessionFieldsChanged(&old, v) {
-		disconnectGroup := oldName
-		base.SafeGo(func() {
-			s.sessionManager.CloseGroupSessions(disconnectGroup, dbdata.UserLogoutAdmin)
-		})
-	}
+	s.closeTargets(targets)
 
 	// 组配置变化后成员 Token 中固化的组信息可能过期，统一在 service 触发撤回
 	affected := usersInGroup(s.users, oldName)
@@ -49,6 +45,29 @@ func (s *Service) SaveGroup(v *dbdata.Group) error {
 	}
 	s.groups.SyncExternalUsersForOTP(v)
 	return nil
+}
+
+func (s *Service) groupSaveTargets(oldExisted bool, old, v *dbdata.Group, oldName string) sessionTargets {
+	if !oldExisted || !groupSessionFieldsChanged(old, v) {
+		return newSessionTargets(nil, nil, nil)
+	}
+	return newSessionTargets(nil, []string{oldName}, nil)
+}
+
+// 保存用户组前预估将断开的连接数
+func (s *Service) GroupImpact(v *dbdata.Group) int {
+	old := &dbdata.Group{}
+	oldExisted := false
+	if v.Id > 0 {
+		if err := s.groups.FindByID(v.Id, old); err == nil && old.Id > 0 {
+			oldExisted = true
+		}
+	}
+	oldName := v.Name
+	if oldExisted {
+		oldName = old.Name
+	}
+	return s.countSessions(s.groupSaveTargets(oldExisted, old, v, oldName))
 }
 
 func groupSessionFieldsChanged(old, v *dbdata.Group) bool {

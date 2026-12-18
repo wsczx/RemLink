@@ -186,6 +186,7 @@ var adminRouteBaseline = []struct {
 	{"GET", "/group/auth_login"},
 	{"GET", "/group/cert_check"},
 	{"GET", "/group/cert_auth_check"},
+	{"POST", "/session/impact"},
 	{"GET", "/policy/list"},
 	{"GET", "/policy/names"},
 	{"GET", "/policy/all_names"},
