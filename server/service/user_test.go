@@ -3,8 +3,10 @@ package service
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
@@ -139,5 +141,47 @@ func seedAuthGroup(t *testing.T, name string, steps ...auth.AuthMethodConfig) {
 		Name: name, Status: 1, PolicyId: policyID, AuthProfile: profile,
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUserSessionFieldsChangeClosesSessions(t *testing.T) {
+	cases := []struct {
+		name     string
+		groups   []string
+		policyID int
+		pwd      bool
+		wantGone bool
+	}{
+		{"组归属变化踢线", []string{"other-group"}, 0, false, true},
+		{"个人策略变化踢线", []string{"g-svc-impact"}, 42, false, true},
+		{"仅改密码不踢线", []string{"g-svc-impact"}, 0, true, false},
+		{"无变化不踢线", []string{"g-svc-impact"}, 0, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setupServiceTest(t)
+			m := testSvc.sessionManager
+			m.Add(&session.Session{Username: "svc-impact-user", Group: "g-svc-impact", IsActive: true})
+			assert.Equal(t, 1, m.CountSessions(func(u, g string) bool { return u == "svc-impact-user" }))
+
+			next := &dbdata.User{Username: "svc-impact-user", Groups: tc.groups, PolicyId: tc.policyID, Status: 1}
+			groupsChanged := !sameGroups([]string{"g-svc-impact"}, tc.groups)
+			sessionChanged := groupsChanged || 0 != tc.policyID
+			assert.Equal(t, tc.wantGone, sessionChanged)
+			require.NoError(t, testSvc.applyUserChange(next, tc.pwd, groupsChanged, 0 != tc.policyID))
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				if m.CountSessions(func(u, g string) bool { return u == "svc-impact-user" }) == 0 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			got := m.CountSessions(func(u, g string) bool { return u == "svc-impact-user" })
+			if tc.wantGone {
+				assert.Equal(t, 0, got)
+			} else {
+				assert.Equal(t, 1, got)
+			}
+		})
 	}
 }

@@ -12,6 +12,7 @@ func (a *Api) SessionImpact(w http.ResponseWriter, r *http.Request) {
 		Kind     string         `json:"kind"`
 		Policy   *dbdata.Policy `json:"policy"`
 		Group    *dbdata.Group  `json:"group"`
+		User     *dbdata.User   `json:"user"`
 		GroupIds []int          `json:"group_ids"`
 		UserIds  []int          `json:"user_ids"`
 	}
@@ -32,6 +33,12 @@ func (a *Api) SessionImpact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		count = a.Service.GroupImpact(req.Group)
+	case "user_save":
+		if req.User == nil {
+			RespError(w, RespParamErr, "缺少用户数据")
+			return
+		}
+		count = a.Service.UserImpact(req.User)
 	case "apply_groups":
 		count = a.Service.ApplyGroupImpact(req.GroupIds)
 	case "apply_users":

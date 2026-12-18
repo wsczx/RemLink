@@ -47,10 +47,10 @@ func (s *Service) storeUser(data *dbdata.User) (plainPwd string, pwdChanged bool
 
 // 应用用户变更：刷新在线缓存、停用断线、必要时吊销门户 JWT
 func (s *Service) ApplyUserChange(data *dbdata.User, pwdChanged bool) error {
-	return s.applyUserChange(data, pwdChanged, false)
+	return s.applyUserChange(data, pwdChanged, false, false)
 }
 
-func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged bool) error {
+func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged, policyChanged bool) error {
 	if s.userCache != nil {
 		s.userCache.Invalidate(data.Username)
 	}
@@ -58,10 +58,37 @@ func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged b
 	if data.Status != 1 {
 		s.sessionManager.CloseUserSessions(data.Username, dbdata.UserLogoutAdmin)
 	}
+	// 组归属或个人策略变化会改变会话重连后的有效配置，统一走 closeTargets 重连
+	if groupsChanged || policyChanged {
+		s.closeTargets(newSessionTargets([]string{data.Username}, nil, nil))
+	}
 	if pwdChanged || groupsChanged || data.Status != 1 {
 		s.revokeUserTokens([]string{data.Username}, "用户口令/状态变更吊销持久化失败:")
 	}
 	return nil
+}
+
+// 保存用户前预估将断开的连接数；与 SaveUser 的判定同源
+func (s *Service) UserImpact(data *dbdata.User) int {
+	var old dbdata.User
+	if data.Id > 0 {
+		if found, err := s.users.GetByID(data.Id); err == nil {
+			old = *found
+		}
+	} else if err := s.users.GetByUsername(data.Username, &old); err != nil {
+		return 0
+	}
+	if old.Id <= 0 {
+		return 0
+	}
+	if !userSessionFieldsChanged(old.Groups, old.PolicyId, data.Groups, data.PolicyId) {
+		return 0
+	}
+	return s.countSessions(newSessionTargets([]string{data.Username}, nil, nil))
+}
+
+func userSessionFieldsChanged(oldGroups []string, oldPolicyID int, groups []string, policyID int) bool {
+	return !sameGroups(oldGroups, groups) || oldPolicyID != policyID
 }
 
 // 单个删除：WebVPN 吊销同步落库（失败记录不阻断），JWT 与在线会话同步联动
@@ -126,13 +153,14 @@ func (s *Service) SaveUser(data *dbdata.User) (*AdminUserChange, error) {
 	} else if err := s.users.GetByUsername(data.Username, &old); err != nil {
 		old = dbdata.User{}
 	}
+	sessionFieldsChanged := old.Id > 0 && userSessionFieldsChanged(old.Groups, old.PolicyId, data.Groups, data.PolicyId)
 	groupsChanged := old.Id > 0 && !sameGroups(old.Groups, data.Groups)
 
 	plainPwd, pwdChanged, err := s.storeUser(data)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.applyUserChange(data, pwdChanged, groupsChanged); err != nil {
+	if err := s.applyUserChange(data, pwdChanged, groupsChanged, sessionFieldsChanged); err != nil {
 		return nil, err
 	}
 	return &AdminUserChange{PlainPwd: plainPwd, PwdChanged: pwdChanged}, nil

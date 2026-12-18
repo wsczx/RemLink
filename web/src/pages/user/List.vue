@@ -670,24 +670,46 @@ export default {
         }
       }).catch(() => { });
     },
+    // 保存前预估影响：有人在线则确认后执行，无人或预估失败时走通用确认
+    withImpactConfirm(payload, action) {
+      const confirm = (msg) => this.$confirm(msg, '操作影响', {
+        confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning',
+      }).then(() => action()).catch(() => { });
+      axios.post('/session/impact', payload).then(resp => {
+        const count = resp.data.code === 0 ? (resp.data.data.count || 0) : -1;
+        if (count === 0) {
+          action();
+        } else {
+          confirm(count > 0
+            ? `本次操作将断开 ${count} 个连接，是否继续？`
+            : '本次操作可能影响在线用户，是否继续？');
+        }
+      }).catch(() => {
+        confirm('无法预估在线影响，是否继续保存？');
+      });
+    },
     submitForm(formName) {
       this.$refs[formName].validate((valid) => {
         if (!valid) return false;
         if (this.isSubmitting) return;
-        this.isSubmitting = true;
-        axios.post('/user/set', this.ruleForm).then(resp => {
-          if (resp.data.code === 0) {
-            this.$message.success(resp.data.msg);
-            this.getData(1);
-            this.user_edit_dialog = false;
-          } else {
-            this.$message.error(resp.data.msg);
-          }
-        }).catch(() => {
-          this.$message.error('请求出错');
-        }).finally(() => {
-          this.isSubmitting = false;
-        });
+        this.withImpactConfirm({ kind: 'user_save', user: this.ruleForm }, () => this.doSave());
+      });
+    },
+    doSave() {
+      if (this.isSubmitting) return;
+      this.isSubmitting = true;
+      axios.post('/user/set', this.ruleForm).then(resp => {
+        if (resp.data.code === 0) {
+          this.$message.success(resp.data.msg);
+          this.getData(1);
+          this.user_edit_dialog = false;
+        } else {
+          this.$message.error(resp.data.msg);
+        }
+      }).catch(() => {
+        this.$message.error('请求出错');
+      }).finally(() => {
+        this.isSubmitting = false;
       });
     },
   },
