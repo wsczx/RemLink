@@ -27,7 +27,7 @@ type ClusterActions struct {
 
 func NewClusterActions(db *dbdata.DB, sessions *session.SessionManager, upgrader *base.Upgrader, nodeID string, manager *cluster.Manager, nodes *dbdata.ClusterNodes) *ClusterActions {
 	if nodes == nil {
-		panic("cluster node store unbound")
+		base.Fail("cluster node store unbound")
 	}
 	return &ClusterActions{
 		db:       db,

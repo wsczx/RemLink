@@ -31,7 +31,7 @@ type sessionEvent struct {
 
 func NewSessionIndexer(nodeID string, sessions *session.SessionManager, nodeSessions *dbdata.ClusterSessions) *SessionIndexer {
 	if nodeSessions == nil {
-		panic("cluster session store unbound")
+		base.Fail("cluster session store unbound")
 	}
 	return &SessionIndexer{
 		nodeID:       nodeID,

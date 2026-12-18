@@ -3,6 +3,7 @@ package service
 
 import (
 	"github.com/wsczx/remlink/auth"
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/session"
@@ -43,7 +44,7 @@ type Tables struct {
 func New(authService *auth.Service, tables Tables, sessionManager *session.SessionManager, tokenManager *jwt.TokenManager, userCache UserCache, webvpnGrants WebVPNGrants) *Service {
 	if tables.Groups == nil || tables.Users == nil || tables.WebVpn == nil ||
 		tables.Settings == nil || tables.Policies == nil || tables.Providers == nil {
-		panic("service tables unbound")
+		base.Fail("service tables unbound")
 	}
 	return &Service{
 		authService:    authService,

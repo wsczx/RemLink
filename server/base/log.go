@@ -317,3 +317,10 @@ func Warn(v ...any) {
 func Error(v ...any) {
 	Log().Error(v...)
 }
+
+// 记录错误后 panic
+func Fail(v ...any) {
+	msg := fmt.Sprint(v...)
+	Error(msg)
+	panic(msg)
+}

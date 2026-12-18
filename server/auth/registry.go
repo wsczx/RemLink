@@ -3,6 +3,8 @@ package auth
 import (
 	"fmt"
 	"sync"
+
+	"github.com/wsczx/remlink/base"
 )
 
 // 管理认证器工厂
@@ -26,7 +28,7 @@ func (r *ProviderRegistry) Register(name string, factory func() Authenticator) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.factory[name]; exists {
-		panic(fmt.Sprintf("auth: 重复注册 %q", name))
+		base.Fail(fmt.Sprintf("auth: 重复注册 %q", name))
 	}
 	r.factory[name] = factory
 }

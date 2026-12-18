@@ -59,7 +59,7 @@ func NewManager(nodeID string, sessions *session.SessionManager, tables Tables) 
 	}
 	if tables.Nodes == nil || tables.Commands == nil || tables.Locks == nil || tables.Sessions == nil ||
 		tables.Configs == nil || tables.Identities == nil {
-		panic("cluster tables unbound")
+		base.Fail("cluster tables unbound")
 	}
 	m := &Manager{
 		nodeID:          nodeID,

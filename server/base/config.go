@@ -494,12 +494,12 @@ func ValidateConfigMetas() {
 		name := field.Tag.Get("json")
 		structNames[name] = true
 		if _, ok := configMetas[name]; !ok {
-			panic("configMetas 缺少字段元数据: " + name)
+			Fail("configMetas 缺少字段元数据: " + name)
 		}
 	}
 	for name := range configMetas {
 		if !structNames[name] {
-			panic("configMetas 存在多余字段(在 ServerConfig 中不存在): " + name)
+			Fail("configMetas 存在多余字段(在 ServerConfig 中不存在): " + name)
 		}
 	}
 
@@ -511,7 +511,7 @@ func ValidateConfigMetas() {
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
 		default:
-			panic("ServerConfig 含非值类型字段 " + field.Name +
+			Fail("ServerConfig 含非值类型字段 " + field.Name +
 				" (" + field.Type.Kind().String() + ")，会破坏 update 的无锁并发安全：请改用值类型或实现深拷贝")
 		}
 	}

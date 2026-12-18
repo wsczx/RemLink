@@ -95,7 +95,7 @@ func NewBackups(db *DB) *Backups {
 // 返回当前绑定引擎的备份导出器
 func (m *Backups) engine() *Engine {
 	if m == nil || m.db == nil || m.db.engine == nil {
-		panic("dbdata DB unbound")
+		base.Fail("dbdata DB unbound")
 	}
 	return m.db.engine
 }

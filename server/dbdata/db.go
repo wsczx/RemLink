@@ -3,6 +3,7 @@ package dbdata
 import (
 	"reflect"
 
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/utils"
 	"xorm.io/xorm"
 )
@@ -118,7 +119,7 @@ type table[T any] struct{ db *DB }
 
 func (t *table[T]) engine() *Engine {
 	if t == nil || t.db == nil || t.db.engine == nil {
-		panic("dbdata DB unbound")
+		base.Fail("dbdata DB unbound")
 	}
 	return t.db.engine
 }

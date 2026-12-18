@@ -110,7 +110,7 @@ func NewUserActLogs(db *DB) *UserActLogs {
 
 func (ua *UserActLogs) engine() *Engine {
 	if ua == nil || ua.db == nil || ua.db.engine == nil {
-		panic("dbdata DB unbound")
+		base.Fail("dbdata DB unbound")
 	}
 	return ua.db.engine
 }

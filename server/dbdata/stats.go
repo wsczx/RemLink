@@ -63,7 +63,7 @@ func NewStats(db *DB) *Stats {
 
 func (s *Stats) engine() *Engine {
 	if s == nil || s.db == nil || s.db.engine == nil {
-		panic("dbdata DB unbound")
+		base.Fail("dbdata DB unbound")
 	}
 	return s.db.engine
 }
