@@ -580,7 +580,8 @@ func (st *Policies) AddSettlement(sessionToken, period, username string, cursor,
 			})
 		}
 		if err == nil {
-			_, err = sess.Exec("UPDATE user SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
+			_, err = sess.Exec("UPDATE "+st.engine().QuoteIdent("user")+
+				" SET traffic_used = traffic_used + ? WHERE username = ?", delta, username)
 		}
 		if err == nil {
 			err = sess.Commit()

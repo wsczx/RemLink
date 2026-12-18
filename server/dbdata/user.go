@@ -212,13 +212,17 @@ func (st *Users) StatsWhere(where string, args ...any) (UserStats, error) {
 	t := st.engine().QuoteIdent("type")
 	u := st.engine().QuoteIdent("user")
 	sql := fmt.Sprintf(`SELECT
-		COUNT(*) AS total,
-		SUM(CASE WHEN %s = 'local' THEN 1 ELSE 0 END) AS local,
-		SUM(CASE WHEN %s = 'ldap' THEN 1 ELSE 0 END) AS ldap,
-		SUM(CASE WHEN %s != 'local' THEN 1 ELSE 0 END) AS external,
-		SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) AS active,
-		SUM(CASE WHEN status != 1 THEN 1 ELSE 0 END) AS disable
-		FROM %s`, t, t, t, u)
+		COUNT(*) AS %s,
+		SUM(CASE WHEN %s = 'local' THEN 1 ELSE 0 END) AS %s,
+		SUM(CASE WHEN %s = 'ldap' THEN 1 ELSE 0 END) AS %s,
+		SUM(CASE WHEN %s != 'local' THEN 1 ELSE 0 END) AS %s,
+		SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) AS %s,
+		SUM(CASE WHEN status != 1 THEN 1 ELSE 0 END) AS %s
+		FROM %s`,
+		st.engine().QuoteIdent("total"), t, st.engine().QuoteIdent("local"),
+		t, st.engine().QuoteIdent("ldap"),
+		t, st.engine().QuoteIdent("external"),
+		st.engine().QuoteIdent("active"), st.engine().QuoteIdent("disable"), u)
 	if where != "" {
 		sql += " WHERE " + where
 	}

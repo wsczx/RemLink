@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/wsczx/remlink/base"
 )
 
 func TestStatsInfo(t *testing.T) {
@@ -98,4 +99,30 @@ func TestStatsNodeAndAllQuery(t *testing.T) {
 		}
 	}
 	ast.Equal(2, nodeSum)
+}
+
+func TestGetStatsWhereSupportsAllDbTypes(t *testing.T) {
+	orig := *base.GetCfg()
+	t.Cleanup(func() { base.SetCfgForTest(&orig) })
+
+	s := &Stats{}
+	sd := s.getScopeDetail("1d")
+	for _, tc := range []struct {
+		dbType string
+		want   string
+	}{
+		{"sqlite3", "JULIANDAY"},
+		{"mysql", "TIMESTAMPDIFF"},
+		{"postgres", "EXTRACT"},
+		{"mssql", "DATEDIFF"},
+	} {
+		t.Run(tc.dbType, func(t *testing.T) {
+			cfg := orig
+			cfg.DbType = tc.dbType
+			base.SetCfgForTest(&cfg)
+			where := s.getStatsWhere(sd)
+			assert.Contains(t, where, "created_at BETWEEN ? AND ?")
+			assert.Contains(t, where, tc.want)
+		})
+	}
 }

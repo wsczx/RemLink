@@ -308,6 +308,8 @@ func (s *Stats) getStatsWhere(sd *ScopeDetail) (where string) {
 		where += " AND CAST(ROUND((JULIANDAY('" + sd.feTime + "') - JULIANDAY(created_at)) * 86400) / 60 as integer) % " + min + " = 0"
 	case "postgres":
 		where += " AND floor((EXTRACT(EPOCH FROM '" + sd.feTime + "') - EXTRACT(EPOCH FROM created_at)) / 60) % " + min + " = 0"
+	case "mssql":
+		where += " AND DATEDIFF(MINUTE, created_at, '" + sd.feTime + "') % " + min + " = 0"
 	default:
 		where = ""
 	}
