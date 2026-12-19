@@ -563,7 +563,8 @@ func (st *Policies) AddSettlement(sessionToken, period, username string, cursor,
 			break
 		}
 		var exists TrafficSettlement
-		seen, err := sess.Where("session_token=? AND period=? AND cursor=?", sessionToken, period, cursor).Get(&exists)
+		quotedCursor := st.engine().QuoteIdent("cursor")
+		seen, err := sess.Where("session_token=? AND period=? AND "+quotedCursor+"=?", sessionToken, period, cursor).Get(&exists)
 		if err == nil && seen {
 			_ = sess.Rollback()
 			sess.Close()
