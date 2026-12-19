@@ -73,6 +73,10 @@ func (s *Service) DingtalkConfig(group string) (*dbdata.AuthDingtalk, error) {
 	return s.groups.GetAuthDingtalk(group)
 }
 
+func (s *Service) OidcConfig(group string) (*dbdata.AuthOIDC, error) {
+	return s.groups.GetAuthOidc(group)
+}
+
 // 返回认证源名称
 func (s *Service) ProviderNames(typ string) []string {
 	return s.providers.NamesByType(typ)
@@ -86,7 +90,7 @@ func (s *Service) ProviderConfig(name, typ string) (map[string]any, error) {
 // 返回已配置的 SSO 类型
 func (s *Service) SSOEnabledTypes() []string {
 	var types []string
-	for _, typ := range []string{"wxwork", "feishu", "dingtalk"} {
+	for _, typ := range []string{"wxwork", "feishu", "dingtalk", "oidc"} {
 		if _, err := s.SSOGroup(typ); err == nil {
 			types = append(types, typ)
 		}

@@ -103,6 +103,7 @@
               <el-option label="企微" value="wxwork"></el-option>
               <el-option label="飞书" value="feishu"></el-option>
               <el-option label="钉钉" value="dingtalk"></el-option>
+              <el-option label="OIDC" value="oidc"></el-option>
             </el-select>
           </el-form-item>
         </div>
@@ -516,6 +517,118 @@
               <el-switch v-model="configForm.sync_users"></el-switch>
             </el-form-item>
           </template>
+          <template v-if="ruleForm.type === 'oidc'">
+            <div class="section-title">
+              <i class="el-icon-link"></i> OIDC 身份提供商参数
+              <span class="section-warn"><i class="el-icon-warning"></i> 仅支持 PC 端 AnyConnect / Cisco Secure
+                Client</span>
+            </div>
+            <div class="form-tip form-tip-info">
+              在 IdP 后台「重定向/回调地址」需填写：<code>{{ oidcCallback }}</code>
+            </div>
+            <el-form-item>
+              <template slot="label">
+                Issuer 地址
+                <el-tooltip
+                  content="IdP 的 OpenID Connect 颁发者地址，例如 https://login.microsoftonline.com/&lt;租户ID&gt;/v2.0 或 https://keycloak.example.com/realms/&lt;realm&gt;。系统会自动访问其下的 /.well-known/openid-configuration 获取授权与令牌端点"
+                  placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-input v-model="configForm.issuer_url"
+                placeholder="https://your-idp.example.com/.well-known/openid-configuration 所在的根地址"></el-input>
+            </el-form-item>
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item label="Client ID">
+                  <el-input v-model="configForm.client_id" placeholder="IdP 应用客户端ID"></el-input>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="Client Secret">
+                  <el-input type="password" v-model="configForm.client_secret" placeholder="应用密钥"
+                    show-password></el-input>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-form-item>
+              <template slot="label">
+                授权范围
+                <el-tooltip content="向 IdP 申请的权限范围，空格分隔。至少包含 openid，一般加上 profile、email 以获取用户名等属性" placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-input v-model="configForm.scopes" placeholder="openid profile email"></el-input>
+            </el-form-item>
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    用户名声明
+                    <el-tooltip content="IdP 返回的 ID Token 中，用哪个字段作为登录用户名。常见值：email、preferred_username、sub"
+                      placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.username_claim" placeholder="sub"></el-input>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    用户组声明
+                    <el-tooltip content="ID Token 中用户所属组的字段名；留空表示不按组限制。例如 Azure 的 roles、Keycloak 的 groups"
+                      placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.groups_claim" placeholder="留空不限制，如 roles / groups"></el-input>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row :gutter="16">
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    允许的用户组
+                    <el-tooltip content="仅允许属于这些组的用户登录，逗号分隔；留空表示允许所有组。需先填写上面的「用户组声明」" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.allowed_groups" placeholder="逗号分隔，留空不限制"></el-input>
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item>
+                  <template slot="label">
+                    拒绝的用户
+                    <el-tooltip content="即使通过组限制也拒绝这些用户名登录，逗号分隔，留空不限制" placement="top">
+                      <i class="el-icon-question help-icon"></i>
+                    </el-tooltip>
+                  </template>
+                  <el-input v-model="configForm.blocked_users" placeholder="逗号分隔，留空不限制"></el-input>
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-form-item>
+              <template slot="label">
+                重定向地址
+                <el-tooltip content="留空则使用上方默认回调地址；若 IdP 要求固定回调，可在此显式填写与 IdP 后台完全一致的地址" placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-input v-model="configForm.redirect_url" placeholder="留空使用默认回调地址"></el-input>
+            </el-form-item>
+            <el-form-item>
+              <template slot="label">
+                启用 PKCE
+                <el-tooltip content="OAuth2 PKCE 增强安全性，防止授权码被截持。绝大多数 IdP 都建议开启；仅当 IdP 不支持时才关闭" placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-switch v-model="configForm.use_pkce"></el-switch>
+            </el-form-item>
+          </template>
 
           <!-- 企业微信 -->
           <template v-if="ruleForm.type === 'wxwork'">
@@ -696,9 +809,10 @@ const configDefaults = {
   wxwork: { corp_id: "", agent_id: "", secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false, verify_file_name: "", verify_file_content: "" },
   feishu: { app_id: "", app_secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false },
   dingtalk: { client_id: "", client_secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false },
+  oidc: { issuer_url: "", client_id: "", client_secret: "", scopes: "openid profile email", username_claim: "sub", groups_claim: "", allowed_groups: "", blocked_users: "", use_pkce: true, redirect_url: "" },
 };
 
-const TYPE_LABELS = { ldap: 'LDAP', radius: 'RADIUS', wxwork: '企微', feishu: '飞书', dingtalk: '钉钉' };
+const TYPE_LABELS = { ldap: 'LDAP', radius: 'RADIUS', wxwork: '企微', feishu: '飞书', dingtalk: '钉钉', oidc: 'OIDC' };
 
 export default {
   name: "ProviderList",
@@ -758,6 +872,9 @@ export default {
     wxworkCallback() { return this.callbackBase + '/WXAuth/callback'; },
     feishuCallback() { return this.callbackBase + '/FeishuAuth/callback'; },
     dingtalkCallback() { return this.callbackBase + '/DingtalkAuth/callback'; },
+    oidcCallback() {
+      return this.configForm.redirect_url || (this.callbackBase + '/OIDCAuth/callback');
+    },
     webAuthCallback() { return this.callbackBase + '/web-auth/sso-callback'; },
     isLdapOrRadius() { return this.ruleForm.type === 'ldap' || this.ruleForm.type === 'radius'; },
     isTestEnabled() { return this.ruleForm.status === 1; },
@@ -768,7 +885,7 @@ export default {
   methods: {
     getTypeLabel(t) { return TYPE_LABELS[t] || t; },
     getTypeTagType(t) {
-      return { ldap: 'primary', radius: 'warning', wxwork: 'success', feishu: '', dingtalk: 'primary' }[t] || 'info';
+      return { ldap: 'primary', radius: 'warning', wxwork: 'success', feishu: '', dingtalk: 'primary', oidc: 'danger' }[t] || 'info';
     },
     getSyncTypeLabel() {
       if (this.isWxwork) return '企微';

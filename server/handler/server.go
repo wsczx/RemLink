@@ -173,6 +173,8 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/FeishuAuth/callback", services.SSO.FeishuCallback).Methods(http.MethodGet)
 	// 添加钉钉回调路由
 	r.HandleFunc("/DingtalkAuth/callback", services.SSO.DingtalkCallback).Methods(http.MethodGet)
+	// 添加 OIDC 回调路由
+	r.HandleFunc("/OIDCAuth/callback", services.SSO.OIDCAuthCallback).Methods(http.MethodGet)
 	// 企业微信验证路由（运行时动态匹配文件名，遍历启用的 wxwork 认证源）
 	r.MatcherFunc(func(r *http.Request, rm *mux.RouteMatch) bool {
 		_, ok := services.SSO.WxworkVerifyFileByPath(r.URL.Path)

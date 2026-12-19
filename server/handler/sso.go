@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net"
@@ -21,7 +22,7 @@ const dingtalkSSOScope = "openid%20Contact.User.Read"
 // 实际回调地址为 /callbackPath/callback
 type ssoProvider struct {
 	callbackPath string
-	buildAuthURL func(groupName, redirectURI, state string) (string, error)
+	buildAuthURL func(ctx context.Context, groupName, redirectURI, state string) (authURL, codeVerifier, nonce string, err error)
 }
 
 // 新增 SSO 类型需同时登记：providers 表、auth 包的 Challenger 与回调路由、
@@ -47,33 +48,45 @@ func NewSSOHandler(services Services) *SSOHandler {
 		ssoProviders: map[string]ssoProvider{
 			"wxwork": {
 				callbackPath: "WXAuth",
-				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
+				buildAuthURL: func(_ context.Context, groupName, redirectURI, state string) (string, string, string, error) {
 					cfg, err := services.Service.WeworkConfig(groupName)
 					if err != nil {
-						return "", err
+						return "", "", "", err
 					}
 					return fmt.Sprintf("https://login.work.weixin.qq.com/wwlogin/sso/login?login_type=CorpApp&appid=%s&agentid=%s&redirect_uri=%s&state=%s",
-						cfg.CorpID, cfg.AgentID, url.QueryEscape(redirectURI), url.QueryEscape(state)), nil
+						cfg.CorpID, cfg.AgentID, url.QueryEscape(redirectURI), url.QueryEscape(state)), "", "", nil
 				}},
 			"feishu": {
 				callbackPath: "FeishuAuth",
-				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
+				buildAuthURL: func(_ context.Context, groupName, redirectURI, state string) (string, string, string, error) {
 					cfg, err := services.Service.FeishuConfig(groupName)
 					if err != nil {
-						return "", err
+						return "", "", "", err
 					}
 					return fmt.Sprintf("https://open.feishu.cn/open-apis/authen/v1/authorize?app_id=%s&redirect_uri=%s&state=%s",
-						cfg.AppID, url.QueryEscape(redirectURI), url.QueryEscape(state)), nil
+						cfg.AppID, url.QueryEscape(redirectURI), url.QueryEscape(state)), "", "", nil
 				}},
 			"dingtalk": {
 				callbackPath: "DingtalkAuth",
-				buildAuthURL: func(groupName, redirectURI, state string) (string, error) {
+				buildAuthURL: func(_ context.Context, groupName, redirectURI, state string) (string, string, string, error) {
 					cfg, err := services.Service.DingtalkConfig(groupName)
 					if err != nil {
-						return "", err
+						return "", "", "", err
 					}
 					return fmt.Sprintf("https://login.dingtalk.com/oauth2/auth?redirect_uri=%s&response_type=code&client_id=%s&state=%s&scope=%s&prompt=consent",
-						url.QueryEscape(redirectURI), cfg.ClientID, url.QueryEscape(state), dingtalkSSOScope), nil
+						url.QueryEscape(redirectURI), cfg.ClientID, url.QueryEscape(state), dingtalkSSOScope), "", "", nil
+				}},
+			"oidc": {
+				callbackPath: "OIDCAuth",
+				buildAuthURL: func(ctx context.Context, groupName, redirectURI, state string) (string, string, string, error) {
+					cfg, err := services.Service.OidcConfig(groupName)
+					if err != nil {
+						return "", "", "", err
+					}
+					if cfg.RedirectURL != "" {
+						redirectURI = cfg.RedirectURL
+					}
+					return cfg.GetAuthURL(ctx, redirectURI, state)
 				}},
 		},
 		callbacks: map[string]func(groupName string) (ssoCallback, error){
@@ -112,15 +125,16 @@ func ssoProviders() map[string]ssoProvider {
 		"wxwork":   {callbackPath: "WXAuth"},
 		"feishu":   {callbackPath: "FeishuAuth"},
 		"dingtalk": {callbackPath: "DingtalkAuth"},
+		"oidc":     {callbackPath: "OIDCAuth"},
 	}
 }
 
-func (h *SSOHandler) BuildAuthURL(ssoType, groupName, redirectURI, state string) (string, error) {
+func (h *SSOHandler) BuildAuthURL(ctx context.Context, ssoType, groupName, redirectURI, state string) (string, string, string, error) {
 	p, ok := h.ssoProviders[ssoType]
 	if !ok {
-		return "", fmt.Errorf("不支持的 SSO 类型: %s", ssoType)
+		return "", "", "", fmt.Errorf("不支持的 SSO 类型: %s", ssoType)
 	}
-	return p.buildAuthURL(groupName, redirectURI, state)
+	return p.buildAuthURL(ctx, groupName, redirectURI, state)
 }
 
 // 校验 SAML 回调的待处理会话：state 有效、未被使用
@@ -211,11 +225,17 @@ func (h *SSOHandler) Start(w http.ResponseWriter, r *http.Request, tgname, ssoTy
 	h.authSessions.Save(state, pending)
 
 	redirectURI := fmt.Sprintf("%s/%s/callback", getServerAddr(r), p.callbackPath)
-	authURL, err := h.BuildAuthURL(ssoType, tgname, redirectURI, state)
+	authURL, codeVerifier, nonce, err := h.BuildAuthURL(r.Context(), ssoType, tgname, redirectURI, state)
 	if err != nil {
 		base.Error("生成 SSO 授权地址失败:", err)
 		SAMLError(w, fmt.Errorf("生成认证地址失败"))
 		return
+	}
+	if codeVerifier != "" {
+		pending.Ctx.SSO.CodeVerifier = codeVerifier
+	}
+	if nonce != "" {
+		pending.Ctx.SSO.Nonce = nonce
 	}
 	http.Redirect(w, r, authURL, http.StatusFound)
 }

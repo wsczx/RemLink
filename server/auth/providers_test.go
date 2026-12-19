@@ -20,7 +20,7 @@ func TestRegisterProvidersIdempotent(t *testing.T) {
 	r.RegisterBuiltin() // 重复调用不应 panic 或改变注册表
 }
 
-// 11 个内置认证器全部注册进注册表，且都能构建出管道步骤
+// 12 个内置认证器全部注册进注册表，且都能构建出管道步骤
 func TestAllProvidersRegistered(t *testing.T) {
 	ast := assert.New(t)
 
@@ -31,7 +31,7 @@ func TestAllProvidersRegistered(t *testing.T) {
 		ast.True(r.IsRegistered(p.Name), "认证器 %q 未注册", p.Name)
 	}
 
-	ast.Len(providers, 11, "内置认证器应为 11 个")
+	ast.Len(providers, 12, "内置认证器应为 12 个")
 }
 
 // 每个内置认证器都能被 GetPipeline 装配成管道步骤

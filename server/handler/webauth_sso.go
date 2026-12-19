@@ -23,10 +23,15 @@ func (s *WebAuthService) BuildSSOURL(r *http.Request, ssoType, groupName, webAut
 	redirectUri := fmt.Sprintf("%s/web-auth/sso-callback?web_state=%s&sso_state=%s",
 		getServerAddr(r), webAuthState, ssoState)
 
-	authURL, err := s.sso.BuildAuthURL(ssoType, groupName, redirectUri, ssoState)
+	authURL, codeVerifier, nonce, err := s.sso.BuildAuthURL(r.Context(), ssoType, groupName, redirectUri, ssoState)
 	if err != nil {
 		base.Error("生成 SSO 授权地址失败:", err)
 		return ""
+	}
+	if (codeVerifier != "" || nonce != "") && pending.Ctx.SSO != nil {
+		pending.Ctx.SSO.CodeVerifier = codeVerifier
+		pending.Ctx.SSO.Nonce = nonce
+		s.sessions.Save(ssoState, pending)
 	}
 	return authURL
 }
@@ -71,28 +76,55 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 	ssoType := ssoInfo.Type
 	code := r.URL.Query().Get("code")
 
-	cb, cbErr := s.sso.resolveCallback(ssoType, ssoInfo.Group)
-	if cbErr != nil {
-		s.sessions.Delete(ssoState)
-		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
-		return
-	}
-	username, nickname, err := cb.getUser(code)
-	if err != nil {
-		s.sessions.Delete(ssoState)
-		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
-		return
+	var username, nickname string
+	if ssoType == "oidc" {
+		cfg, err := s.svc.OidcConfig(ssoInfo.Group)
+		if err != nil {
+			base.Error("获取 OIDC 配置失败:", err)
+			s.sessions.Delete(ssoState)
+			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			return
+		}
+		redirectURI := fmt.Sprintf("%s/web-auth/sso-callback?web_state=%s&sso_state=%s",
+			getServerAddr(r), webState, ssoState)
+		if cfg.RedirectURL != "" {
+			redirectURI = cfg.RedirectURL
+		}
+		verifier, nonce := "", ""
+		if pending.Ctx.SSO != nil {
+			verifier = pending.Ctx.SSO.CodeVerifier
+			nonce = pending.Ctx.SSO.Nonce
+		}
+		username, err = oidcExchangeUser(r.Context(), &cfg.OIDCConfig, redirectURI, code, verifier, nonce)
+		if err != nil {
+			base.Error("WebAuth OIDC 认证失败:", err)
+			s.sessions.Delete(ssoState)
+			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			return
+		}
+	} else {
+		cb, err := s.sso.resolveCallback(ssoType, ssoInfo.Group)
+		if err != nil {
+			s.sessions.Delete(ssoState)
+			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			return
+		}
+		username, nickname, err = cb.getUser(code)
+		if err != nil {
+			s.sessions.Delete(ssoState)
+			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			return
+		}
+		if err := ssoAuthorize(cb, username); err != nil {
+			base.Error("WebAuth SSO 访问控制拒绝:", username, err)
+			s.sessions.Delete(ssoState)
+			http.Error(w, "用户未通过访问控制校验", http.StatusForbidden)
+			return
+		}
 	}
 	if username == "" {
 		s.sessions.Delete(ssoState)
 		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
-		return
-	}
-
-	if aerr := ssoAuthorize(cb, username); aerr != nil {
-		base.Error("WebAuth SSO 访问控制拒绝:", username, aerr)
-		s.sessions.Delete(ssoState)
-		http.Error(w, "用户未通过访问控制校验", http.StatusForbidden)
 		return
 	}
 
@@ -113,7 +145,9 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	webPending.Ctx.SetUsername(username)
-	webPending.Ctx.SetNickname(nickname)
+	if nickname != "" {
+		webPending.Ctx.SetNickname(nickname)
+	}
 	if webPending.UserActLog != nil {
 		webPending.UserActLog.Username = username
 	}

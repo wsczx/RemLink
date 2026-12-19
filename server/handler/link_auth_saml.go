@@ -60,6 +60,16 @@ func (h *SSOHandler) SPLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ssotype == "oidc" {
+		if !h.svc.GroupHasAuthType(tgname, "oidc") {
+			base.Error("组未配置 OIDC 认证:", tgname)
+			http.Error(w, "组未配置 OIDC 认证", http.StatusBadRequest)
+			return
+		}
+		h.Start(w, r, tgname, "oidc", redirect)
+		return
+	}
+
 	// 默认企微
 	if !h.svc.GroupHasAuthType(tgname, "wxwork") {
 		base.Error("组未配置企微认证:", tgname)

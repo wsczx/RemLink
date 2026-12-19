@@ -222,6 +222,10 @@
               @click="startSSO('dingtalk')">
               <i class="el-icon-s-grid"></i> 钉钉
             </el-button>
+            <el-button v-if="brand.sso_types && brand.sso_types.includes('oidc')" class="sso-btn sso-oidc"
+              @click="startSSO('oidc')">
+              <i class="el-icon-link"></i> OIDC
+            </el-button>
           </div>
         </div>
 
@@ -840,7 +844,7 @@ export default {
     },
     hasSso() {
       const t = this.brand.sso_types || []
-      const has = t.includes("wxwork") || t.includes("feishu") || t.includes("dingtalk")
+      const has = t.includes("wxwork") || t.includes("feishu") || t.includes("dingtalk") || t.includes("oidc")
       // WebVPN 子域名验证场景：三方登录需跳转到专用门户域名（webvpn_sso_domain）完成认证，
       // 未配置该域名时入口不可用（避免跳到错误域名导致三方认证失败）。
       if (this.webvpnMode && !this.brand.webvpn_sso_domain) return false
@@ -848,7 +852,7 @@ export default {
     },
     ssoCount() {
       const t = this.brand.sso_types || []
-      return ["wxwork", "feishu", "dingtalk"].filter((v) => t.includes(v)).length
+      return ["wxwork", "feishu", "dingtalk", "oidc"].filter((v) => t.includes(v)).length
     },
     showFeatures() {
       return this.brand.features_enabled !== 2
@@ -2191,6 +2195,16 @@ export default {
 .sso-dingtalk:hover {
   background: #fff3eb;
   border-color: #ff6a00;
+}
+
+.sso-oidc {
+  color: #5b5bd6;
+  border-color: #c4c4ee;
+}
+
+.sso-oidc:hover {
+  background: #f1f0fd;
+  border-color: #5b5bd6;
 }
 
 /* 门户首页 */

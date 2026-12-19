@@ -173,6 +173,7 @@ func (c *Context) LogInfo() string {
 var stepNameMap = map[string]string{
 	"local":    "本地密码",
 	"ldap":     "LDAP",
+	"oidc":     "OIDC",
 	"radius":   "RADIUS",
 	"cert":     "证书",
 	"otp":      "OTP",

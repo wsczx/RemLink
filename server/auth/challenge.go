@@ -22,15 +22,17 @@ type RADIUSState struct {
 
 // 保存 SSO 认证状态
 type SSOState struct {
-	Type         string // "wxwork"|"feishu"
+	Type         string // "wxwork"|"feishu"|"oidc"
 	From         string // 来源标记："portal"|"web_auth" 等
 	ClientIP     string // 发起登录的客户端地址，回调时校验来源防重放
 	UserID       string // SSO 返回的用户 ID
-	Code         string // OAuth code（管道内 SSO 流程）
-	WebAuthUser  string
-	WebAuthName  string // WebAuth 认证阶段的显示昵称，顺流携带避免反查
-	WebAuthGroup string
-	Redirect     string // 登录成功后回跳地址（如 WebVPN 子域名 URL），空则回门户首页
+	Code          string // OAuth code（管道内 SSO 流程）
+	CodeVerifier  string // OIDC PKCE 挑战的 verifier
+	Nonce         string // OIDC id_token 防重放 nonce
+	WebAuthUser   string
+	WebAuthName   string // WebAuth 认证阶段的显示昵称，顺流携带避免反查
+	WebAuthGroup  string
+	Redirect      string // 登录成功后回跳地址（如 WebVPN 子域名 URL），空则回门户首页
 }
 
 // 标识认证挑战类型

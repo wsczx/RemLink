@@ -265,6 +265,7 @@
                     <el-option label="企微" value="wxwork"></el-option>
                     <el-option label="飞书" value="feishu"></el-option>
                     <el-option label="钉钉" value="dingtalk"></el-option>
+                    <el-option label="OIDC" value="oidc"></el-option>
                     <el-option label="短信验证" value="sms"></el-option>
                   </el-select>
                   <el-select v-if="providerTypes.includes(step.type)" v-model="step.provider" size="small"

@@ -104,6 +104,7 @@
               <el-tag v-else-if="scope.row.type === 'wxwork'" size="small" effect="plain">企微</el-tag>
               <el-tag v-else-if="scope.row.type === 'feishu'" size="small" effect="plain">飞书</el-tag>
               <el-tag v-else-if="scope.row.type === 'dingtalk'" size="small" effect="plain">钉钉</el-tag>
+              <el-tag v-else-if="scope.row.type === 'oidc'" size="small" effect="plain">OIDC</el-tag>
               <el-tag v-else size="small" effect="plain">{{ scope.row.type }}</el-tag>
             </template>
           </el-table-column>
@@ -407,7 +408,7 @@ export default {
     statExternal() { return this.statsExternal },
     statActive() { return this.statsActive },
     isExternalUser() {
-      return this.ruleForm.type === 'ldap' || this.ruleForm.type === 'wxwork' || this.ruleForm.type === 'feishu' || this.ruleForm.type === 'dingtalk';
+      return this.ruleForm.type === 'ldap' || this.ruleForm.type === 'wxwork' || this.ruleForm.type === 'feishu' || this.ruleForm.type === 'dingtalk' || this.ruleForm.type === 'oidc';
     },
   },
   methods: {

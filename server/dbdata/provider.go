@@ -29,6 +29,8 @@ func ProvSecretKeys(typ string) []string {
 		return []string{"app_secret"}
 	case "dingtalk":
 		return []string{"client_secret"}
+	case "oidc":
+		return []string{"client_secret"}
 	}
 	return nil
 }
@@ -45,6 +47,8 @@ func (p *Provider) NewConfig() (auth.ProviderConfig, error) {
 		return &auth.FeishuConfig{}, nil
 	case "dingtalk":
 		return &auth.DingtalkConfig{}, nil
+	case "oidc":
+		return &auth.OIDCConfig{}, nil
 	default:
 		return nil, fmt.Errorf("不支持的 Provider 类型: %s", p.Type)
 	}

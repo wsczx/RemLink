@@ -754,3 +754,46 @@ func TestWebAuthStepSyncsRequestCredentialsIntoContext(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "格式错误", w.Body.String())
 	require.Contains(t, w.Body.String(), `"status":"done"`, w.Body.String())
 }
+
+func TestWebAuthSSOCallbackOIDCBranch(t *testing.T) {
+	base.Test()
+	base.SetCfgForTest(&base.ServerConfig{DisplayError: true})
+	setupHandlerFixtures(t)
+	ast := assert.New(t)
+
+	if testWebAuth.svc == nil {
+		testWebAuth.svc = testSvc
+	}
+
+	const remote = "10.9.9.9:5555"
+	const group = "oidc-group"
+
+	ssoState := "sso-state-oidc"
+	ssoConn := auth.ConnInfo{GroupName: group, RemoteAddr: remote}
+	testAuthSession.Save(ssoState, &AuthSession{
+		SessionID: ssoState,
+		Ctx:       testAuthSvc.NewContext(&ssoConn),
+	})
+	beginTestSSO(testAuthSession, ssoState, "oidc", "web_auth", "")
+
+	webState := "web-state-oidc"
+	webConn := auth.ConnInfo{GroupName: group, RemoteAddr: remote}
+	testAuthSession.Save(webState, &AuthSession{
+		SessionID: webState,
+		Ctx:       testAuthSvc.NewContext(&webConn),
+	})
+
+	req := httptest.NewRequest("GET",
+		"/web-auth/sso-callback?web_state="+webState+"&sso_state="+ssoState+"&code=fake", nil)
+	req.RemoteAddr = remote
+	w := httptest.NewRecorder()
+	require.NotPanics(t, func() { testWebAuth.SSOCallback(w, req) })
+
+	// 配置缺失应走 OIDC 分支，而非"不支持的类型"
+	ast.Equal(http.StatusInternalServerError, w.Code)
+	ast.NotContains(w.Body.String(), "不支持的 SSO 类型")
+
+	// sso_state 应被消费
+	_, err := testAuthSession.Get(ssoState)
+	ast.Error(err)
+}
