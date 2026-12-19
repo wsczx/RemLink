@@ -100,6 +100,11 @@
           <i class="el-icon-document"></i>
           <span>当日无日志或无匹配记录</span>
         </div>
+        <div v-if="historyLogs.length > 0" class="syslog-loadmore">
+          <el-button v-if="historyFirstPage > 1" size="mini" type="text" icon="el-icon-top"
+            :loading="historyLoading" @click="loadEarlierHistory">加载更早</el-button>
+          <span v-else>已经是最早的记录</span>
+        </div>
         <div v-for="(entry, idx) in historyLogs" :key="idx"
           :class="['syslog-line', 'level-' + entry.level.toLowerCase()]">
           <span class="log-time">{{ entry.time }}</span>
@@ -150,6 +155,7 @@ export default {
       historyLogs: [],
       historyTotal: 0,
       historyPage: 1,
+      historyFirstPage: 1,
       historyPageSize: 200,
       historyLoading: false,
       historyNoMore: false,
@@ -325,6 +331,15 @@ export default {
       this.loadHistoryLastPage()
     },
 
+    async loadEarlierHistory() {
+      if (!this.historyDate || this.historyLoading || this.historyFirstPage <= 1) return
+      await this.loadHistory(this.historyFirstPage - 1, false, false, true)
+      const el = this.$refs.historyContainer
+      if (el) {
+        this.$nextTick(() => { el.scrollTop = 0 })
+      }
+    },
+
     // 切换实时日志节点：实时 WS 跟随所选节点重连；历史视图同步刷新
     onNodeChange() {
       if (this.syslogWsLive) {
@@ -345,18 +360,19 @@ export default {
       }
     },
 
-    async loadHistory(page, reset, scroll) {
+    async loadHistory(page, reset, scroll, prepend) {
       if (!this.historyDate) return
       if (reset) {
         this.historyLogs = []
         this.historyNoMore = false
         this.historyPage = 1
-      } else {
+        this.historyFirstPage = 1
+      } else if (!prepend) {
         this.historyPage = page
       }
       this.historyLoading = true
       try {
-        const requestPage = page < 0 ? -1 : this.historyPage
+        const requestPage = page < 0 ? -1 : page
         const params = {
           date: this.historyDate,
           page: requestPage,
@@ -371,14 +387,20 @@ export default {
           const d = resp.data.data
           const datas = d.datas || []
           this.historyTotal = d.count || 0
-          if (page < 0 && d.page) this.historyPage = d.page
+          if (page < 0 && d.page) {
+            this.historyPage = d.page
+            this.historyFirstPage = d.page
+          }
           if (reset) {
             this.historyLogs = datas
             if (scroll) this.scrollHistoryToBottom()
+          } else if (prepend) {
+            this.historyLogs = datas.concat(this.historyLogs)
+            this.historyFirstPage = page
           } else {
             this.historyLogs = this.historyLogs.concat(datas)
           }
-          if (datas.length < this.historyPageSize) {
+          if (!prepend && datas.length < this.historyPageSize) {
             this.historyNoMore = true
           }
         } else {

@@ -183,6 +183,42 @@ func TestSessionEvents(t *testing.T) {
 	assert.Equal(t, []string{s.Token}, obs.closed)
 }
 
+func TestDisconnectReleaseIpReuseOnReconnect(t *testing.T) {
+	base.Test()
+	base.UpdateCfg(func(c *base.ServerConfig) {
+		c.Ipv4CIDR = "192.168.3.0/24"
+		c.Ipv4Gateway = "192.168.3.1"
+		c.Ipv4Start = "192.168.3.100"
+		c.Ipv4End = "192.168.3.150"
+		c.MaxClient = 100
+		c.MaxUserClient = 3
+	})
+	src := testData()
+	src.Groups.(*fakeSessionGroups).data["g1"] = SessionGroup{Id: 1, Name: "g1"}
+	m := NewSessionManager(src)
+	require.NoError(t, m.Pools().Init())
+
+	sess := m.Add(&Session{Username: "u1", Group: "g1", MacAddr: "00:15:5d:50:14:48"})
+	cs1 := sess.NewConn()
+	require.NotNil(t, cs1)
+	ip1 := append(net.IP(nil), cs1.IpAddr...)
+	require.True(t, m.Pools().leases.IsActive(ip1.String()))
+	require.Len(t, src.IPMaps.(*memIPMaps).snapshot(), 1)
+
+	cs1.Close()
+
+	assert.False(t, m.Pools().leases.IsActive(ip1.String()), "断线应释放进程内地址占用")
+	rows := src.IPMaps.(*memIPMaps).snapshot()
+	require.Len(t, rows, 1)
+	assert.Equal(t, "expired", rows[0].Status, "断线应把租约置 expired")
+
+	cs2 := sess.NewConn()
+	require.NotNil(t, cs2)
+	assert.True(t, ip1.Equal(cs2.IpAddr), "重连应复用同一 IP")
+	assert.True(t, m.Pools().leases.IsActive(ip1.String()), "重连应重新占用地址")
+	assert.Len(t, src.IPMaps.(*memIPMaps).snapshot(), 1, "重连不应新增绑定行")
+}
+
 type batchUsersStub struct {
 	batchCalls int
 	getCalls   int
