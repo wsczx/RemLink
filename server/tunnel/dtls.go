@@ -184,16 +184,22 @@ func (ms *sessionStore) Set(key []byte, s dtls.Session) error {
 
 func (ms *sessionStore) Get(key []byte) (dtls.Session, error) {
 	k := hex.EncodeToString(key)
-	secret := ms.sessions.Dtls2MasterSecret(k)
+	secret, suite := ms.sessions.Dtls2Resume(k)
 	if secret == "" {
-		return dtls.Session{}, errors.New("Dtls2MasterSecret is nil")
+		return dtls.Session{}, errors.New("master secret is nil")
 	}
 
 	masterSecret, err := hex.DecodeString(secret)
 	if err != nil {
-		return dtls.Session{}, fmt.Errorf("Dtls2MasterSecret hex 解码失败: %w", err)
+		return dtls.Session{}, fmt.Errorf("master secret hex 解码失败: %w", err)
 	}
-	return dtls.Session{ID: key, Secret: masterSecret}, nil
+	return dtls.Session{
+		ID:            key,
+		Secret:        masterSecret,
+		Version:       1,
+		IsClient:      false,
+		CipherSuiteID: dtlsCipherSuites[suite],
+	}, nil
 }
 
 func (ms *sessionStore) Del(key []byte) error {

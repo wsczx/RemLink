@@ -99,6 +99,7 @@ func (m *SessionManager) Range(fn func(s *Session)) {
 type ConnSession struct {
 	Sess                *Session
 	MasterSecret        string        // dtls协议的 master_secret
+	CipherSuite         string        // dtls 协商的套件名
 	IpAddr              net.IP        // 分配的ip地址
 	IpAddr6             net.IP        // 分配的 IPv6 地址（连通优先版，单 Ipv6CIDR 池；nil 表示纯 v4）
 	IpPool              *ipPoolConfig // 组自定义 IP 池
@@ -701,22 +702,21 @@ func (m *SessionManager) Dtls2CSess(did string) *ConnSession {
 	return sess.CSess
 }
 
-func (m *SessionManager) Dtls2MasterSecret(did string) string {
-	// 全程持有读锁，避免释放后会话被并发关闭
+func (m *SessionManager) Dtls2Resume(did string) (string, string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	token := m.dtlsIds[did]
 	sess := m.sessions[token]
 	if sess == nil {
-		return ""
+		return "", ""
 	}
 
 	sess.mux.RLock()
 	defer sess.mux.RUnlock()
 	if sess.CSess == nil {
-		return ""
+		return "", ""
 	}
-	return sess.CSess.MasterSecret
+	return sess.CSess.MasterSecret, sess.CSess.CipherSuite
 }
 
 func (m *SessionManager) CloseSess(token string, code ...uint8) {

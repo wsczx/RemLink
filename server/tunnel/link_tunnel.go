@@ -185,6 +185,8 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 	}
 	t.sessions.AddUserConnected(cSess, r.RemoteAddr, connInfo)
 
+	ciphersuite := getDTLS12Ciphersuite(r.Header.Get("X-Dtls12-Ciphersuite"))
+	cSess.CipherSuite = ciphersuite
 	return &tunnelParams{
 		sess:        sess,
 		cSess:       cSess,
@@ -194,7 +196,7 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 		keepalive:   cstpKeepalive,
 		dpd:         cstpDpd,
 		dtlsPort:    dtlsPort,
-		ciphersuite: getDTLS12Ciphersuite(r.Header.Get("X-Dtls12-Ciphersuite")),
+		ciphersuite: ciphersuite,
 	}, true
 }
 
