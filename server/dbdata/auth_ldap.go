@@ -2,6 +2,7 @@ package dbdata
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/go-ldap/ldap"
 	"github.com/wsczx/remlink/auth"
@@ -56,6 +57,9 @@ func (a *AuthLdap) SaveUsers(g *Group) ([]string, error) {
 			}
 		}
 		id := entry.GetAttributeValue(a.SearchAttr)
+		if strings.HasSuffix(id, "$") {
+			continue
+		}
 		remote[id] = RemoteUser{
 			ID:    id,
 			Name:  entry.GetAttributeValue("displayName"),

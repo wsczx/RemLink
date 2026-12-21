@@ -91,6 +91,7 @@ func TestLDAPConfig_Validate(t *testing.T) {
 		{"BaseDn格式错误", func(c *LDAPConfig) { c.BaseDn = "example" }},
 		{"ObjectClass为空", func(c *LDAPConfig) { c.ObjectClass = "" }},
 		{"SearchAttr为空", func(c *LDAPConfig) { c.SearchAttr = "" }},
+		{"占位符%(user)s", func(c *LDAPConfig) { c.UserFilter = "(&(sAMAccountName=%(user)s)(memberOf=cn=vpn))" }},
 		{"MemberOf格式错误", func(c *LDAPConfig) { c.MemberOf = "not-a-dn" }},
 		{"允许的部门DN格式错误", func(c *LDAPConfig) { c.AllowedDepartments = "Users,DC=abc,DC=com" }},
 		{"允许的部门不在BaseDN下", func(c *LDAPConfig) { c.AllowedDepartments = "ou=users,dc=other,dc=com" }},

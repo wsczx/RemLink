@@ -66,6 +66,10 @@ func syncUsers(users *Users, g *Group, userType, sourceName string,
 			}
 
 			if err := users.Insert(u); err != nil {
+				if isDuplicateRowErr(err) {
+					skipped++
+					continue
+				}
 				errs = append(errs, fmt.Errorf("新增用户 %s: %w", ru.ID, err))
 				continue
 			}

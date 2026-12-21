@@ -111,6 +111,9 @@ func (c *LDAPConfig) Validate() error {
 		if strings.Count(uf, "(") != strings.Count(uf, ")") {
 			return fmt.Errorf("自定义用户过滤规则括号不匹配")
 		}
+		if strings.Contains(uf, "%(") {
+			return fmt.Errorf("自定义用户过滤规则不支持 %%() 占位符，用户名条件系统自动追加，无需填写")
+		}
 		if _, err := ldap.CompileFilter("(&(objectClass=" + c.ObjectClass + ")" +
 			uf + "(" + c.SearchAttr + "=*))"); err != nil {
 			return fmt.Errorf("自定义用户过滤规则语法有误: %w", err)
