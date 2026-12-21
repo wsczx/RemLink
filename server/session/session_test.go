@@ -183,6 +183,116 @@ func TestSessionEvents(t *testing.T) {
 	assert.Equal(t, []string{s.Token}, obs.closed)
 }
 
+func TestNotifyDisconnectScope(t *testing.T) {
+	cases := []struct {
+		code uint8
+		want bool
+	}{
+		{UserLogoutAdmin, true},
+		{UserLogoutExpire, true},
+		{UserLogoutQuota, true},
+		{UserLogoutTimeout, true},
+		{UserIdleTimeout, true},
+		{UserLogoutPolicy, true},
+		{UserLogoutGroup, true},
+		{UserLogoutUser, true},
+		{UserLogoutReconn, false},
+		{UserLogoutLink, false},
+		{UserLogoutClient, false},
+		{UserLogoutBanner, false},
+		{UserLogoutLose, false},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, notifyDisconnect(tc.code), "code=%d", tc.code)
+	}
+}
+
+func TestCloseSessSendsDisconnectBeforeClose(t *testing.T) {
+	base.Test()
+	base.UpdateCfg(func(c *base.ServerConfig) {
+		c.Ipv4CIDR = "192.168.3.0/24"
+		c.Ipv4Gateway = "192.168.3.1"
+		c.Ipv4Start = "192.168.3.100"
+		c.Ipv4End = "192.168.3.150"
+		c.MaxClient = 100
+		c.MaxUserClient = 3
+	})
+	src := testData()
+	src.Groups.(*fakeSessionGroups).data["g1"] = SessionGroup{Id: 1, Name: "g1"}
+	m := NewSessionManager(src)
+	require.NoError(t, m.Pools().Init())
+
+	newSess := func(mac string, code uint8) (*ConnSession, *uint8) {
+		sess := m.Add(&Session{Username: "u1", Group: "g1", MacAddr: mac})
+		cs := sess.NewConn()
+		require.NotNil(t, cs)
+		var got uint8
+		var called bool
+		cs.SetBeforeClose(func(ptype, reason uint8) {
+			called = true
+			got = ptype
+			select {
+			case <-cs.CloseChan:
+				t.Error("beforeClose 必须在 CloseChan 关闭前调用")
+			default:
+			}
+		})
+		m.CloseSess(sess.Token, code)
+		if !called {
+			return cs, nil
+		}
+		return cs, &got
+	}
+
+	_, ptype := newSess("00:15:5d:50:14:60", UserLogoutAdmin)
+	require.NotNil(t, ptype, "管理员踢下线应下发 DISCONNECT")
+	assert.Equal(t, uint8(PTypeDisconnect), *ptype)
+
+	_, ptype = newSess("00:15:5d:50:14:61", UserLogoutReconn)
+	assert.Nil(t, ptype, "同 token 顶替不应下发帧")
+}
+
+func TestConfigChangeReconfigureCustomClient(t *testing.T) {
+	base.Test()
+	base.UpdateCfg(func(c *base.ServerConfig) {
+		c.Ipv4CIDR = "192.168.3.0/24"
+		c.Ipv4Gateway = "192.168.3.1"
+		c.Ipv4Start = "192.168.3.100"
+		c.Ipv4End = "192.168.3.150"
+		c.MaxClient = 100
+		c.MaxUserClient = 3
+	})
+	src := testData()
+	src.Groups.(*fakeSessionGroups).data["g1"] = SessionGroup{Id: 1, Name: "g1"}
+
+	run := func(mac string, custom bool) (*ConnSession, *Session, uint8, uint8) {
+		m := NewSessionManager(src)
+		require.NoError(t, m.Pools().Init())
+		sess := m.Add(&Session{Username: "u1", Group: "g1", MacAddr: mac})
+		cs := sess.NewConn()
+		require.NotNil(t, cs)
+		cs.MarkCustomClient(custom)
+		var got uint8
+		cs.SetBeforeClose(func(ptype, reason uint8) { got = ptype })
+		m.CloseSess(sess.Token, UserLogoutPolicy)
+		return cs, sess, got, cs.LogoutCode()
+	}
+
+	cs, sess, ptype, code := run("00:15:5d:50:14:62", true)
+	assert.Equal(t, uint8(PTypeReconfigure), ptype, "专属客户端应收到 0x0A")
+	assert.Equal(t, uint8(UserLogoutPolicy), code, "重连路径也应记正确的登出原因")
+	assert.NotNil(t, sess.manager.Token2Sess(sess.Token), "保留 session 供带原 token 重连")
+	select {
+	case <-cs.CloseChan:
+	default:
+		t.Error("连接仍应关闭，客户端才会发起重连")
+	}
+
+	_, sess2, ptype2, _ := run("00:15:5d:50:14:63", false)
+	assert.Equal(t, uint8(PTypeDisconnect), ptype2, "标准客户端应收到 0x05 而非自定义帧")
+	assert.Nil(t, sess2.manager.Token2Sess(sess2.Token), "标准客户端走下线，会话应删除")
+}
+
 func TestDisconnectReleaseIpReuseOnReconnect(t *testing.T) {
 	base.Test()
 	base.UpdateCfg(func(c *base.ServerConfig) {

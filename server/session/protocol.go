@@ -7,6 +7,23 @@ const (
 	LTypeIPData   LType = 2
 )
 
+const (
+	PTypeData       = 0x00
+	PTypeDPDReq     = 0x03
+	PTypeDPDResp    = 0x04
+	PTypeDisconnect = 0x05
+	PTypeKeepalive  = 0x07
+	PTypeCompressed = 0x08
+	PTypeTerminate  = 0x09
+
+	// 自定义扩展，标准客户端收到未知类型会断开连接
+	// 只对声明为 RemLink-Client 的会话下发
+	PTypeReconfigure = 0x0A
+)
+
+// DISCONNECT 的 reason 字节，0xb0 表示会话失效
+const DisconnectReasonInvalid = 0xb0
+
 type Payload struct {
 	LType LType // LinkType
 	PType byte  // payload types
@@ -15,7 +32,7 @@ type Payload struct {
 
 /*
    var header = []byte{'S', 'T', 'F', 0x01, 0, 0, 0x07, 0}
-   https://tools.ietf.org/html/draft-mavrogiannopoulos-openconnect-02#section-2.2
+   https://www.ietf.org/archive/id/draft-mavrogiannopoulos-openconnect-04.html#section-2.3
 
    +---------------------+---------------------------------------------+
    |         byte        | value                                       |
@@ -54,9 +71,8 @@ type Payload struct {
    |                     | previously received DPD-REQ.                |
    |                     |                                             |
    |         0x05        | DISCONNECT: sent by the client (or server)  |
-   |                     | to terminate the   No data is       |
-   |                     | associated with this request. The session   |
-   |                     | will be invalidated after such request.     |
+   |                     | to terminate the session. Followed by one   |
+   |                     | byte reason; 0xb0 invalidates the session.  |
    |                     |                                             |
    |         0x07        | KEEPALIVE: sent by any peer. No data is     |
    |                     | associated with this request.               |

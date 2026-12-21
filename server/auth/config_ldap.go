@@ -19,6 +19,8 @@ import (
 	"github.com/wsczx/remlink/base"
 )
 
+const ldapTimeout = 10 * time.Second
+
 var (
 	// IP:Port 格式正则（IPv4），validateAddr 和 RADIUS 校验共用
 	ipPortRe = regexp.MustCompile(`^(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\:([0-9]|[1-9]\d{1,3}|[1-5]\d{4}|6[0-5]{2}[0-3][0-5])$`)
@@ -189,6 +191,9 @@ func (c *LDAPConfig) Connect() (*ldap.Conn, error) {
 			}
 		}
 	}
+
+	// Bind/Search 超时，避免服务端不响应时永久阻塞
+	l.SetTimeout(ldapTimeout)
 
 	if err := l.Bind(c.BindName, c.BindPwd); err != nil {
 		l.Close()

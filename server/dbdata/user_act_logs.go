@@ -29,6 +29,9 @@ const (
 	UserLogoutReconn   = 9  // 客户端自动重连，旧连接已关闭
 	UserLogoutLink     = 10 // 链路读写异常/超时断开
 	UserLogoutTunErr   = 11 // 虚拟网卡建立失败
+	UserLogoutPolicy   = 12 // 策略变更导致会话失效
+	UserLogoutGroup    = 13 // 组配置变更导致会话失效
+	UserLogoutUser     = 14 // 用户归属/个人策略变更导致会话失效
 
 	UserPortalClient = 4 // 门户/浏览器登录
 	UserPortalOs     = 6 // 门户登录操作系统
@@ -91,6 +94,9 @@ func infoOps() []string {
 		UserLogoutReconn:   "客户端自动重连，旧连接已关闭",
 		UserLogoutLink:     "链路异常断开",
 		UserLogoutTunErr:   "虚拟网卡建立失败",
+		UserLogoutPolicy:   "策略变更导致会话失效",
+		UserLogoutGroup:    "组配置变更导致会话失效",
+		UserLogoutUser:     "用户归属/个人策略变更导致会话失效",
 	}
 }
 

@@ -132,11 +132,11 @@ func TestGroupTargetsExcludesPersonalPolicyUsers(t *testing.T) {
 		Username: "u-personal", Groups: []string{"g-target"}, PolicyId: personalPolicy, Status: 1,
 	}))
 
-	targets := testSvc.groupTargets([]int{g.Id})
-	assert.Contains(t, targets.groups, "g-target")
-	assert.NotContains(t, targets.users, "u-group")
-	assert.Contains(t, targets.personalUsers, "u-personal", "挂个人策略的用户在组会话中跳过")
-	assert.NotContains(t, targets.personalUsers, "u-group")
+	list := testSvc.groupOfflineList([]int{g.Id})
+	assert.Contains(t, list.groups, "g-target")
+	assert.NotContains(t, list.users, "u-group")
+	assert.Contains(t, list.skipUsers, "u-personal", "挂个人策略的用户在组会话中跳过")
+	assert.NotContains(t, list.skipUsers, "u-group")
 }
 
 func TestPolicyChangedIgnoresItemNotes(t *testing.T) {

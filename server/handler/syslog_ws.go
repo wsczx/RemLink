@@ -218,7 +218,12 @@ func HandleSyslogWS(hub *SyslogHub, w http.ResponseWriter, r *http.Request) {
 		hub:  hub,
 		ctx:  hub.ctx,
 	}
-	hub.register <- client
+	select {
+	case hub.register <- client:
+	case <-hub.ctx.Done():
+		conn.Close()
+		return
+	}
 
 	go client.writeLoop()
 	go client.readLoop()

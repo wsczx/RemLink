@@ -54,7 +54,7 @@ func (p *BufferPool) PutPayload(pl *Payload) {
 	pl.Data = pl.Data[:PayloadBufferSize]
 	clear(pl.Data)
 	pl.LType = LTypeIPData
-	pl.PType = 0x00
+	pl.PType = PTypeData
 	p.plPool.Put(pl)
 }
 

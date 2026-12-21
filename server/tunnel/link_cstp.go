@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/wsczx/remlink/base"
@@ -53,6 +54,7 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 		}
 		return n, nil
 	}
+	var writeMu sync.Mutex
 	writeFn := func(pl *session.Payload) (int, error) {
 		if pl.LType != session.LTypeIPData {
 			return 0, nil
@@ -62,12 +64,36 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 			base.Warn("cstpWrite 载荷超出缓冲区容量，丢弃:", cSess.Username, cSess.IpAddr)
 			return 0, nil
 		}
+		writeMu.Lock()
 		n, err := conn.Write(pl.Data)
+		writeMu.Unlock()
 		if err == nil && n > 0 {
 			_ = cSess.RateLimit(n, false)
 		}
 		return n, err
 	}
+
+	// 关闭连接前同步下发控制帧：
+	// - DISCONNECT(0x05)：真下线，标准客户端据此区分被踢与网络故障
+	// - RECONFIGURE(0x0A)：仅 RemLink-Client，通知其重连取新配置；标准客户端不识别此类型
+	cSess.SetBeforeClose(func(ptype, reason uint8) {
+		var frame []byte
+		if ptype == session.PTypeReconfigure {
+			frame = reconfigureFrame()
+		} else {
+			frame = disconnectFrame(reason)
+		}
+		// 连接即将关闭，设短写超时避免对端不读时永久阻塞 Close
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		writeMu.Lock()
+		_, err := conn.Write(frame)
+		writeMu.Unlock()
+		if err != nil {
+			base.Warn("下发控制帧失败:", cSess.Username, "type:", ptype, err)
+		} else {
+			base.Info("下发控制帧:", cSess.Username, "type:", ptype, "reason:", reason)
+		}
+	})
 
 	go runSessionReadLoop(cSess, readFn, decoder.decode, true)
 	go runSessionWriteLoop(cSess, cSess.PayloadOutCstp, cSess.CloseChan, writeFn, session.Payloads.PutPayload, true)
@@ -75,6 +101,25 @@ func LinkCSTP(conn net.Conn, bufRW *bufio.ReadWriter, cSess *session.ConnSession
 
 	// 直到会话关闭才退出并触发 defer 清理
 	<-cSess.CloseChan
+}
+
+// CSTP DISCONNECT 帧：8 字节头（type=0x05，载荷长度 1）+ reason 字节
+func disconnectFrame(reason uint8) []byte {
+	frame := make([]byte, 0, len(plHeader)+1)
+	frame = append(frame, plHeader...)
+	frame[4], frame[5] = 0, 1
+	frame[6] = session.PTypeDisconnect
+	frame = append(frame, reason)
+	return frame
+}
+
+// CSTP RECONFIGURE 帧：8 字节头（type=0x0A，无载荷）
+// 自定义扩展，仅发给 RemLink-Client；客户端收到后带原 token 重连取新配置
+func reconfigureFrame() []byte {
+	frame := make([]byte, len(plHeader))
+	copy(frame, plHeader)
+	frame[6] = session.PTypeReconfigure
+	return frame
 }
 
 type cstpDecoder struct {
@@ -124,7 +169,7 @@ func (d *cstpDecoder) decode(pl *session.Payload, n int) bool {
 		return false
 	}
 	switch pl.Data[6] {
-	case 0x07: // KEEPALIVE
+	case session.PTypeKeepalive: // KEEPALIVE
 		base.Trace("recv LinkCSTP Keepalive", sess.Username, sess.IpAddr, conn.RemoteAddr())
 		if idle := int64(base.GetCfg().IdleTimeout); idle > 0 {
 			if isSessionIdle(sess, idle) {
@@ -133,28 +178,28 @@ func (d *cstpDecoder) decode(pl *session.Payload, n int) bool {
 				return true
 			}
 		}
-	case 0x05: // DISCONNECT
+	case session.PTypeDisconnect: // DISCONNECT
 		sess.SetLogoutCode(session.UserLogoutClient)
 		base.Debug("DISCONNECT", (sess.Username + "/" + sess.Nickname), sess.IpAddr, conn.RemoteAddr())
 		sess.CloseSess(session.UserLogoutClient)
 		return true
-	case 0x03: // DPD-REQ
+	case session.PTypeDPDReq: // DPD-REQ
 		base.Trace("recv LinkCSTP DPD-REQ", sess.Username, sess.IpAddr, conn.RemoteAddr(), n, pl.Data[:n])
-		pl.PType = 0x04
+		pl.PType = session.PTypeDPDResp
 		// 控制报文须在原通道应答：CSTP 收到的 DPD-REQ 必须走 CSTP 回 DPD-RESP，
 		// 不能经 PayloadOut 路由到 DTLS（握手期 DTLS 会话已存在但链路未通，客户端收不到）
 		if sess.CstpPayloadOut(pl) {
 			return true
 		}
-	case 0x04:
+	case session.PTypeDPDResp:
 		base.Trace("recv LinkCSTP DPD-RESP", sess.Username, sess.IpAddr, conn.RemoteAddr())
-	case 0x08: // COMPRESSED DATA：解压后按 DATA 处理
+	case session.PTypeCompressed: // COMPRESSED DATA：解压后按 DATA 处理
 		var ok bool
 		if n, ok = cstpFormat.Decompress(sess.CstpPickCmp, pl, n); !ok {
 			return false
 		}
 		return d.handleData(pl, n)
-	case 0x00: // DATA
+	case session.PTypeData: // DATA
 		return d.handleData(pl, n)
 	}
 	return false

@@ -96,29 +96,29 @@ func (d *dtlsDecoder) decode(pl *session.Payload, n int) bool {
 	}
 
 	switch pl.Data[0] {
-	case 0x07: // KEEPALIVE
+	case session.PTypeKeepalive: // KEEPALIVE
 		base.Trace("recv LinkDTLS Keepalive", sess.Username, sess.IpAddr, conn.RemoteAddr())
-	case 0x05: // DISCONNECT
+	case session.PTypeDisconnect: // DISCONNECT
 		sess.SetLogoutCode(session.UserLogoutClient)
 		base.Info("DISCONNECT DTLS", (sess.Username + "/" + sess.Nickname), sess.IpAddr, conn.RemoteAddr())
 		d.dSess.Close()
 		return true
-	case 0x03: // DPD-REQ
+	case session.PTypeDPDReq: // DPD-REQ
 		base.Trace("recv LinkDTLS DPD-REQ", sess.Username, sess.IpAddr, conn.RemoteAddr(), n)
-		pl.PType = 0x04
+		pl.PType = session.PTypeDPDResp
 		pl.Data = pl.Data[:n]
 		if sess.PayloadOut(pl) {
 			return true
 		}
-	case 0x04:
+	case session.PTypeDPDResp:
 		base.Trace("recv LinkDTLS DPD-RESP", sess.Username, sess.IpAddr, conn.RemoteAddr())
-	case 0x08: // COMPRESSED DATA：解压后按 DATA 处理
+	case session.PTypeCompressed: // COMPRESSED DATA：解压后按 DATA 处理
 		var ok bool
 		if n, ok = dtlsFormat.Decompress(sess.DtlsPickCmp, pl, n); !ok {
 			return false
 		}
 		return d.handleData(pl, n)
-	case 0x00: // DATA
+	case session.PTypeData: // DATA
 		return d.handleData(pl, n)
 	}
 	return false

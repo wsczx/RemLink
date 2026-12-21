@@ -71,6 +71,16 @@ func (m *SessionManager) SetEvents(o SessionEvents) {
 	}
 }
 
+// 注册关闭前下发帧的回调，ptype 为 PTypeDisconnect 或 PTypeReconfigure
+func (cs *ConnSession) SetBeforeClose(fn func(ptype, reason uint8)) {
+	cs.beforeClose = fn
+}
+
+// 标记是否为 RemLink-Client；仅此类会话可接收 0x0A 重连帧
+func (cs *ConnSession) MarkCustomClient(v bool) {
+	cs.customClient = v
+}
+
 func (m *SessionManager) Pools() *IPPool                     { return m.pools }
 func (m *SessionManager) Firewall() *FirewallManager         { return m.firewall }
 func (m *SessionManager) RemoveGroupNAT(v4, v6, dev string)  { m.firewall.RemoveGroupNAT(v4, v6, dev) }
@@ -129,6 +139,9 @@ type ConnSession struct {
 	traffic             *TrafficLedger
 	closeOnce           sync.Once
 	rateWg              sync.WaitGroup // ratePeriod goroutine 退出信号
+	beforeClose         func(ptype, reason uint8)
+	reconfigure         bool // 专属客户端：配置变更时发重连帧而非下线帧
+	customClient        bool // User-Agent 标识为 RemLink-Client
 	CloseChan           chan struct{}
 	LastDataTime        atomic.Int64 // 最后数据传输时间
 	PayloadIn           chan *Payload
@@ -416,6 +429,15 @@ func (cs *ConnSession) Close() {
 	cs.closeOnce.Do(func() {
 		base.Debug("closeOnce:", cs.IpAddr)
 
+		// 在 conn.Close() 之前下发，连接关闭后帧发不出去
+		if cs.beforeClose != nil {
+			if cs.reconfigure {
+				cs.beforeClose(PTypeReconfigure, 0)
+			} else if notifyDisconnect(cs.LogoutCode()) {
+				cs.beforeClose(PTypeDisconnect, DisconnectReasonInvalid)
+			}
+		}
+
 		cs.Sess.mux.Lock()
 		loginTime := cs.Sess.LastLogin
 		close(cs.CloseChan)
@@ -560,8 +582,8 @@ func (cs *ConnSession) ratePeriod() {
 			if policyTick*BandwidthPeriodSec >= QuotaCheckSec {
 				policyTick = 0
 				if cs.manager.policy.Outdated(cs.Username, cs.ConnSettings) {
-					base.Warn("策略已变更，强制重连:", cs.Username)
-					base.SafeGo(func() { cs.CloseSess(userLogoutReconn) })
+					base.Warn("策略已变更，强制下线:", cs.Username)
+					base.SafeGo(func() { cs.CloseSess(UserLogoutPolicy) })
 					return
 				}
 			}
@@ -726,6 +748,27 @@ func (m *SessionManager) CloseSess(token string, code ...uint8) {
 		m.mu.Unlock()
 		return
 	}
+
+	// 配置变更对专属客户端发重连帧：保留 session，客户端带原 token 回来取新配置
+	reconfigure := false
+	if len(code) > 0 && isConfigChange(code[0]) {
+		sess.mux.RLock()
+		cs := sess.CSess
+		reconfigure = cs != nil && cs.customClient
+		sess.mux.RUnlock()
+	}
+	if reconfigure {
+		m.mu.Unlock()
+		sess.connMu.Lock()
+		if cs := sess.connection(); cs != nil {
+			cs.SetLogoutCode(code[0])
+			cs.reconfigure = true
+			cs.Close()
+		}
+		sess.connMu.Unlock()
+		return
+	}
+
 	delete(m.sessions, token)
 	delete(m.dtlsIds, sess.DtlsSid)
 	m.mu.Unlock()

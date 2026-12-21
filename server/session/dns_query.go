@@ -25,7 +25,7 @@ type dnsQueryCtx struct {
 func (c *ConnSession) parseDNSQuery(pl *Payload) (dnsQueryCtx, bool) {
 	var ctx dnsQueryCtx
 	rp := c.ConnSettings
-	if pl.LType != LTypeIPData || pl.PType != 0x00 {
+	if pl.LType != LTypeIPData || pl.PType != PTypeData {
 		return ctx, false
 	}
 	if len(pl.Data) < 1 {

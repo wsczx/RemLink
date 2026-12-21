@@ -67,7 +67,7 @@ func (f *PayloadFormat) Decode(pl *session.Payload, n int) ([]byte, bool) {
 
 // 编码出向 pl，discard=true 表示缓冲越界需丢弃
 func (f *PayloadFormat) Encode(cmp session.CmpEncoding, pl *session.Payload) (discard bool) {
-	if pl.PType != 0x00 {
+	if pl.PType != session.PTypeData {
 		// 控制报文：仅把类型字节作为头部
 		if f.headerLen == 1 {
 			pl.Data = append(pl.Data[:0], pl.PType)

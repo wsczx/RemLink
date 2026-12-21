@@ -11,7 +11,7 @@ func (s *Service) SavePolicy(v *dbdata.Policy) error {
 		return err
 	}
 	if changed {
-		s.closeTargets(s.policyTargets(v.Id))
+		s.invalidateSessions(s.policyOfflineList(v.Id), dbdata.UserLogoutPolicy)
 	}
 	return nil
 }
@@ -30,17 +30,17 @@ func (s *Service) policyChangedForSessions(v *dbdata.Policy) bool {
 
 // 实际使用指定策略的在线会话目标：命中策略的组、个人策略命中该策略的用户；
 // 挂了其它个人策略的用户在使用组策略的会话中不受影响
-func (s *Service) policyTargets(policyID int) sessionTargets {
+func (s *Service) policyOfflineList(policyID int) offlineList {
 	allGroups, err := s.groups.GetAllGroups()
 	if err != nil {
-		return newSessionTargets(nil, nil, nil)
+		return newOfflineList(nil, nil, nil)
 	}
 	var users []dbdata.User
 	if err := s.users.FindAll(&users); err != nil {
-		return newSessionTargets(nil, nil, nil)
+		return newOfflineList(nil, nil, nil)
 	}
 	groupNames, personal, others := usersAndGroupsOfPolicy(allGroups, users, policyID)
-	return newSessionTargets(personal, groupNames, others)
+	return newOfflineList(personal, groupNames, others)
 }
 
 func usersAndGroupsOfPolicy(groups []dbdata.Group, users []dbdata.User, policyID int) (groupNames, personal, others []string) {
@@ -64,7 +64,7 @@ func (s *Service) PolicyImpact(v *dbdata.Policy) int {
 	if !s.policyChangedForSessions(v) {
 		return 0
 	}
-	return s.countSessions(s.policyTargets(v.Id))
+	return s.countSessions(s.policyOfflineList(v.Id))
 }
 
 // 批量应用组策略并关闭受影响组会话
@@ -73,11 +73,11 @@ func (s *Service) ApplyGroupPolicy(ids []int, policyID int) (int, error) {
 	if err != nil {
 		return count, err
 	}
-	s.closeTargets(s.groupTargets(ids))
+	s.invalidateSessions(s.groupOfflineList(ids), dbdata.UserLogoutPolicy)
 	return count, nil
 }
 
-func (s *Service) groupTargets(ids []int) sessionTargets {
+func (s *Service) groupOfflineList(ids []int) offlineList {
 	names := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if g, err := s.groups.GetByID(id); err == nil {
@@ -94,12 +94,12 @@ func (s *Service) groupTargets(ids []int) sessionTargets {
 			}
 		}
 	}
-	return newSessionTargets(nil, names, personal)
+	return newOfflineList(nil, names, personal)
 }
 
 // 批量应用策略到组前预估将断开的连接数
 func (s *Service) ApplyGroupImpact(ids []int) int {
-	return s.countSessions(s.groupTargets(ids))
+	return s.countSessions(s.groupOfflineList(ids))
 }
 
 // 批量应用用户策略并关闭受影响用户会话
@@ -116,7 +116,7 @@ func (s *Service) ApplyUserPolicy(ids []int, policyID int) (int, error) {
 	for _, u := range users {
 		names = append(names, u.Username)
 	}
-	s.closeTargets(newSessionTargets(names, nil, nil))
+	s.invalidateSessions(newOfflineList(names, nil, nil), dbdata.UserLogoutPolicy)
 	return count, nil
 }
 
@@ -130,7 +130,7 @@ func (s *Service) ApplyUserImpact(ids []int) int {
 	for _, u := range users {
 		names = append(names, u.Username)
 	}
-	return s.countSessions(newSessionTargets(names, nil, nil))
+	return s.countSessions(newOfflineList(names, nil, nil))
 }
 
 // 策略字段变化会断开受影响的在线会话
@@ -198,11 +198,11 @@ func linkAclEqual(a, b []dbdata.GroupLinkAcl) bool {
 
 // 删除策略并关闭引用策略的在线会话
 func (s *Service) DeletePolicy(id int) error {
-	targets := s.policyTargets(id)
+	list := s.policyOfflineList(id)
 	if err := s.policies.Delete(id); err != nil {
 		return err
 	}
-	s.closeTargets(targets)
+	s.invalidateSessions(list, dbdata.UserLogoutPolicy)
 	return nil
 }
 
@@ -210,7 +210,7 @@ func (s *Service) DeletePolicy(id int) error {
 func (s *Service) ClearGroupPolicy(ids []int, policyID int) (int, error) {
 	count, err := s.groups.ClearPolicy(ids, policyID)
 	if err == nil && count > 0 {
-		s.closeTargets(s.policyTargets(policyID))
+		s.invalidateSessions(s.policyOfflineList(policyID), dbdata.UserLogoutPolicy)
 	}
 	return count, err
 }
@@ -219,7 +219,7 @@ func (s *Service) ClearGroupPolicy(ids []int, policyID int) (int, error) {
 func (s *Service) ClearUserPolicy(ids []int, policyID int) (int, error) {
 	count, err := s.users.ClearPolicy(ids, policyID)
 	if err == nil && count > 0 {
-		s.closeTargets(s.policyTargets(policyID))
+		s.invalidateSessions(s.policyOfflineList(policyID), dbdata.UserLogoutPolicy)
 	}
 	return count, err
 }

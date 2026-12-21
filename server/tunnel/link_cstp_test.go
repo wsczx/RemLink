@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/session"
 )
 
@@ -85,4 +86,33 @@ func TestPutPayloadZeroesBuffer(t *testing.T) {
 	if !bytes.Equal(pl2.Data, make([]byte, session.PayloadBufferSize)) {
 		t.Error("putPayload 后复用缓冲区未被清零，残留数据可能跨会话泄露")
 	}
+}
+
+func TestDisconnectFrame(t *testing.T) {
+	frame := disconnectFrame(session.DisconnectReasonInvalid)
+
+	assert.Len(t, frame, 9)
+	assert.Equal(t, byte('S'), frame[0])
+	assert.Equal(t, byte('T'), frame[1])
+	assert.Equal(t, byte('F'), frame[2])
+	assert.Equal(t, byte(1), frame[3])
+	assert.Equal(t, byte(0), frame[4])
+	assert.Equal(t, byte(1), frame[5], "载荷长度 1 字节")
+	assert.Equal(t, byte(session.PTypeDisconnect), frame[6], "DISCONNECT 类型")
+	assert.Equal(t, byte(0), frame[7])
+	assert.Equal(t, byte(session.DisconnectReasonInvalid), frame[8], "reason 字节")
+}
+
+func TestReconfigureFrame(t *testing.T) {
+	frame := reconfigureFrame()
+
+	assert.Len(t, frame, 8)
+	assert.Equal(t, byte('S'), frame[0])
+	assert.Equal(t, byte('T'), frame[1])
+	assert.Equal(t, byte('F'), frame[2])
+	assert.Equal(t, byte(1), frame[3])
+	assert.Equal(t, byte(0), frame[4])
+	assert.Equal(t, byte(0), frame[5], "无载荷")
+	assert.Equal(t, byte(session.PTypeReconfigure), frame[6], "RECONFIGURE 类型")
+	assert.Equal(t, byte(0), frame[7])
 }

@@ -42,12 +42,34 @@ const (
 	UserLogoutReconn  = 9
 	UserLogoutLink    = 10
 	UserLogoutTunErr  = 11
+	UserLogoutPolicy  = 12
+	UserLogoutGroup   = 13
+	UserLogoutUser    = 14
 )
 
 const (
 	UserConnected   = 2
 	UserIdleTimeout = 6
 )
+
+// 真下线原因才下发 DISCONNECT；重连/链路异常/客户端主动断开由对端自行处理
+func notifyDisconnect(code uint8) bool {
+	switch code {
+	case UserLogoutAdmin, UserLogoutExpire, UserLogoutQuota, UserLogoutTimeout, UserIdleTimeout,
+		UserLogoutPolicy, UserLogoutGroup, UserLogoutUser:
+		return true
+	}
+	return false
+}
+
+// 配置变更类下线：专属客户端可保留会话重连取新配置
+func isConfigChange(code uint8) bool {
+	switch code {
+	case UserLogoutPolicy, UserLogoutGroup, UserLogoutUser:
+		return true
+	}
+	return false
+}
 
 // 内部别名
 const (

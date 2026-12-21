@@ -58,9 +58,9 @@ func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged, 
 	if data.Status != 1 {
 		s.sessionManager.CloseUserSessions(data.Username, dbdata.UserLogoutAdmin)
 	}
-	// 组归属或个人策略变化会改变会话重连后的有效配置，统一走 closeTargets 重连
+	// 组归属或个人策略变化会改变会话的有效配置，统一失效在线会话
 	if groupsChanged || policyChanged {
-		s.closeTargets(newSessionTargets([]string{data.Username}, nil, nil))
+		s.invalidateSessions(newOfflineList([]string{data.Username}, nil, nil), dbdata.UserLogoutUser)
 	}
 	if pwdChanged || groupsChanged || data.Status != 1 {
 		s.revokeUserTokens([]string{data.Username}, "用户口令/状态变更吊销持久化失败:")
@@ -84,7 +84,7 @@ func (s *Service) UserImpact(data *dbdata.User) int {
 	if !userSessionFieldsChanged(old.Groups, old.PolicyId, data.Groups, data.PolicyId) {
 		return 0
 	}
-	return s.countSessions(newSessionTargets([]string{data.Username}, nil, nil))
+	return s.countSessions(newOfflineList([]string{data.Username}, nil, nil))
 }
 
 func userSessionFieldsChanged(oldGroups []string, oldPolicyID int, groups []string, policyID int) bool {

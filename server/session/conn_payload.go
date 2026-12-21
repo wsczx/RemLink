@@ -204,7 +204,7 @@ func (c *ConnSession) payloadOutDtls(dSess *DtlsSession, pl *Payload) bool {
 
 // 源 IP 必须是本会话分配地址，防止用户伪造其他 VPN 用户地址
 func (c *ConnSession) SourceIPAllowed(pl *Payload) bool {
-	if pl.LType != LTypeIPData || pl.PType != 0x00 || len(pl.Data) < 20 {
+	if pl.LType != LTypeIPData || pl.PType != PTypeData || len(pl.Data) < 20 {
 		return true
 	}
 	switch (pl.Data[0] & 0xF0) >> 4 {
@@ -589,7 +589,7 @@ func (c *ConnSession) sendDNSResponse(respPacket []byte) {
 		return
 	}
 	respPl.LType = LTypeIPData
-	respPl.PType = 0x00
+	respPl.PType = PTypeData
 	copy(respPl.Data, respPacket)
 	respPl.Data = respPl.Data[:len(respPacket)]
 
