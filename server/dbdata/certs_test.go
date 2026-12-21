@@ -430,3 +430,110 @@ func TestParseCertKeepsUploadedCertificate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "uploaded.example.com", cert.Leaf.Subject.CommonName)
 }
+
+func certRenewSetup(t *testing.T, prefix string) (string, string) {
+	req := require.New(t)
+	req.NoError(testDB(t).Certs.GenerateClientCA())
+	req.NoError(testDB(t).Certs.LoadClientCA())
+
+	pt := Policy{PolicyRules: session.PolicyRules{Name: prefix + "-policy", Status: 1, ClientDns: []ValData{{Val: "8.8.8.8"}}}}
+	req.NoError(testDB(t).Policies.SetPolicy(&pt))
+	group := prefix + "-group"
+	req.NoError(testDB(t).Groups.SetGroup(&Group{Name: group, Status: 1, PolicyId: pt.Id}))
+	username := prefix + "-user"
+	req.NoError(testDB(t).Users.SetUser(&User{Username: username, Groups: []string{group}, Status: 1}))
+	return username, group
+}
+
+func TestValidateClientCertNoOU(t *testing.T) {
+	base.Test()
+	req := require.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	username, _ := certRenewSetup(t, "noou")
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	req.NoError(err)
+	tpl := x509.Certificate{
+		SerialNumber: big.NewInt(99999),
+		Subject:      pkix.Name{CommonName: username},
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tpl, clientCACert, &key.PublicKey, clientCAKey)
+	req.NoError(err)
+	cert, err := x509.ParseCertificate(der)
+	req.NoError(err)
+
+	req.False(testDB(t).Certs.ValidateClientCert(cert, "device-1"))
+}
+
+func TestRenewClientCertKeepsState(t *testing.T) {
+	base.Test()
+	req := require.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	username, group := certRenewSetup(t, "renewkeep")
+	old, err := testDB(t).Certs.GenerateClientCert(username, group, true, 3)
+	req.NoError(err)
+	cert, err := parseCertFromPEM(old.Certificate)
+	req.NoError(err)
+	req.True(testDB(t).Certs.ValidateClientCert(cert, "device-A"))
+
+	renewed, err := testDB(t).Certs.RenewClientCert(username, group)
+	req.NoError(err)
+	req.Equal([]string{"device-A"}, renewed.DeviceId)
+
+	renewedCert, err := parseCertFromPEM(renewed.Certificate)
+	req.NoError(err)
+	req.WithinDuration(renewedCert.NotAfter, renewed.NotAfter, time.Second)
+}
+
+func TestRenewClientCertRestoresOnFailure(t *testing.T) {
+	base.Test()
+	req := require.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	username, group := certRenewSetup(t, "renewfail")
+	old, err := testDB(t).Certs.GenerateClientCert(username, group, false, 0)
+	req.NoError(err)
+
+	_, err = testDB(t).Certs.RenewClientCert(username, group, "invalid-csr")
+	req.Error(err)
+
+	restored, err := testDB(t).Certs.GetClientCert(username, group)
+	req.NoError(err)
+	req.Equal(old.Certificate, restored.Certificate)
+}
+
+func TestClientCARace(t *testing.T) {
+	base.Test()
+	req := require.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	req.NoError(testDB(t).Certs.GenerateClientCA())
+	req.NoError(testDB(t).Certs.LoadClientCA())
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			resetClientCA()
+			_ = testDB(t).Certs.LoadClientCA()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			_ = testDB(t).Certs.LoadClientCAPool()
+		}
+	}()
+	wg.Wait()
+}

@@ -405,7 +405,8 @@ func (st *Certs) GenerateClientCert(username, groupname string, deviceBindingEna
 		return nil, fmt.Errorf("用户 %s 已存在证书,所在组：%s，请先删除现有证书", username, groupname)
 	}
 
-	if err := st.LoadClientCA(); err != nil {
+	caCert, caKey, err := st.clientCA()
+	if err != nil {
 		return nil, fmt.Errorf("无法加载客户端 CA: %w", err)
 	}
 
@@ -460,7 +461,7 @@ func (st *Certs) GenerateClientCert(username, groupname string, deviceBindingEna
 	}
 
 	// 签发客户端证书
-	certDER, err := x509.CreateCertificate(rand.Reader, &template, clientCACert, publicKey, clientCAKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, &template, caCert, publicKey, caKey)
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +506,7 @@ func (st *Certs) BatchGenerateClientCert(usernames []string, groupname string, d
 }
 
 // 为指定用户续期客户端证书：保留原设备绑定/最大设备数等参数
-// 删除旧证书后以相同用户名与组重新签发（有效期顺延 1 年）
+// 删除旧证书后以相同用户名与组重新签发（有效期重新计算 1 年）
 // CSR 模式证书因不持有私钥，续期需由调用方重新上传 CSR（csrData 非空）
 func (st *Certs) RenewClientCert(username, groupname string, csrData ...string) (*ClientCertData, error) {
 	old, err := st.GetClientCert(username, groupname)
@@ -524,15 +525,15 @@ func (st *Certs) RenewClientCert(username, groupname string, csrData ...string) 
 	}
 	newCert, err := st.GenerateClientCert(username, groupname, old.DeviceBindingEnabled, old.MaxDevices, csrData...)
 	if err != nil {
+		old.Id = 0
+		if saveErr := st.Save(old); saveErr != nil {
+			return nil, fmt.Errorf("续期失败且恢复旧证书失败: %v, %w", err, saveErr)
+		}
 		return nil, err
 	}
-	newNotAfter := old.NotAfter.AddDate(0, 0, 365)
-	if newNotAfter.Before(time.Now()) {
-		newNotAfter = time.Now().AddDate(0, 0, 365)
-	}
-	newCert.NotAfter = newNotAfter
+	newCert.DeviceId = old.DeviceId
 	if err := st.Save(newCert); err != nil {
-		return nil, fmt.Errorf("更新续期后过期时间失败: %w", err)
+		return nil, fmt.Errorf("更新续期后证书信息失败: %w", err)
 	}
 	return newCert, nil
 }
@@ -553,7 +554,8 @@ func (st *Certs) GenerateClientP12FromDB(username, groupname, password string) (
 		return []byte(clientCert.Certificate), nil
 	}
 
-	if err := st.LoadClientCA(); err != nil {
+	caCert, _, err := st.clientCA()
+	if err != nil {
 		return nil, fmt.Errorf("无法加载客户端 CA: %w", err)
 	}
 
@@ -576,7 +578,7 @@ func (st *Certs) GenerateClientP12FromDB(username, groupname, password string) (
 		return nil, err
 	}
 	// 打包为 .p12 格式
-	p12Data, err := pkcs12.LegacyDES.Encode(key, cert, []*x509.Certificate{clientCACert}, password)
+	p12Data, err := pkcs12.LegacyDES.Encode(key, cert, []*x509.Certificate{caCert}, password)
 	if err != nil {
 		return nil, err
 	}
@@ -586,6 +588,12 @@ func (st *Certs) GenerateClientP12FromDB(username, groupname, password string) (
 
 // 验证客户端证书
 func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) bool {
+	if len(cert.Subject.OrganizationalUnit) == 0 {
+		base.Error("证书验证失败：证书缺少组织单位(OU)信息")
+		return false
+	}
+	ou := cert.Subject.OrganizationalUnit[0]
+
 	user := &User{
 		Username: cert.Subject.CommonName,
 	}
@@ -604,16 +612,10 @@ func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) boo
 		return false
 	}
 
-	if !slices.Contains(user.Groups, cert.Subject.OrganizationalUnit[0]) {
+	if !slices.Contains(user.Groups, ou) {
 		base.Error("证书验证失败：用户不在该组中:", user.Username)
 		return false
 	}
-
-	if len(cert.Subject.OrganizationalUnit) == 0 {
-		base.Error("证书验证失败：证书缺少组织单位(OU)信息")
-		return false
-	}
-	ou := cert.Subject.OrganizationalUnit[0]
 
 	clientCertData, err := st.GetClientCert(user.Username, ou)
 	if err != nil {
@@ -675,7 +677,7 @@ func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) boo
 			base.Error("证书验证失败：设备绑定失败:", err)
 			return false
 		} else {
-			base.Info("设备绑定成功", user.Username, "用户组:", cert.Subject.OrganizationalUnit[0], "设备ID:", deviceid)
+			base.Info("设备绑定成功", user.Username, "用户组:", ou, "设备ID:", deviceid)
 		}
 	}
 	return true
@@ -683,24 +685,33 @@ func (st *Certs) ValidateClientCert(cert *x509.Certificate, deviceid string) boo
 
 // 加载客户端 CA 证书池
 func (st *Certs) LoadClientCAPool() *x509.CertPool {
-	if err := st.LoadClientCA(); err != nil {
+	caCert, _, err := st.clientCA()
+	if err != nil {
 		return nil
 	}
 	caCertPool := x509.NewCertPool()
-	caCertPool.AddCert(clientCACert)
+	caCertPool.AddCert(caCert)
 	return caCertPool
 }
 
 // 加载客户端 CA 证书和私钥
 func (st *Certs) LoadClientCA() error {
+	_, _, err := st.clientCA()
+	return err
+}
+
+// 持锁返回 CA 快照，避免重置时读到 nil
+func (st *Certs) clientCA() (*x509.Certificate, *rsa.PrivateKey, error) {
 	caMu.Lock()
 	defer caMu.Unlock()
-	if caLoaded {
-		return caLoadErr
+	if !caLoaded {
+		caLoadErr = loadClientCAInternal(st.db.Settings)
+		caLoaded = true
 	}
-	caLoadErr = loadClientCAInternal(st.db.Settings)
-	caLoaded = true
-	return caLoadErr
+	if caLoadErr != nil {
+		return nil, nil, caLoadErr
+	}
+	return clientCACert, clientCAKey, nil
 }
 
 // 重置 CA 加载状态，允许重新加载
