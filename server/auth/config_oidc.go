@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -186,20 +187,16 @@ func (c *OIDCConfig) ParseBlockedUsers() []string {
 }
 
 func (c *OIDCConfig) CheckUserAllowed(username string, groups []string) (bool, string) {
-	for _, b := range c.ParseBlockedUsers() {
-		if b == username {
-			return false, fmt.Sprintf("用户 %s 在拒绝名单中", username)
-		}
+	if slices.Contains(c.ParseBlockedUsers(), username) {
+		return false, fmt.Sprintf("用户 %s 在拒绝名单中", username)
 	}
 	allowed := c.ParseAllowedGroups()
 	if len(allowed) == 0 {
 		return true, ""
 	}
 	for _, g := range allowed {
-		for _, ug := range groups {
-			if g == ug {
-				return true, ""
-			}
+		if slices.Contains(groups, g) {
+			return true, ""
 		}
 	}
 	return false, fmt.Sprintf("用户 %s 不在允许登录的组中", username)

@@ -183,15 +183,15 @@ func (a *App) Start(ctx context.Context) error {
 	a.services = services
 
 	c, err := cron.New(cron.Tables{
-		Certs:       a.db.Certs,
-		Groups:      a.db.Groups,
-		AdminLogs:   a.db.AdminLogs,
-		Audits:      a.db.Audits,
-		UserActLogs: a.db.UserActLogs,
-		Policies:    a.db.Policies,
-		Settings:    a.db.Settings,
-		Stats:       a.db.Stats,
-		UserCache:   webvpn.Users(),
+		Certs:        a.db.Certs,
+		Groups:       a.db.Groups,
+		AdminLogs:    a.db.AdminLogs,
+		Audits:       a.db.Audits,
+		UserActLogs:  a.db.UserActLogs,
+		Policies:     a.db.Policies,
+		Settings:     a.db.Settings,
+		Stats:        a.db.Stats,
+		UserResolver: webvpn.Users(),
 	})
 	if err != nil {
 		return rollback(err)

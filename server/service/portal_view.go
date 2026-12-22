@@ -187,14 +187,14 @@ func (s *Service) LoginByWebAuth(username, groupName, clientIP string) (*WebAuth
 		return nil, err
 	}
 	result := &WebAuthLogin{PortalToken: portalToken}
-	if base.GetCfg().WebVpnDomain == "" || s.webvpnGrants == nil {
+	if base.GetCfg().WebVpnDomain == "" || s.authSessions == nil {
 		return result, nil
 	}
 	portalJTI, err := s.tokenManager.JTI(portalToken)
 	if err != nil {
 		return result, nil
 	}
-	grant, err := s.webvpnGrants.IssueGrantToken(user, portalJTI, clientIP)
+	grant, err := s.authSessions.IssueGrantToken(user, portalJTI, clientIP)
 	if err != nil {
 		base.Warn("WebVPN 免登授权签发失败:", err)
 		return result, nil

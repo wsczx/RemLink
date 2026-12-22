@@ -51,8 +51,8 @@ func (s *Service) ApplyUserChange(data *dbdata.User, pwdChanged bool) error {
 }
 
 func (s *Service) applyUserChange(data *dbdata.User, pwdChanged, groupsChanged, policyChanged bool) error {
-	if s.userCache != nil {
-		s.userCache.Invalidate(data.Username)
+	if s.userResolver != nil {
+		s.userResolver.Invalidate(data.Username)
 	}
 	s.sessionManager.UpdateUserLimitTime(data.Username, data.LimitTime)
 	if data.Status != 1 {
@@ -93,8 +93,8 @@ func userSessionFieldsChanged(oldGroups []string, oldPolicyID int, groups []stri
 
 // 单个删除：WebVPN 吊销同步落库（失败记录不阻断），JWT 与在线会话同步联动
 func (s *Service) revokeUser(user *dbdata.User) error {
-	if s.userCache != nil {
-		s.userCache.Invalidate(user.Username)
+	if s.userResolver != nil {
+		s.userResolver.Invalidate(user.Username)
 	}
 	s.revokeUserTokens([]string{user.Username}, "用户删除成功但会话吊销持久化失败:")
 	s.sessionManager.CloseUserSessions(user.Username, dbdata.UserLogoutAdmin)
@@ -103,11 +103,11 @@ func (s *Service) revokeUser(user *dbdata.User) error {
 
 // 失效用户缓存
 func (s *Service) invalidateUserCache(usernames []string) {
-	if s.userCache == nil || len(usernames) == 0 {
+	if s.userResolver == nil || len(usernames) == 0 {
 		return
 	}
 	for _, username := range usernames {
-		s.userCache.Invalidate(username)
+		s.userResolver.Invalidate(username)
 	}
 }
 

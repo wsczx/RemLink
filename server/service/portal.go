@@ -140,8 +140,8 @@ func (s *Service) ProjectExternalUser(username, userType string, groups []string
 	if err := s.users.SetUser(user); err != nil {
 		return nil, err
 	}
-	if s.userCache != nil {
-		s.userCache.Invalidate(username)
+	if s.userResolver != nil {
+		s.userResolver.Invalidate(username)
 	}
 	return user, nil
 }
@@ -193,8 +193,8 @@ func (s *Service) ResolveSSOUser(username, ssoType, group string) (*dbdata.User,
 		if err := s.users.SetUser(user); err != nil {
 			return nil, err
 		}
-		if s.userCache != nil {
-			s.userCache.Invalidate(username)
+		if s.userResolver != nil {
+			s.userResolver.Invalidate(username)
 		}
 		if _, err := s.tokenManager.RevokeSubject(username); err != nil {
 			return nil, err

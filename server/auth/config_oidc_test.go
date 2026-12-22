@@ -366,12 +366,10 @@ func TestFetchJWKSCachedSingleflight(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, n)
 	for range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, err := fetchJWKSCached(context.Background(), uri)
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

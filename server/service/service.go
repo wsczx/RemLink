@@ -7,15 +7,8 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/session"
+	"github.com/wsczx/remlink/webvpn"
 )
-
-type UserCache interface {
-	Invalidate(username string)
-}
-
-type WebVPNGrants interface {
-	IssueGrantToken(user *dbdata.User, portalJTI, clientIP string) (string, error)
-}
 
 // 管理域编排
 type Service struct {
@@ -25,8 +18,8 @@ type Service struct {
 	groups         *dbdata.Groups
 	users          *dbdata.Users
 	webVPNManager  *dbdata.WebVpn
-	userCache      UserCache
-	webvpnGrants   WebVPNGrants
+	userResolver   *webvpn.UserResolver
+	authSessions   *webvpn.AuthSessions
 	settings       *dbdata.Settings
 	policies       *dbdata.Policies
 	providers      *dbdata.Providers
@@ -41,7 +34,7 @@ type Tables struct {
 	Providers *dbdata.Providers
 }
 
-func New(authService *auth.Service, tables Tables, sessionManager *session.SessionManager, tokenManager *jwt.TokenManager, userCache UserCache, webvpnGrants WebVPNGrants) *Service {
+func New(authService *auth.Service, tables Tables, sessionManager *session.SessionManager, tokenManager *jwt.TokenManager, userResolver *webvpn.UserResolver, authSessions *webvpn.AuthSessions) *Service {
 	if tables.Groups == nil || tables.Users == nil || tables.WebVpn == nil ||
 		tables.Settings == nil || tables.Policies == nil || tables.Providers == nil {
 		base.Fail("service tables unbound")
@@ -49,8 +42,8 @@ func New(authService *auth.Service, tables Tables, sessionManager *session.Sessi
 	return &Service{
 		authService:    authService,
 		tokenManager:   tokenManager,
-		userCache:      userCache,
-		webvpnGrants:   webvpnGrants,
+		userResolver:   userResolver,
+		authSessions:   authSessions,
 		sessionManager: sessionManager,
 		groups:         tables.Groups,
 		users:          tables.Users,

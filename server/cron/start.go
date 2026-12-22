@@ -8,22 +8,19 @@ import (
 	"github.com/go-co-op/gocron/v2"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/webvpn"
 )
 
-type UserCache interface {
-	Invalidate(username string)
-}
-
 type Tables struct {
-	Certs       *dbdata.Certs
-	Groups      *dbdata.Groups
-	AdminLogs   *dbdata.AdminLogs
-	Audits      *dbdata.Audits
-	UserActLogs *dbdata.UserActLogs
-	Policies    *dbdata.Policies
-	Settings    *dbdata.Settings
-	Stats       *dbdata.Stats
-	UserCache   UserCache
+	Certs        *dbdata.Certs
+	Groups       *dbdata.Groups
+	AdminLogs    *dbdata.AdminLogs
+	Audits       *dbdata.Audits
+	UserActLogs  *dbdata.UserActLogs
+	Policies     *dbdata.Policies
+	Settings     *dbdata.Settings
+	Stats        *dbdata.Stats
+	UserResolver *webvpn.UserResolver
 }
 
 type Cron struct {
@@ -42,8 +39,8 @@ func New(tables Tables) (*Cron, error) {
 func (c *Cron) syncUsers(sync func() []string) func() {
 	return func() {
 		for _, username := range sync() {
-			if c.tables.UserCache != nil {
-				c.tables.UserCache.Invalidate(username)
+			if c.tables.UserResolver != nil {
+				c.tables.UserResolver.Invalidate(username)
 			}
 		}
 	}

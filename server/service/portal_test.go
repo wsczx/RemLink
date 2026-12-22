@@ -11,6 +11,7 @@ import (
 	"github.com/wsczx/remlink/dbtest"
 	"github.com/wsczx/remlink/pkg/jwt"
 	"github.com/wsczx/remlink/session"
+	"github.com/wsczx/remlink/webvpn"
 )
 
 func TestLoadPortalUser(t *testing.T) {
@@ -275,17 +276,6 @@ func TestPreparePortalLoginPropagatesStateError(t *testing.T) {
 	ast.EqualError(err, "用户已过期")
 }
 
-type testGrantIssuer struct {
-	user   *dbdata.User
-	portal string
-	client string
-}
-
-func (g *testGrantIssuer) IssueGrantToken(user *dbdata.User, portalJTI, clientIP string) (string, error) {
-	g.user, g.portal, g.client = user, portalJTI, clientIP
-	return "grant-token", nil
-}
-
 func TestLoginByWebAuthOrchestration(t *testing.T) {
 	setupServiceTest(t)
 	ast := assert.New(t)
@@ -294,21 +284,27 @@ func TestLoginByWebAuthOrchestration(t *testing.T) {
 	user := &dbdata.User{Username: "webauth-user", Status: 1, Type: "local", Groups: []string{group}}
 	ast.NoError(dbtest.DB(t).Users.SetUser(user))
 
-	grants := &testGrantIssuer{}
+	tokens := jwt.NewTokenManager(nil)
+	resolver := webvpn.NewUserResolver(dbtest.DB(t).Users)
 	svc := &Service{
-		tokenManager: jwt.NewTokenManager(nil),
+		tokenManager: tokens,
 		users:        dbdata.NewUsers(dbtest.DB(t)),
-		webvpnGrants: grants,
+		authSessions: webvpn.NewAuthSessions(tokens, resolver),
 	}
 
 	base.UpdateCfg(func(cfg *base.ServerConfig) { cfg.WebVpnDomain = "vpn.example.com" })
 	result, err := svc.LoginByWebAuth("webauth-user", group, "1.2.3.4")
 	ast.NoError(err)
 	ast.NotEmpty(result.PortalToken)
-	ast.Equal("grant-token", result.WebVPNGrant)
-	ast.Equal("webauth-user", grants.user.Username)
-	ast.Equal("1.2.3.4", grants.client)
-	ast.NotEmpty(grants.portal)
+	ast.NotEmpty(result.WebVPNGrant)
+
+	grantData, err := tokens.Get(result.WebVPNGrant)
+	ast.NoError(err)
+	ast.Equal("webauth-user", grantData["webvpn_grant_user"])
+	ast.Equal("1.2.3.4", grantData["webvpn_grant_ip"])
+	portalJTI, err := svc.tokenManager.JTI(result.PortalToken)
+	ast.NoError(err)
+	ast.Equal(portalJTI, grantData["webvpn_grant_jti"])
 
 	portalData, err := svc.tokenManager.Get(result.PortalToken)
 	ast.NoError(err)
