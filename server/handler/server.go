@@ -31,11 +31,13 @@ func startTls(services Services) (*http.Server, error) {
 
 	tlscert, _, err := dbdata.ParseCert(services.DB.Settings)
 	if err != nil {
-		return nil, fmt.Errorf("证书加载失败: %w", err)
+		// 不覆盖数据库证书，SNI 表为空时回退临时自签
+		base.Error("主证书加载失败，使用临时自签证书:", err)
+	} else {
+		// 主证书设为 default 并登记 SHA1 指纹
+		// IP 直连无 SNI，依赖 default 返回主证书（其 SAN 含本机 IP）；认证 XML 的 server-cert-hash 依赖该指纹
+		services.DB.Certs.LoadCertificate(tlscert)
 	}
-	// 主证书设为 default 并登记 SHA1 指纹
-	// IP 直连无 SNI，依赖 default 返回主证书（其 SAN 含本机 IP）；认证 XML 的 server-cert-hash 依赖该指纹
-	services.DB.Certs.LoadCertificate(tlscert)
 	// WebVPN 泛域名证书追加到 SAN 表，与主证书并存
 	if wildCert, _, werr := dbdata.ParseCertWild(services.DB.Settings); werr == nil && wildCert != nil {
 		services.DB.Certs.LoadCertificates([]*tls.Certificate{wildCert})

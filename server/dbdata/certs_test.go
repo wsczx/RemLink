@@ -432,6 +432,42 @@ func TestParseCertKeepsUploadedCertificate(t *testing.T) {
 	require.Equal(t, "uploaded.example.com", cert.Leaf.Subject.CommonName)
 }
 
+func TestParseCertKeepsBrokenCertificate(t *testing.T) {
+	preIpData(t)
+	defer closeIpdata()
+
+	settings := testDB(t).Settings
+	// 证书与私钥不匹配，不得被自签覆盖
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	template := x509.Certificate{
+		SerialNumber:          big.NewInt(4243),
+		Subject:               pkix.Name{CommonName: "broken.example.com"},
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"broken.example.com"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	require.NoError(t, err)
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	wrongKeyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(otherKey)}))
+	require.NoError(t, settings.SaveTLSCert(certPEM, wrongKeyPEM))
+
+	_, _, err = ParseCert(settings)
+	require.Error(t, err)
+
+	// 原始证书未被覆盖
+	got := &SettingTLSCert{}
+	require.NoError(t, settings.Get(got))
+	require.Equal(t, certPEM, got.CertContent)
+	require.Equal(t, wrongKeyPEM, got.CertKeyContent.String())
+}
+
 func certRenewSetup(t *testing.T, prefix string) (string, string) {
 	req := require.New(t)
 	req.NoError(testDB(t).Certs.GenerateClientCA())

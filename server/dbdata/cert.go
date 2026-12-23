@@ -330,6 +330,10 @@ func (c *LeGoClient) SaveCert(wild bool) error {
 func ParseCert(settings *Settings) (*tls.Certificate, *time.Time, error) {
 	cert, err := tryLoadCert(settings)
 	if err != nil {
+		// 仅首次安装生成默认自签；已有证书加载失败不覆盖
+		if !utils.CheckErrNotFound(err) {
+			return nil, nil, fmt.Errorf("已配置证书加载失败（数据库证书未改动）: %w", err)
+		}
 		if e := PrivateCert(settings); e != nil {
 			return nil, nil, e
 		}
