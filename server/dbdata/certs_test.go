@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
 )
 
@@ -509,6 +510,35 @@ func TestRenewClientCertRestoresOnFailure(t *testing.T) {
 	restored, err := testDB(t).Certs.GetClientCert(username, group)
 	req.NoError(err)
 	req.Equal(old.Certificate, restored.Certificate)
+}
+
+func TestDeleteClientCertWhenEncrypted(t *testing.T) {
+	base.Test()
+	req := require.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	username, group := certRenewSetup(t, "delenc")
+	_, err := testDB(t).Certs.GenerateClientCert(username, group, false, 0)
+	req.NoError(err)
+
+	// 模拟已有明文数据后开启加密并批量迁移
+	dir := t.TempDir()
+	t.Setenv("REMLINK_ENCRYPTION_KEY_DIR", dir)
+	t.Cleanup(func() {
+		_ = security.DeleteKey()
+		security.SetDir(".")
+	})
+	req.NoError(security.GenerateKey())
+	_, err = testDB(t).Secrets.EnableEncryption()
+	req.NoError(err)
+
+	cert, err := testDB(t).Certs.GetClientCert(username, group)
+	req.NoError(err)
+	req.NoError(testDB(t).Certs.Delete(cert))
+
+	_, err = testDB(t).Certs.GetClientCert(username, group)
+	req.Error(err, "加密开启后删除证书应真正移除记录")
 }
 
 func TestClientCARace(t *testing.T) {

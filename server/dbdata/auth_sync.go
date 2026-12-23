@@ -185,7 +185,7 @@ func removeAbsentUsers(users *Users, g *Group, userType, sourceName string,
 		u.Groups = slices.Delete(u.Groups, groupIndex, groupIndex+1)
 
 		if len(u.Groups) == 0 {
-			if err := users.engine().Delete(u); err != nil {
+			if _, err := users.sql().ID(u.Id).Delete(&User{}); err != nil {
 				errs = append(errs, fmt.Errorf("删除用户 %s: %w", u.Username, err))
 				continue
 			}

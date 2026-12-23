@@ -158,7 +158,8 @@ func (st *Certs) Delete(c *ClientCertData) error {
 	c.certMux.Lock()
 	defer c.certMux.Unlock()
 
-	return st.engine().Delete(c)
+	_, err := st.sql().ID(c.Id).Delete(&ClientCertData{})
+	return err
 }
 
 // 切换证书状态
