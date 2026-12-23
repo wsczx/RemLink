@@ -39,6 +39,15 @@ func TestRespError(t *testing.T) {
 	assert.Equal(res.Msg, "err-msg")
 }
 
+func TestRespErrorEmptyMsgFallback(t *testing.T) {
+	w := httptest.NewRecorder()
+	RespError(w, 10)
+	body, _ := io.ReadAll(w.Body)
+	res := Resp{}
+	require.NoError(t, json.Unmarshal(body, &res))
+	assert.NotEmpty(t, res.Msg)
+}
+
 func TestListHandlersWriteSingleJSON(t *testing.T) {
 	dbtest.SetupDB(t)
 

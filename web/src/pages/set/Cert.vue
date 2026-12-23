@@ -726,7 +726,7 @@ export default {
           const ct = response.headers['content-type'];
           if (ct && ct.includes('application/json')) {
             const reader = new FileReader();
-            reader.onload = () => { try { this.$message.error(JSON.parse(reader.result).msg); } catch (e) { /* ignore */ } };
+            reader.onload = () => { let msg = '下载失败'; try { msg = JSON.parse(reader.result).msg || msg; } catch (e) { /* ignore */ } this.$message.error(msg); };
             reader.readAsText(response.data);
             return;
           }

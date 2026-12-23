@@ -531,7 +531,7 @@ func recoverHttp(next http.Handler) http.Handler {
 			if err := recover(); err != nil {
 				stack := debug.Stack()
 				base.Error(err, string(stack))
-				RespError(w, 500, "Internal Server Error")
+				RespError(w, 500, "服务器内部错误，请查看日志")
 			}
 		}()
 		next.ServeHTTP(w, r)

@@ -333,7 +333,7 @@ export default {
           this.$message.success('当前已是最新版本');
         }
       }).catch((error) => {
-        const msg = error.response && error.response.data ? error.response.data.msg : '检查更新失败';
+        const msg = (error.response && error.response.data && error.response.data.msg) || '检查更新失败';
         this.$message.error(msg);
       }).finally(() => {
         this.checkingUpdate = false;

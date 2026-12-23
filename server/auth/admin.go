@@ -59,6 +59,9 @@ func VerifyAdminOTP(otpCode string) error {
 	if cfg.AdminOtp == "" {
 		return nil // 未启用 OTP，直接通过
 	}
+	if err := base.ValidateOTPSecret(cfg.AdminOtp); err != nil {
+		return fmt.Errorf("管理员 OTP 密钥异常: %w", err)
+	}
 
 	// 重放防护：同一 OTP 码只能使用一次
 	adminOtpUsedMu.Lock()

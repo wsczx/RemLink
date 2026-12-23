@@ -30,6 +30,9 @@ func respHttp(w http.ResponseWriter, respCode int, data any, errS ...any) {
 		if len(errS) > 0 {
 			resp.Msg += fmt.Sprint(errS...)
 		}
+		if resp.Msg == "" {
+			resp.Msg = "操作失败，请稍后重试"
+		}
 	}
 
 	b, err := json.Marshal(resp)
