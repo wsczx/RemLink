@@ -216,6 +216,13 @@ func (a *Api) SetSoftEdit(w http.ResponseWriter, r *http.Request) {
 		RespError(w, RespParamErr, "敏感配置未修改")
 		return
 	}
+	// 避免写入非法 JWT 密钥导致服务无法启动
+	if req.Name == "jwt_secret" {
+		if err := base.ValidateJwtSecret(fmt.Sprint(req.Data)); err != nil {
+			RespError(w, RespParamErr, err)
+			return
+		}
+	}
 
 	// FakeDNS 只能通过命令行开启，前端仅允许关闭
 	if req.Name == "show_fakedns" {

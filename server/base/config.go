@@ -518,8 +518,7 @@ func ValidateConfigMetas() {
 
 }
 
-func ValidateJwtSecret() error {
-	secret := GetCfg().JwtSecret
+func ValidateJwtSecret(secret string) error {
 	if len(secret) < 32 {
 		return fmt.Errorf("JWT 密钥长度不足，至少需要 32 字节，当前 %d 字节", len(secret))
 	}

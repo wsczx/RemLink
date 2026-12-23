@@ -76,7 +76,7 @@ func (a *App) OpenStore() error {
 }
 
 func (a *App) Start(ctx context.Context) error {
-	if err := base.ValidateJwtSecret(); err != nil {
+	if err := base.ValidateJwtSecret(base.GetCfg().JwtSecret); err != nil {
 		return err
 	}
 	a.mu.Lock()
