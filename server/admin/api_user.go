@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,8 +182,7 @@ func (a *Api) userOtpQr(uid int, b64 bool) (string, error) {
 		return "", err
 	}
 
-	issuer := url.QueryEscape(base.GetCfg().Issuer)
-	qrstr := fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s", issuer, user.Email, issuer, user.OtpSecret)
+	qrstr := base.OTPAuthURI(base.GetCfg().Issuer, user.Email, user.OtpSecret.String())
 	qr, _ := qrcode.New(qrstr, qrcode.High)
 
 	if b64 {

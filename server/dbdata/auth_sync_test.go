@@ -264,7 +264,8 @@ func TestSetUserKeepsOtpSecretWhenBlank(t *testing.T) {
 	g := &Group{Name: "otp-keep-group"}
 	assert.NoError(testDB(t).Groups.Insert(g))
 
-	u := &User{Username: "otp-keep-user", Groups: []string{g.Name}, OtpSecret: "old-secret"}
+	const oldSecret = "OLDSECRETJBSWY3DP"
+	u := &User{Username: "otp-keep-user", Groups: []string{g.Name}, OtpSecret: security.EncryptedString(oldSecret)}
 	assert.NoError(testDB(t).Users.SetUser(u))
 	assert.NotEmpty(u.Id)
 
@@ -273,5 +274,5 @@ func TestSetUserKeepsOtpSecretWhenBlank(t *testing.T) {
 
 	got, err := testDB(t).Users.GetByID(u.Id)
 	assert.NoError(err)
-	assert.Equal("old-secret", got.OtpSecret.String())
+	assert.Equal(oldSecret, got.OtpSecret.String())
 }

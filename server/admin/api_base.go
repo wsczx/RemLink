@@ -388,9 +388,7 @@ func (a *Api) AdminOtpDisable(w http.ResponseWriter, r *http.Request) {
 
 // 生成管理员 OTP 二维码的 base64 编码
 func generateAdminOTPQrBase64(issuer, adminUser, secret string) (string, error) {
-	issuerEscaped := url.QueryEscape(issuer)
-	qrstr := fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s",
-		issuerEscaped, adminUser, issuerEscaped, secret)
+	qrstr := base.OTPAuthURI(issuer, adminUser, secret)
 	qr, err := qrcode.New(qrstr, qrcode.High)
 	if err != nil {
 		return "", err

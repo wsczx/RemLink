@@ -19,6 +19,7 @@ type ipOtpWindow struct {
 
 type OTPLimiter interface {
 	SendAllowed(username, remoteAddr string) (allowed bool, waitSeconds int)
+	Reset(username string)
 }
 
 type otpLimiterImpl struct {
@@ -51,6 +52,13 @@ func (l *otpLimiterImpl) SendAllowed(username, remoteAddr string) (bool, int) {
 	return true, 0
 }
 
+// 发送失败时释放该用户的冷却窗口，允许立即重试
+func (l *otpLimiterImpl) Reset(username string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.next, username)
+}
+
 // 限流状态进程级共享：同一用户/IP 的发送频率不按认证器实例隔离
 var defaultLimiter = &otpLimiterImpl{
 	next:  make(map[string]time.Time),
@@ -76,6 +84,10 @@ func newOTPChecker() *otpCheckerImpl {
 var defaultChecker = newOTPChecker()
 
 func (c *otpCheckerImpl) CheckOtp(name, otp, secret string) bool {
+	if err := base.ValidateOTPSecret(secret); err != nil {
+		base.Warn("OTP 密钥非法，校验失败:", name, err)
+		return false
+	}
 	key := fmt.Sprintf("%s:%s", name, otp)
 
 	c.mu.Lock()
@@ -164,29 +176,19 @@ func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
 		return StepFail, fmt.Errorf("用户 %s 未启用 OTP 动态验证，请联系管理员", ctx.Conn.Username)
 	}
 
-	otp := ctx.OTP
-	// 独立窗口模式
 	code := ""
-	sent := false
-	if otp != nil {
-		code = otp.Code
-		sent = otp.Sent
+	if ctx.OTP != nil {
+		code = ctx.OTP.Code
 	}
 	base.Debug("OTP独立窗口模式: user=", ctx.Conn.Username, "code_len=", len(code), "send_otp=", base.GetCfg().SendOtp)
 	if code == "" {
-		if base.GetCfg().SendOtp && !sent {
-			if ok, wait := a.limiter.SendAllowed(ctx.Conn.Username, ctx.Conn.RemoteAddr); !ok {
-				if wait > 0 {
-					base.Warn("OTP验证码发送过于频繁，用户:", ctx.Conn.Username, "需等待", wait, "秒")
-				} else {
-					base.Warn("OTP验证码发送被来源IP限流，用户:", ctx.Conn.Username)
-				}
-			} else {
-				base.Info("OTP首次请求，发送验证码到:", ctx.Conn.Username)
+		if base.GetCfg().SendOtp {
+			if ok, _ := a.limiter.SendAllowed(ctx.Conn.Username, ctx.Conn.RemoteAddr); ok {
 				if err := a.sender.SendOTP(ub); err != nil {
+					a.limiter.Reset(ctx.Conn.Username)
 					base.Error("发送 OTP 失败:", err)
 				} else {
-					ctx.GetOTP().Sent = true
+					base.Info("已发送 OTP 验证码到:", ctx.Conn.Username)
 				}
 			}
 		}
@@ -225,6 +227,9 @@ func (defaultOTPSender) SendOTP(info *UserInfo) error {
 	otpSecret, phone, email := info.OTPKey, info.Phone, info.Email
 	if otpSecret == "" {
 		return fmt.Errorf("用户未启用 OTP")
+	}
+	if err := base.ValidateOTPSecret(otpSecret); err != nil {
+		return err
 	}
 	otp := gotp.NewDefaultTOTP(otpSecret).Now()
 	switch base.GetCfg().SendOtpType {

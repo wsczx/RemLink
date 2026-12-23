@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -143,8 +142,7 @@ func (p *PortalService) RevealOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func generateOTPQR(email, secret string) (string, error) {
-	issuer := url.QueryEscape(base.GetCfg().Issuer)
-	qrstr := fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s", issuer, email, issuer, secret)
+	qrstr := base.OTPAuthURI(base.GetCfg().Issuer, email, secret)
 	qr, err := qrcode.New(qrstr, qrcode.High)
 	if err != nil {
 		return "", err

@@ -23,7 +23,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 		Type:      "local",
 		Groups:    []string{"default"},
 		PinCode:   "secret123",
-		OtpSecret: "OLDSECRET",
+		OtpSecret: "OLDSECRETJBSWY3DP",
 		Status:    1,
 	}
 	ast.NoError(dbtest.Engine(t).
@@ -51,7 +51,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 	ast.NoError(dbtest.Engine(t).Get("Id", created.Id, &got))
 	ast.Equal("newnick", got.Nickname)
 	ast.Equal(int64(1000), got.TrafficUsed, "编辑不应清零流量计数(TrafficUsed)")
-	ast.Equal("OLDSECRET", got.OtpSecret.String(), "编辑不应重生成 OTP 密钥(OtpSecret)")
+	ast.Equal("OLDSECRETJBSWY3DP", got.OtpSecret.String(), "编辑不应重生成 OTP 密钥(OtpSecret)")
 }
 
 // 显式传入 OtpSecret 时应被采用
@@ -61,15 +61,15 @@ func TestSetUser_ExplicitOtpSecretApplied(t *testing.T) {
 	ast.NoError(dbtest.DB(t).Policies.SetPolicy(&dbdata.Policy{PolicyRules: session.PolicyRules{Name: "test-policy", Status: 1, ClientDns: []dbdata.ValData{{Val: "8.8.8.8"}}}}))
 	ast.NoError(dbtest.DB(t).Groups.SetGroup(&dbdata.Group{Name: "default", Status: 1, PolicyId: 1}))
 
-	u := &dbdata.User{Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "secret123", OtpSecret: "OLD", Status: 1}
+	u := &dbdata.User{Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "secret123", OtpSecret: "OLDSECRETJBSWY3DP", Status: 1}
 	ast.NoError(dbtest.Engine(t).Insert(u))
 	var created dbdata.User
 	ast.NoError(dbtest.Engine(t).Get("Username", "rotate", &created))
 
-	edit := &dbdata.User{Id: created.Id, Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "newpwd", OtpSecret: "NEWSECRET"}
+	edit := &dbdata.User{Id: created.Id, Username: "rotate", Type: "local", Groups: []string{"default"}, PinCode: "newpwd", OtpSecret: "NEWSECRETJBSWY3DP"}
 	ast.NoError(dbtest.DB(t).Users.SetUser(edit))
 
 	var got dbdata.User
 	ast.NoError(dbtest.Engine(t).Get("Id", created.Id, &got))
-	ast.Equal("NEWSECRET", got.OtpSecret.String(), "显式传入的 OTP 密钥应被采用")
+	ast.Equal("NEWSECRETJBSWY3DP", got.OtpSecret.String(), "显式传入的 OTP 密钥应被采用")
 }

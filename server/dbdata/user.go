@@ -77,8 +77,12 @@ func (st *Users) SetUser(v *User) error {
 	}
 	v.PinCode = planPass
 
-	if v.Id == 0 && v.OtpSecret == "" {
-		v.OtpSecret = security.EncryptedString(gotp.RandomSecret(32))
+	if v.OtpSecret == "" {
+		if v.Id == 0 {
+			v.OtpSecret = security.EncryptedString(gotp.RandomSecret(32))
+		}
+	} else if err := base.ValidateOTPSecret(v.OtpSecret.String()); err != nil {
+		return err
 	}
 
 	ng := []string{}

@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/xlzd/gotp"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -106,6 +108,12 @@ func (a *Api) uploadUser(file string) error {
 		status := int8(statusVal)
 		sendmail, _ := strconv.ParseBool(row[10])
 		changePwd, _ := strconv.ParseBool(row[11])
+		otpSecret := row[6]
+		if otpSecret == "" {
+			otpSecret = gotp.RandomSecret(32)
+		} else if err := base.ValidateOTPSecret(otpSecret); err != nil {
+			return fmt.Errorf("第%d行 OTP 密钥无效: %w", index, err)
+		}
 		user := &dbdata.User{
 			Id:         id,
 			Type:       "local",
@@ -114,7 +122,7 @@ func (a *Api) uploadUser(file string) error {
 			Email:      row[3],
 			PinCode:    row[4],
 			LimitTime:  &limittime,
-			OtpSecret:  security.EncryptedString(row[6]),
+			OtpSecret:  security.EncryptedString(otpSecret),
 			DisableOtp: disableOtp,
 			Groups:     group,
 			Status:     status,

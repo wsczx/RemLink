@@ -27,7 +27,7 @@ func TestCommandFlags(t *testing.T) {
 }
 
 func TestOTPAuthURI(t *testing.T) {
-	want := "otpauth://totp/remlink_admin:admin@remlink?issuer=remlink_admin&secret=abc"
+	want := "otpauth://totp/remlink_admin:admin@remlink?algorithm=SHA1&digits=6&issuer=remlink_admin&period=30&secret=abc"
 	if uri := otpAuthURI("abc"); uri != want {
 		t.Fatalf("otpauth URI = %q, want %q", uri, want)
 	}

@@ -151,7 +151,7 @@ func (c *Command) initToolCmd() *cobra.Command {
 }
 
 func otpAuthURI(secret string) string {
-	return fmt.Sprintf("otpauth://totp/%s:%s?issuer=%s&secret=%s", "remlink_admin", "admin@remlink", "remlink_admin", secret)
+	return OTPAuthURI("remlink_admin", "admin@remlink", secret)
 }
 
 func (c *Command) printVersion() {

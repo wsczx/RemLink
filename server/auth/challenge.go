@@ -3,7 +3,6 @@ package auth
 // 保存 OTP 步骤状态
 type OTPState struct {
 	Code string // OTP动态码
-	Sent bool   // 是否已发送过 OTP（防重复发送）
 }
 
 // 保存短信验证状态

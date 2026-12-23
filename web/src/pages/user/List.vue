@@ -239,8 +239,11 @@
             <div class="otp-row">
               <el-switch v-model="ruleForm.disable_otp" :active-value="false" :inactive-value="true"
                 active-color="#13ce66" inactive-color="#909399" />
-              <el-input v-if="!ruleForm.disable_otp" v-model="ruleForm.otp_secret" placeholder="留空由系统自动生成" size="small"
+              <el-input v-if="!ruleForm.disable_otp" v-model="ruleForm.otp_secret" placeholder="留空新建时自动生成，可手填 Base32 或随机生成" size="small"
                 class="otp-secret-input" />
+              <el-tooltip v-if="!ruleForm.disable_otp" content="生成新密钥，保存后该用户需重新绑定验证器" placement="top">
+                <el-button size="small" @click="generateOTPSecret">随机生成</el-button>
+              </el-tooltip>
               <el-tooltip content="开启后使用密码+动态码双因素认证；关闭后该用户会跳过 OTP，即使所在组要求 OTP" placement="top">
                 <i class="el-icon-question help-icon"></i>
               </el-tooltip>
@@ -688,6 +691,23 @@ export default {
       }).catch(() => {
         confirm('无法预估在线影响，是否继续保存？');
       });
+    },
+    generateOTPSecret() {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      let bits = 0, value = 0, secret = '';
+      for (const b of bytes) {
+        value = (value << 8) | b;
+        bits += 8;
+        while (bits >= 5) {
+          secret += alphabet[(value >>> (bits - 5)) & 31];
+          bits -= 5;
+        }
+        value &= (1 << bits) - 1;
+      }
+      if (bits > 0) secret += alphabet[(value << (5 - bits)) & 31];
+      this.ruleForm.otp_secret = secret;
     },
     submitForm(formName) {
       this.$refs[formName].validate((valid) => {

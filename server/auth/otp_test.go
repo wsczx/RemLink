@@ -18,6 +18,8 @@ func (m *mockOTPLimiter) SendAllowed(username, remoteAddr string) (bool, int) {
 	return m.allowed, m.wait
 }
 
+func (m *mockOTPLimiter) Reset(username string) {}
+
 type mockOTPChecker struct {
 	result bool
 }
@@ -38,6 +40,10 @@ func TestOTPLimiter_SendAllowed(t *testing.T) {
 	ok2, wait2 := l.SendAllowed("alice", "127.0.0.1")
 	assert.False(t, ok2)
 	assert.Greater(t, wait2, 0)
+	// 释放冷却窗口后应立即允许重试
+	l.Reset("alice")
+	ok3, _ := l.SendAllowed("alice", "127.0.0.1")
+	assert.True(t, ok3)
 }
 
 func TestOTPLimiter_IPWindow(t *testing.T) {
