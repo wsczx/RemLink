@@ -18,7 +18,7 @@ func newLocalTestData() *Data {
 		panic(err)
 	}
 	return &Data{
-		Users: &fakeUsers{users: map[string]LoginUser{
+		Users: &fakeUsers{users: map[string]UserInfo{
 			"alice": {
 				Username:     "alice",
 				Status:       1,

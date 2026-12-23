@@ -10,13 +10,13 @@ import (
 
 // 内存用户查询
 type fakeUsers struct {
-	users map[string]LoginUser
+	users map[string]UserInfo
 }
 
-func (f *fakeUsers) LoginUser(name string) (LoginUser, error) {
+func (f *fakeUsers) LoginUser(name string) (UserInfo, error) {
 	u, ok := f.users[name]
 	if !ok {
-		return LoginUser{}, utils.ErrNotFound
+		return UserInfo{}, utils.ErrNotFound
 	}
 	return u, nil
 }
@@ -78,7 +78,7 @@ func (f *fakeCertificates) Trusted(cert *x509.Certificate, deviceID string) bool
 
 func buildData(users *fakeUsers, groups *fakeGroups, providers *fakeProviders, certs *fakeCertificates) *Data {
 	if users == nil {
-		users = &fakeUsers{users: map[string]LoginUser{}}
+		users = &fakeUsers{users: map[string]UserInfo{}}
 	}
 	if groups == nil {
 		groups = &fakeGroups{profiles: map[string]json.RawMessage{}, enabled: map[string]bool{}}

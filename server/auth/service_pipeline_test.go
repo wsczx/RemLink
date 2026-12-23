@@ -75,7 +75,7 @@ func TestServiceAuthenticate_PendingReturnsToken(t *testing.T) {
 	})
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"pending-group": json.RawMessage(`{"step":[{"type":"test_pending_group"}]}`)},
 	))
 
@@ -94,7 +94,7 @@ func TestServiceResume_ContinuesFromBreakpoint(t *testing.T) {
 	registerTestAuthenticator("step_c", func() Authenticator { return &orderAuth{name: "step_c", order: &order} })
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"multi-group": json.RawMessage(`{"step":[{"type":"step_a"},{"type":"step_b"},{"type":"step_c"}]}`)},
 	))
 
@@ -116,7 +116,7 @@ func TestServiceResume_ChallengeRetry(t *testing.T) {
 	})
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"retry-group": json.RawMessage(`{"step":[{"type":"retry_a"}]}`)},
 	))
 
@@ -137,7 +137,7 @@ func TestServiceResume_CodeRoutedByChallengeStep(t *testing.T) {
 	})
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"otp-group": json.RawMessage(`{"step":[{"type":"route_otp"}]}`)},
 	))
 
@@ -157,7 +157,7 @@ func TestServiceResume_UniversalCode(t *testing.T) {
 	})
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"uni-group": json.RawMessage(`{"step":[{"type":"uni_otp"}]}`)},
 	))
 
@@ -175,7 +175,7 @@ func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 	})
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{"liveuser": {Status: 1, Groups: []string{"default"}}},
+		map[string]UserInfo{"liveuser": {Status: 1, Groups: []string{"default"}}},
 		map[string]json.RawMessage{"default": json.RawMessage(`{"step":[{"type":"test_disable_group"}]}`)},
 	))
 
@@ -184,7 +184,7 @@ func TestServiceResume_FailsWhenUserDisabled(t *testing.T) {
 	assert.Equal(t, StepPending, first.Result)
 
 	// 断点期间用户被禁用
-	svc.data.Users.(*fakeUsers).users["liveuser"] = LoginUser{Status: 2}
+	svc.data.Users.(*fakeUsers).users["liveuser"] = UserInfo{Status: 2}
 
 	result := svc.Resume(ctx, ChallengeInput{}, nil)
 	assert.Equal(t, StepFail, result.Result)
@@ -199,7 +199,7 @@ func TestServiceResume_IgnoresInputUsername(t *testing.T) {
 		return &orderAuth{name: "identity_group", stepName: "otp", order: &order, pending: true}
 	})
 	svc := NewService(testServiceData(
-		map[string]LoginUser{"victim": {Status: 1}, "attacker": {Status: 1}},
+		map[string]UserInfo{"victim": {Status: 1}, "attacker": {Status: 1}},
 		map[string]json.RawMessage{"identity-group": json.RawMessage(`{"step":[{"type":"identity_group"}]}`)},
 	))
 
@@ -219,7 +219,7 @@ func TestServiceResume_ConcurrentSameToken(t *testing.T) {
 		return &orderAuth{name: "concurrent_group", stepName: "otp", order: &order, pending: true}
 	})
 	svc := NewService(testServiceData(
-		map[string]LoginUser{"alice": {Status: 1}},
+		map[string]UserInfo{"alice": {Status: 1}},
 		map[string]json.RawMessage{"concurrent-group": json.RawMessage(`{"step":[{"type":"concurrent_group"}]}`)},
 	))
 	ctx := svc.NewContext(&ConnInfo{Username: "alice", GroupName: "concurrent-group"})
@@ -242,7 +242,7 @@ func TestServiceResume_ConcurrentSameToken(t *testing.T) {
 
 // 无效 token 的恢复请求直接失败
 func TestServiceResume_InvalidToken(t *testing.T) {
-	svc := NewService(testServiceData(map[string]LoginUser{}, map[string]json.RawMessage{}))
+	svc := NewService(testServiceData(map[string]UserInfo{}, map[string]json.RawMessage{}))
 	result := svc.Resume(nil, ChallengeInput{}, nil)
 	assert.Equal(t, StepFail, result.Result)
 	assert.NotNil(t, result.Err)

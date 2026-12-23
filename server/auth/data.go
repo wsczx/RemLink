@@ -15,7 +15,7 @@ type Data struct {
 
 // 登录用户查询，生产实现：dbdata.Users
 type Users interface {
-	LoginUser(name string) (LoginUser, error)
+	LoginUser(name string) (UserInfo, error)
 	Label(username, nickname string) string // 用于日志展示的账号昵称
 }
 

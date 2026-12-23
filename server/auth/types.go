@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// 认证域消费的用户快照
-type LoginUser struct {
+type UserInfo struct {
 	Username     string     // 用户名，唯一标识
 	Status       int8       // 1=正常
 	Type         string     // 用户类型：local/ldap/radius/external 等

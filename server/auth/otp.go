@@ -143,25 +143,14 @@ func (a *OTPAuth) Authenticate(ctx *Context) (StepResult, error) {
 			base.Warn("OTP验证失败：用户不在本地库中:", ctx.Conn.Username)
 			return StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)
 		}
-		ctx.UserInfo = &UserInfo{
-			Username:   ctx.Conn.Username,
-			Nickname:   u.Nickname,
-			Type:       u.Type,
-			Groups:     u.Groups,
-			OtpSecret:  u.OTPKey,
-			DisableOtp: u.DisableOtp,
-			LimitTime:  u.LimitTime,
-			Phone:      u.Phone,
-			Email:      u.Email,
-			ForcePwd:   u.ForcePwd,
-		}
+		ctx.SetUserInfo(u)
 	}
 	ub := ctx.UserInfo
 	if ub == nil {
 		base.Warn("OTP验证失败：用户不在本地库中:", ctx.Conn.Username)
 		return StepFail, fmt.Errorf("用户 %s 未在本地数据库中找到，无法进行 OTP 验证，请先将该用户同步到本地并开启 OTP 动态验证", ctx.Conn.Username)
 	}
-	otpSecret := ub.OtpSecret
+	otpSecret := ub.OTPKey
 	disabled := ub.DisableOtp
 
 	base.Debug("OTP验证开始: user=", ctx.Conn.Username, "secret_len=", len(otpSecret), "disabled=", disabled)
@@ -233,7 +222,7 @@ func (defaultOTPSender) SendOTP(info *UserInfo) error {
 	if info == nil {
 		return fmt.Errorf("用户信息为空")
 	}
-	otpSecret, phone, email := info.OtpSecret, info.Phone, info.Email
+	otpSecret, phone, email := info.OTPKey, info.Phone, info.Email
 	if otpSecret == "" {
 		return fmt.Errorf("用户未启用 OTP")
 	}

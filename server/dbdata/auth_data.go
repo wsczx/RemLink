@@ -8,12 +8,12 @@ import (
 	"github.com/wsczx/remlink/auth"
 )
 
-func (st *Users) LoginUser(name string) (auth.LoginUser, error) {
+func (st *Users) LoginUser(name string) (auth.UserInfo, error) {
 	u := &User{}
 	if err := st.GetByUsername(name, u); err != nil {
-		return auth.LoginUser{}, err
+		return auth.UserInfo{}, err
 	}
-	return auth.LoginUser{
+	return auth.UserInfo{
 		Username: u.Username, Status: u.Status, Type: u.Type,
 		LimitTime: u.LimitTime, Groups: u.Groups, OTPKey: u.OtpSecret.String(),
 		PasswordHash: u.PinCode, Nickname: u.Nickname, Phone: u.Phone,

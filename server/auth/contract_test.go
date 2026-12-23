@@ -10,12 +10,12 @@ import (
 	"github.com/wsczx/remlink/dbtest"
 )
 
-type contractUsers map[string]auth.LoginUser
+type contractUsers map[string]auth.UserInfo
 
-func (f contractUsers) LoginUser(name string) (auth.LoginUser, error) {
+func (f contractUsers) LoginUser(name string) (auth.UserInfo, error) {
 	u, ok := f[name]
 	if !ok {
-		return auth.LoginUser{}, errors.New("用户不存在")
+		return auth.UserInfo{}, errors.New("用户不存在")
 	}
 	return u, nil
 }

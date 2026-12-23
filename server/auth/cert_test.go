@@ -19,7 +19,7 @@ import (
 
 func certAuthTestData(trusted bool) *Data {
 	return &Data{
-		Users: &fakeUsers{users: map[string]LoginUser{
+		Users: &fakeUsers{users: map[string]UserInfo{
 			"client": {
 				Username:     "client",
 				Status:       1,

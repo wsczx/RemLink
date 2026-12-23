@@ -8,7 +8,7 @@ import (
 
 func TestForcePwdLoadsUserInfoWhenMissing(t *testing.T) {
 	ctx := fakeAuthContext()
-	ctx.Users.(*fakeUsers).users["alice"] = LoginUser{Username: "alice", Status: 1, Type: "local", ForcePwd: true}
+	ctx.Users.(*fakeUsers).users["alice"] = UserInfo{Username: "alice", Status: 1, Type: "local", ForcePwd: true}
 	ctx.Conn.Username = "alice"
 
 	result, err := (&ForcePwd{}).Authenticate(ctx)

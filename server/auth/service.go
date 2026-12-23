@@ -466,7 +466,7 @@ func (s *Service) loadUserInfo(ctx *Context) {
 		return
 	}
 	if u, err := s.data.Users.LoginUser(ctx.Conn.Username); err == nil {
-		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
+		ctx.SetUserInfo(u)
 	}
 }
 
@@ -476,7 +476,7 @@ func (s *Service) reloadUserInfo(ctx *Context) {
 		return
 	}
 	if u, err := s.data.Users.LoginUser(ctx.Conn.Username); err == nil {
-		ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
+		ctx.SetUserInfo(u)
 	}
 }
 
@@ -499,7 +499,7 @@ func (s *Service) reloadAndCheckUser(ctx *Context) error {
 	if utils.IsExpired(u.LimitTime) {
 		return fmt.Errorf("用户已过期")
 	}
-	ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
+	ctx.SetUserInfo(u)
 	return nil
 }
 
@@ -526,17 +526,3 @@ func (s *Service) group(name string) (*GroupInfo, error) {
 	return &GroupInfo{Name: name, AuthProfile: profile}, nil
 }
 
-func loginUserToAuthInfo(username string, u *LoginUser) *UserInfo {
-	return &UserInfo{
-		Username:   username,
-		Nickname:   u.Nickname,
-		Type:       u.Type,
-		Groups:     u.Groups,
-		OtpSecret:  u.OTPKey,
-		DisableOtp: u.DisableOtp,
-		LimitTime:  u.LimitTime,
-		Phone:      u.Phone,
-		Email:      u.Email,
-		ForcePwd:   u.ForcePwd,
-	}
-}

@@ -9,7 +9,7 @@ import (
 )
 
 // 测试用数据源：全部为内存 fake，不碰 Engine
-func testServiceData(users map[string]LoginUser, groups map[string]json.RawMessage, disabled ...string) *Data {
+func testServiceData(users map[string]UserInfo, groups map[string]json.RawMessage, disabled ...string) *Data {
 	enabled := map[string]bool{}
 	for name := range groups {
 		enabled[name] = true
@@ -49,7 +49,7 @@ func TestServiceAuthenticate_PassesForGroupWithoutLocalRecord(t *testing.T) {
 	registerStub("test_noop_group")
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"group-b": json.RawMessage(`{"step":[{"type":"test_noop_group"}]}`)},
 	))
 
@@ -60,7 +60,7 @@ func TestServiceAuthenticate_PassesForGroupWithoutLocalRecord(t *testing.T) {
 
 func TestServiceAuthenticate_DisabledGroup(t *testing.T) {
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"disabled_group": json.RawMessage(`{"step":[{"type":"local"}]}`)},
 		"disabled_group",
 	))
@@ -73,7 +73,7 @@ func TestServiceAuthenticate_DisabledGroup(t *testing.T) {
 
 func TestServiceCertAutoAuth_DisabledGroup(t *testing.T) {
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"disabled_cert_group": json.RawMessage(`{"step":[{"type":"cert"}]}`)},
 		"disabled_cert_group",
 	))
@@ -83,7 +83,7 @@ func TestServiceCertAutoAuth_DisabledGroup(t *testing.T) {
 
 func TestServiceSSOType(t *testing.T) {
 	svc := NewService(testServiceData(
-		map[string]LoginUser{},
+		map[string]UserInfo{},
 		map[string]json.RawMessage{"sso-group": json.RawMessage(`{"step":[{"type":"wxwork"}]}`)},
 	))
 
@@ -96,7 +96,7 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 	registerStub("test_resume_group")
 
 	svc := NewService(testServiceData(
-		map[string]LoginUser{"resumecheck": {Status: 1, Nickname: "u", Groups: []string{"default"}}},
+		map[string]UserInfo{"resumecheck": {Status: 1, Nickname: "u", Groups: []string{"default"}}},
 		map[string]json.RawMessage{"default": json.RawMessage(`{"step":[{"type":"test_resume_group"}]}`)},
 	))
 
@@ -110,7 +110,7 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 	assert.NoError(t, svc.reloadAndCheckUser(&Context{}), "用户名为空应跳过")
 
 	disabled := NewService(testServiceData(
-		map[string]LoginUser{"resumecheck": {Status: 2}},
+		map[string]UserInfo{"resumecheck": {Status: 2}},
 		map[string]json.RawMessage{"default": json.RawMessage(`{"step":[{"type":"test_resume_group"}]}`)},
 	))
 	err := disabled.reloadAndCheckUser(&Context{Conn: ConnInfo{Username: "resumecheck"}})
@@ -119,7 +119,7 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 
 	past := time.Now().AddDate(-1, 0, 0)
 	expired := NewService(testServiceData(
-		map[string]LoginUser{"resumecheck": {Status: 1, LimitTime: &past}},
+		map[string]UserInfo{"resumecheck": {Status: 1, LimitTime: &past}},
 		map[string]json.RawMessage{"default": json.RawMessage(`{"step":[{"type":"test_resume_group"}]}`)},
 	))
 	err = expired.reloadAndCheckUser(&Context{Conn: ConnInfo{Username: "resumecheck"}})
@@ -128,7 +128,7 @@ func TestServiceReloadAndCheckUser(t *testing.T) {
 }
 
 func TestServiceChallengeSemantics(t *testing.T) {
-	svc := NewService(testServiceData(map[string]LoginUser{}, map[string]json.RawMessage{}))
+	svc := NewService(testServiceData(map[string]UserInfo{}, map[string]json.RawMessage{}))
 	ctx := svc.NewContext(&ConnInfo{Username: "u", GroupName: "g"})
 
 	assert.False(t, svc.HasPendingChallenge(ctx), "新会话不应被视为断点恢复")

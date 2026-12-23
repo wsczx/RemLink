@@ -28,7 +28,7 @@ func (f *ForcePwd) Authenticate(ctx *Context) (StepResult, error) {
 	if ctx.UserInfo == nil {
 		if ctx.Data != nil && ctx.Users != nil && ctx.Conn.Username != "" {
 			if u, err := ctx.Users.LoginUser(ctx.Conn.Username); err == nil {
-				ctx.UserInfo = loginUserToAuthInfo(ctx.Conn.Username, &u)
+				ctx.SetUserInfo(u)
 			}
 		}
 	}

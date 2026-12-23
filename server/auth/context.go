@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/tls"
 	"strings"
-	"time"
 )
 
 // 保存客户端连接信息
@@ -19,28 +18,6 @@ type ConnInfo struct {
 	DeviceType  string
 	PlatformVer string
 	TLS         *tls.ConnectionState
-}
-
-// 保存认证所需的用户信息
-type UserInfo struct {
-	Username   string
-	Nickname   string
-	Type       string
-	Groups     []string
-	OtpSecret  string
-	DisableOtp bool
-	LimitTime  *time.Time
-	Phone      string
-	Email      string
-	ForcePwd   bool // 强制改密
-}
-
-// 返回账号及昵称
-func (u UserInfo) DisplayName() string {
-	if u.Nickname == "" {
-		return u.Username
-	}
-	return u.Username + "(" + u.Nickname + ")"
 }
 
 type AuthState string
@@ -116,6 +93,13 @@ func (c *Context) SetConn(conn ConnInfo) {
 	if c != nil {
 		c.Conn = conn
 	}
+}
+
+// 写入用户信息快照，不携带密码摘要
+func (c *Context) SetUserInfo(u UserInfo) {
+	u.Username = c.Conn.Username
+	u.PasswordHash = ""
+	c.UserInfo = &u
 }
 
 func (c *Context) SetUsername(username string) {

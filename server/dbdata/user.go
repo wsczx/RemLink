@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
@@ -62,22 +61,6 @@ func (u *User) BeforeUpdate() {
 			base.Error(err)
 		}
 		u.PinCode = hashedPassword
-	}
-}
-
-// 认证模块使用的用户信息
-func (u *User) ToAuthInfo() *auth.UserInfo {
-	return &auth.UserInfo{
-		Username:   u.Username,
-		Nickname:   u.Nickname,
-		Type:       u.Type,
-		Groups:     u.Groups,
-		OtpSecret:  u.OtpSecret.String(),
-		DisableOtp: u.DisableOtp,
-		LimitTime:  u.LimitTime,
-		Phone:      u.Phone,
-		Email:      u.Email,
-		ForcePwd:   u.ForcePwd,
 	}
 }
 
