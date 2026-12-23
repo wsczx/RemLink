@@ -15,7 +15,7 @@ func (st *Users) LoginUser(name string) (auth.LoginUser, error) {
 	}
 	return auth.LoginUser{
 		Username: u.Username, Status: u.Status, Type: u.Type,
-		LimitTime: u.LimitTime, Groups: u.Groups, OTPKey: u.OtpSecret,
+		LimitTime: u.LimitTime, Groups: u.Groups, OTPKey: u.OtpSecret.String(),
 		PasswordHash: u.PinCode, Nickname: u.Nickname, Phone: u.Phone,
 		Email: u.Email, ForcePwd: u.ForcePwd, DisableOtp: u.DisableOtp,
 	}, nil

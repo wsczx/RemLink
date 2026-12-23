@@ -67,7 +67,7 @@ func TestLocalPlusOTP_FullFlow(t *testing.T) {
 		Groups:    []string{group},
 		Status:    1,
 		PinCode:   password, // < 60 chars → 明文密码
-		OtpSecret: otpSecret,
+		OtpSecret: security.EncryptedString(otpSecret),
 	})
 
 	body1 := buildAuthReplyBody(username, password, group, "")
@@ -147,7 +147,7 @@ func TestCertPlusOTP_CertPassesThenOTPChallenge(t *testing.T) {
 	createTestPolicyGroup(t, group, profileBytes)
 	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
-		OtpSecret: otpSecret,
+		OtpSecret: security.EncryptedString(otpSecret),
 	})
 
 	body := buildAuthReplyBody(username, "", group, "")
@@ -217,7 +217,7 @@ func TestResume_ExpiredSession(t *testing.T) {
 	createTestPolicyGroup(t, group, profileBytes)
 	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
-		PinCode: "test12", OtpSecret: otpSecret,
+		PinCode: "test12", OtpSecret: security.EncryptedString(otpSecret),
 	})
 
 	sessionID := "will-expire-session"
@@ -341,7 +341,7 @@ func TestSSOToken_WithOTP_PreservesIdentity(t *testing.T) {
 	createTestPolicyGroup(t, group, profileBytes)
 	_ = dbtest.DB(t).Users.SetUser(&dbdata.User{
 		Username: username, Groups: []string{group}, Status: 1,
-		OtpSecret: otpSecret,
+		OtpSecret: security.EncryptedString(otpSecret),
 	})
 
 	ssoToken := "sso-token-for-otp-test"

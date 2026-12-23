@@ -10,6 +10,7 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/security"
 	"github.com/xlzd/gotp"
 )
 
@@ -61,7 +62,7 @@ func syncUsers(users *Users, g *Group, userType, sourceName string,
 				Email:      ru.Email,
 				Groups:     []string{g.Name},
 				DisableOtp: !needOTP,
-				OtpSecret:  gotp.RandomSecret(32),
+				OtpSecret:  security.EncryptedString(gotp.RandomSecret(32)),
 				Status:     1,
 			}
 
@@ -99,7 +100,7 @@ func syncUsers(users *Users, g *Group, userType, sourceName string,
 		}
 
 		if needOTP && u.OtpSecret == "" {
-			u.OtpSecret = gotp.RandomSecret(32)
+			u.OtpSecret = security.EncryptedString(gotp.RandomSecret(32))
 			modified = true
 		}
 

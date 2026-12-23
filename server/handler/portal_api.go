@@ -135,9 +135,9 @@ func (p *PortalService) RevealOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	qrBase64, _ := generateOTPQR(user.Email, user.OtpSecret)
+	qrBase64, _ := generateOTPQR(user.Email, user.OtpSecret.String())
 	portalOK(w, map[string]any{
-		"secret":    user.OtpSecret,
+		"secret":    user.OtpSecret.String(),
 		"qr_base64": qrBase64,
 	})
 }

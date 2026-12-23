@@ -273,5 +273,5 @@ func TestSetUserKeepsOtpSecretWhenBlank(t *testing.T) {
 
 	got, err := testDB(t).Users.GetByID(u.Id)
 	assert.NoError(err)
-	assert.Equal("old-secret", got.OtpSecret)
+	assert.Equal("old-secret", got.OtpSecret.String())
 }

@@ -51,7 +51,7 @@ func TestSetUser_PreservesCountersAndOtpOnEdit(t *testing.T) {
 	ast.NoError(dbtest.Engine(t).Get("Id", created.Id, &got))
 	ast.Equal("newnick", got.Nickname)
 	ast.Equal(int64(1000), got.TrafficUsed, "编辑不应清零流量计数(TrafficUsed)")
-	ast.Equal("OLDSECRET", got.OtpSecret, "编辑不应重生成 OTP 密钥(OtpSecret)")
+	ast.Equal("OLDSECRET", got.OtpSecret.String(), "编辑不应重生成 OTP 密钥(OtpSecret)")
 }
 
 // 显式传入 OtpSecret 时应被采用
@@ -71,5 +71,5 @@ func TestSetUser_ExplicitOtpSecretApplied(t *testing.T) {
 
 	var got dbdata.User
 	ast.NoError(dbtest.Engine(t).Get("Id", created.Id, &got))
-	ast.Equal("NEWSECRET", got.OtpSecret, "显式传入的 OTP 密钥应被采用")
+	ast.Equal("NEWSECRET", got.OtpSecret.String(), "显式传入的 OTP 密钥应被采用")
 }

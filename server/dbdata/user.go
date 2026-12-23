@@ -8,6 +8,7 @@ import (
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
+	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xlzd/gotp"
 )
@@ -71,7 +72,7 @@ func (u *User) ToAuthInfo() *auth.UserInfo {
 		Nickname:   u.Nickname,
 		Type:       u.Type,
 		Groups:     u.Groups,
-		OtpSecret:  u.OtpSecret,
+		OtpSecret:  u.OtpSecret.String(),
 		DisableOtp: u.DisableOtp,
 		LimitTime:  u.LimitTime,
 		Phone:      u.Phone,
@@ -94,7 +95,7 @@ func (st *Users) SetUser(v *User) error {
 	v.PinCode = planPass
 
 	if v.Id == 0 && v.OtpSecret == "" {
-		v.OtpSecret = gotp.RandomSecret(32)
+		v.OtpSecret = security.EncryptedString(gotp.RandomSecret(32))
 	}
 
 	ng := []string{}
@@ -349,7 +350,7 @@ func (st *Users) UpdatePassword(username, hashed string) error {
 
 // 重置二次验证密钥并启用二次验证
 func (st *Users) ResetOTP(username, secret string) error {
-	_, err := st.UpdateColumns("username = ?", []string{"otp_secret", "disable_otp"}, &User{OtpSecret: secret, DisableOtp: false}, username)
+	_, err := st.UpdateColumns("username = ?", []string{"otp_secret", "disable_otp"}, &User{OtpSecret: security.EncryptedString(secret), DisableOtp: false}, username)
 	return err
 }
 

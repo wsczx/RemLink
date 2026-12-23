@@ -124,7 +124,7 @@ func TestLinkAuthOTP(t *testing.T) {
 		Username:  username,
 		Groups:    []string{group},
 		Status:    1,
-		OtpSecret: otpSecret,
+		OtpSecret: security.EncryptedString(otpSecret),
 		PinCode:   pwdHash,
 	}
 	err = dbtest.DB(t).Users.SetUser(&u)
@@ -287,7 +287,7 @@ func TestHandleSSOTokenPreservesIdentityForOTPPending(t *testing.T) {
 		Username:  username,
 		Groups:    []string{group},
 		Status:    1,
-		OtpSecret: otpSecret,
+		OtpSecret: security.EncryptedString(otpSecret),
 	})
 	ast.Nil(err)
 

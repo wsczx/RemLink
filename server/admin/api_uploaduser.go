@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wsczx/remlink/dbdata"
+	"github.com/wsczx/remlink/pkg/security"
 	"github.com/wsczx/remlink/pkg/utils"
 	"github.com/xuri/excelize/v2"
 )
@@ -113,7 +114,7 @@ func (a *Api) uploadUser(file string) error {
 			Email:      row[3],
 			PinCode:    row[4],
 			LimitTime:  &limittime,
-			OtpSecret:  row[6],
+			OtpSecret:  security.EncryptedString(row[6]),
 			DisableOtp: disableOtp,
 			Groups:     group,
 			Status:     status,

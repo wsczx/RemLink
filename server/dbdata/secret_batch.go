@@ -41,6 +41,7 @@ var settingFactories = []func() any{
 	func() any { return &SettingSmtp{} },
 	func() any { return &SettingSms{} },
 	func() any { return &SettingTLSCert{} },
+	func() any { return &SettingTLSCertWild{} },
 	func() any { return &SettingClientCA{} },
 	func() any { return &SettingLetsEncrypt{} },
 	func() any { return &LegoUserData{} },
@@ -57,6 +58,9 @@ func (st *Secrets) HasEncryptedData() bool {
 	}
 	if raw, _, err := loadSettingRaw(st.engine(), "SettingServerConfig"); err == nil && len(raw) > 0 &&
 		strings.Contains(string(raw), security.Prefix()) {
+		return true
+	}
+	if n, err := encryptedColumnCount(st.engine(), "user", "otp_secret"); err == nil && n > 0 {
 		return true
 	}
 	return providersEncrypted(st.engine())
@@ -95,6 +99,12 @@ func (st *Secrets) EnableEncryption() (map[string]int, error) {
 		return stats, err
 	}
 	stats["Provider"] = n
+
+	n, _, err = migrateRawColumn(st.engine(), "user", "otp_secret", "User", true)
+	if err != nil {
+		return stats, err
+	}
+	stats["User"] = n
 
 	// JwtSecret/AdminOtp 由 MarshalJSON 加密
 	{
@@ -156,6 +166,12 @@ func (st *Secrets) DisableEncryption() (map[string]int, []string, error) {
 	}
 	stats["Provider"] = n
 	warnings = append(warnings, w...)
+	n, w, err = migrateRawColumn(st.engine(), "user", "otp_secret", "User", false)
+	if err != nil {
+		return stats, warnings, err
+	}
+	stats["User"] = n
+	warnings = append(warnings, w...)
 	if raw, srvId, srvErr := loadSettingRaw(st.engine(), "SettingServerConfig"); srvErr == nil && len(raw) > 0 {
 		dec, decErr := security.DecryptJSON(raw)
 		if decErr != nil {
@@ -200,7 +216,14 @@ func settingEncrypted(db *Engine, factory func() any) bool {
 }
 
 func certsEncrypted(db *Engine) (int, error) {
-	count, err := db.Engine().SQL("SELECT COUNT(*) FROM client_cert_data WHERE private_key LIKE ?", "%$AES256$%").Count()
+	return encryptedColumnCount(db, "client_cert_data", "private_key")
+}
+
+func encryptedColumnCount(db *Engine, table, col string) (int, error) {
+	count, err := db.Engine().SQL(
+		fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s LIKE ?", table, col),
+		"%"+"$AES256$"+"%",
+	).Count()
 	return int(count), err
 }
 
