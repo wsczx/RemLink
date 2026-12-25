@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -15,11 +16,14 @@ import (
 	"github.com/wsczx/remlink/session"
 )
 
+const portalCookieName = "portal_session"
+
 type Tunnel struct {
-	hn       string
-	sessions *session.SessionManager
-	tap      *TapLink
-	ready    func() bool
+	hn          string
+	sessions    *session.SessionManager
+	tap         *TapLink
+	ready       func() bool
+	portalToken func(username string) (string, error)
 }
 
 func NewTunnel(sessions *session.SessionManager, tap *TapLink) *Tunnel {
@@ -29,6 +33,10 @@ func NewTunnel(sessions *session.SessionManager, tap *TapLink) *Tunnel {
 
 func (t *Tunnel) SetReady(fn func() bool) {
 	t.ready = fn
+}
+
+func (t *Tunnel) SetPortalToken(fn func(username string) (string, error)) {
+	t.portalToken = fn
 }
 
 func (t *Tunnel) setHeader(w http.ResponseWriter, key, value string) {
@@ -75,6 +83,7 @@ func (t *Tunnel) OpenCSTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t.sendConfig(w, r, params)
+	t.issuePortalCookie(w, r, params)
 
 	w.WriteHeader(http.StatusOK)
 
@@ -374,6 +383,34 @@ func (t *Tunnel) sendConfig(w http.ResponseWriter, r *http.Request, params *tunn
 	if params.mobile != "mobile" {
 		t.postAuthXML(cSess.ConnSettings, w)
 	}
+	if utils.IsRemLink(cSess.UserAgent) {
+		if rp.Name != "" {
+			t.setHeader(w, "X-RemLink-Policy-Name", base64.StdEncoding.EncodeToString([]byte(rp.Name)))
+		}
+		if rp.GroupName != "" {
+			t.setHeader(w, "X-RemLink-Group-Name", base64.StdEncoding.EncodeToString([]byte(rp.GroupName)))
+		}
+	}
+}
+
+// 0x0A 重连不重走 WebAuth，专属客户端的门户 cookie 随隧道响应更新
+func (t *Tunnel) issuePortalCookie(w http.ResponseWriter, r *http.Request, params *tunnelParams) {
+	if t.portalToken == nil || !utils.IsRemLink(params.cSess.UserAgent) {
+		return
+	}
+	token, err := t.portalToken(params.sess.Username)
+	if err != nil {
+		base.Warn("重连门户令牌签发失败:", params.sess.Username, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     portalCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   utils.IsTLS(r),
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (t *Tunnel) startDataPlane(cSess *session.ConnSession) error {

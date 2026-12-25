@@ -155,6 +155,17 @@ func (a *App) Start(ctx context.Context) error {
 	tun.SetReady(func() bool {
 		return a.cluster == nil || !clusterMode || a.cluster.Ready()
 	})
+	tun.SetPortalToken(func(username string) (string, error) {
+		user := &dbdata.User{}
+		if err := users.GetByUsername(username, user); err != nil {
+			return "", err
+		}
+		// 吊销阈值按 iat<=before 判定，同秒内重签需等到下一秒才有效
+		if before := tokens.RevokeBefore(username); time.Now().Unix() <= before {
+			time.Sleep(time.Until(time.Unix(before+1, 0)))
+		}
+		return serviceSvc.IssuePortalToken(user)
+	})
 
 	services := handler.Services{
 		DB:                 a.db,
