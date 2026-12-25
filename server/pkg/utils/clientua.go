@@ -3,12 +3,17 @@ package utils
 import "strings"
 
 const (
+	UARemLinkClient  = "remlink-client"
 	UAAnyConnect     = "anyconnect"
 	UAOpenConnect    = "openconnect"
 	UAOpenAnyConnect = "open anyconnect"
 	UAAnyLink        = "anylink"
 	UAToConnect      = "toconnect"
 )
+
+func IsRemLink(ua string) bool {
+	return strings.Contains(ua, UARemLinkClient)
+}
 
 func IsAnyConnect(ua string) bool {
 	return strings.Contains(ua, UAAnyConnect)
@@ -35,5 +40,5 @@ func IsInternalBrowser(ua string) bool {
 }
 
 func IsSupportedClient(ua string) bool {
-	return IsAnyConnect(ua) || IsOpenConnect(ua) || IsAnyLink(ua) || IsToConnect(ua)
+	return IsRemLink(ua) || IsAnyConnect(ua) || IsOpenConnect(ua) || IsAnyLink(ua) || IsToConnect(ua)
 }

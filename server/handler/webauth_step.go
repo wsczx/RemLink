@@ -31,7 +31,7 @@ func (s *WebAuthService) SPLogin(w http.ResponseWriter, r *http.Request) {
 
 // Web 认证入口：检查证书自动识别组，或返回可选组列表
 func (s *WebAuthService) Start(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableWebAuth {
+	if !base.GetCfg().EnableWebAuth && !utils.IsRemLink(r.UserAgent()) {
 		http.NotFound(w, r)
 		return
 	}

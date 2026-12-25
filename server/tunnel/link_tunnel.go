@@ -159,7 +159,7 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 	cSess.RemoteAddr = r.RemoteAddr
 	cSess.UserAgent = strings.ToLower(r.UserAgent())
 	// RemLink-Client 支持 0x0A 重连帧，配置变更时保留会话并获取新配置
-	cSess.MarkCustomClient(strings.Contains(cSess.UserAgent, "remlink-client"))
+	cSess.MarkCustomClient(utils.IsRemLink(cSess.UserAgent))
 	cSess.LocalIp = net.ParseIP(localIp)
 	cstpKeepalive := base.GetCfg().CstpKeepalive
 	cstpDpd := base.GetCfg().CstpDpd

@@ -306,6 +306,8 @@ func (ua *UserActLogs) ParseUserAgent(userAgent string) (os_idx, client_idx uint
 	switch {
 	case utils.IsOpenConnect(userAgent) || utils.IsOpenAnyConnect(userAgent):
 		client_idx = 2
+	case utils.IsRemLink(userAgent):
+		client_idx = 3
 	case utils.IsAnyConnect(userAgent):
 		client_idx = 1
 	case utils.IsAnyLink(userAgent):

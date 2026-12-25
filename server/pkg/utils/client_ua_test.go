@@ -10,6 +10,9 @@ import (
 func TestClientUA(t *testing.T) {
 	ast := assert.New(t)
 
+	ast.True(utils.IsRemLink("remlink-client Windows_amd64 1.2.0"))
+	ast.False(utils.IsRemLink("cisco anyconnect vpn agent"))
+
 	ast.True(utils.IsAnyConnect("cisco anyconnect vpn agent"))
 	ast.False(utils.IsAnyConnect("OpenConnect v9.21 toconnect"))
 

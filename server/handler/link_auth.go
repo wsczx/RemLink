@@ -95,11 +95,10 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// init 请求处理
 	if cr.Type == "init" {
-		// OpenConnect 不支持 WebAuth SAML 流程，走标准 init
-		if base.GetCfg().EnableWebAuth &&
-			utils.IsAnyConnect(userAgent) &&
-			!utils.IsOpenConnect(userAgent) &&
-			!utils.IsOpenAnyConnect(userAgent) {
+		// RemLink 客户端一律走 WebAuth；OpenConnect 不支持 WebAuth SAML 流程
+		if !utils.IsOpenConnect(userAgent) && !utils.IsOpenAnyConnect(userAgent) &&
+			(utils.IsRemLink(userAgent) ||
+				(base.GetCfg().EnableWebAuth && utils.IsAnyConnect(userAgent))) {
 			s.webAuth.handle(w, r, cr, ua)
 			return
 		}

@@ -160,6 +160,38 @@ func TestWebAuthStart_Disabled(t *testing.T) {
 	ast.Equal(http.StatusNotFound, w.Code)
 }
 
+func TestWebAuthStart_DisabledRemLinkClient(t *testing.T) {
+	setupHandlerFixtures(t)
+	base.SetCfgForTest(&base.ServerConfig{EnableWebAuth: false})
+
+	state := createWebAuthSession(t, "default")
+	req := httptest.NewRequest("GET", "/+CSCOE+/web-auth/start?state="+state, nil)
+	req.Header.Set("User-Agent", "remlink-client Windows_amd64 1.2.0")
+	w := httptest.NewRecorder()
+
+	testWebAuth.Start(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `"status":"select_group"`)
+}
+
+func TestLinkAuthInit_RemLinkUsesWebAuthWhenDisabled(t *testing.T) {
+	setupHandlerFixtures(t)
+	base.SetCfgForTest(&base.ServerConfig{EnableWebAuth: false})
+
+	body := `<?xml version="1.0" encoding="UTF-8"?><config-auth client="vpn" type="init" aggregate-auth-version="2"><version who="vpn">1.2.0</version><device-id computer-name="pc" unique-id="abc" unique-id-global="guid-abc"></device-id></config-auth>`
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set("User-Agent", "remlink-client Windows_amd64 1.2.0")
+	req.Header.Set("X-Aggregate-Auth", "1")
+	req.Header.Set("X-Transcend-Version", "1")
+	w := httptest.NewRecorder()
+
+	testLinkAuth.Handle(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "<sso-v2-login>")
+}
+
 func TestWebAuthSelectGroup_Success(t *testing.T) {
 	setupHandlerFixtures(t)
 
