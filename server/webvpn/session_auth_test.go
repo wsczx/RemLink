@@ -161,7 +161,7 @@ func TestExchangeGrantWorksWithoutPortalSessionCookie(t *testing.T) {
 	_, _, ok := m.Session().ExchangeGrant(httptest.NewRecorder(), r)
 	assert.True(t, ok, "缺少门户会话 Cookie 时，有效 grant 仍应允许兑换")
 }
-func TestExchangeGrantCookieRequiresClientIP(t *testing.T) {
+func TestExchangeGrantWorksAcrossClientIP(t *testing.T) {
 	setupDB(t)
 
 	m := testManager
@@ -175,19 +175,18 @@ func TestExchangeGrantCookieRequiresClientIP(t *testing.T) {
 	grant := findCookie(t, w1, grantCookieName)
 	require.NotNil(t, grant)
 
-	t.Run("不同IP被拒绝", func(t *testing.T) {
-		w2 := httptest.NewRecorder()
-		r2 := httptest.NewRequest(http.MethodGet, "https://app.wv.example.com/", nil)
-		r2.RemoteAddr = "203.0.113.77:1234"
-		r2.AddCookie(grant)
-		_, _, ok := m.Session().ExchangeGrant(w2, r2)
-		assert.False(t, ok, "grant cookie 被带到另一 IP 时不得兑换")
-		r := httptest.NewRequest(http.MethodGet, "https://app.wv.example.com/", nil)
-		r.RemoteAddr = "198.51.100.10:9999"
-		r.AddCookie(grant)
-		_, _, ok = m.Session().ExchangeGrant(httptest.NewRecorder(), r)
-		assert.True(t, ok, "同一客户端 IP 应可兑换，证明拒绝未误伤 grant")
-	})
+	w2 := httptest.NewRecorder()
+	r2 := httptest.NewRequest(http.MethodGet, "https://app.wv.example.com/", nil)
+	r2.RemoteAddr = "203.0.113.77:1234"
+	r2.AddCookie(grant)
+	_, _, ok := m.Session().ExchangeGrant(w2, r2)
+	assert.True(t, ok, "内外网双路径下 grant 仍应可兑换")
+
+	r3 := httptest.NewRequest(http.MethodGet, "https://app.wv.example.com/", nil)
+	r3.RemoteAddr = "198.51.100.10:9999"
+	r3.AddCookie(grant)
+	_, _, ok = m.Session().ExchangeGrant(httptest.NewRecorder(), r3)
+	assert.False(t, ok, "grant 一次性兑换后不得重复使用")
 }
 
 func TestRenewRequiresProjectedExternalUser(t *testing.T) {

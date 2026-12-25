@@ -23,7 +23,7 @@ type AuthSessions struct {
 const (
 	sessionTTLDefaultMin         = 60
 	sessionMaxLifetimeDefaultMin = 480
-	grantTTLSec                  = 3600 * 3
+	grantTTLSec                  = 600
 )
 
 type crossSiteCookieContextKey struct{}
@@ -114,6 +114,7 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 
 		data, err := m.tokens.Get(grantValue)
 		if err != nil {
+			base.Warn("WebVPN grant 兑换失败: 令牌无效或已过期 ", err, " client=", ClientIP(r))
 			// 确定失效，清 cookie 避免重复兑换
 			m.ClearGrantCookie(w, r)
 		} else {
@@ -123,16 +124,13 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 			portalJTI, _ := portal["jti"].(string)
 			// 子域收不到主门户 host-only cookie，无门户会话也允许兑换；有则校验 JTI
 			grantValid := username != "" && grantJTI != "" && (!portalOK || grantJTI == portalJTI)
-			// grant cookie 为 wildcard 域、可跨子域携带，URL 与 cookie 两条路径都必须校验客户端绑定
-			if grantValid {
-				grantIP, _ := data["webvpn_grant_ip"].(string)
-				if grantIP == "" || grantIP != ClientIP(r) {
-					grantValid = false
-				}
+			if !grantValid {
+				base.Warn("WebVPN grant 兑换失败: 门户会话不匹配 user=", username)
 			}
 			if grantValid {
 				if before := m.tokens.RevokeBefore(username); before > 0 && jwtInt64(data, "iat") <= before {
 					grantValid = false
+					base.Warn("WebVPN grant 兑换失败: grant 已被吊销 user=", username)
 				}
 			}
 			if !grantValid {
@@ -140,18 +138,23 @@ func (m *AuthSessions) ExchangeGrant(w http.ResponseWriter, r *http.Request) (st
 			} else {
 				user := m.users.LoadUser(username)
 				if user == nil {
+					base.Warn("WebVPN grant 兑换失败: 用户不存在 ", username)
 					m.ClearGrantCookie(w, r)
 				} else if user.IsExpired() {
+					base.Warn("WebVPN grant 兑换失败: 用户已过期 ", username)
 					m.ClearGrantCookie(w, r)
 				} else {
 					token, err := m.Issue(w, r, user, 0)
 					if err == nil {
 						// 仅首次吊销成功才签发会话
 						if m.tokens.RevokeToken(grantValue) {
+							base.Info("WebVPN grant 兑换成功: ", username, " client=", ClientIP(r))
 							m.ClearGrantCookie(w, r)
 							return token, user, true
 						}
 						// 并发：吊销已发生，丢弃本次签发的 token
+					} else {
+						base.Warn("WebVPN grant 兑换失败: 签发会话失败 ", err)
 					}
 				}
 			}
