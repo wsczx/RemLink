@@ -2,13 +2,31 @@ package handler
 
 import (
 	"fmt"
-
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/wsczx/remlink/auth"
 	"github.com/wsczx/remlink/base"
 )
+
+func ssoError(w http.ResponseWriter, label string, err error) {
+	base.Error(label, ": ", err)
+	detail := err.Error()
+	if i := strings.Index(detail, "access_token="); i >= 0 {
+		rest := detail[i+len("access_token="):]
+		end := strings.IndexAny(rest, "&\" ")
+		if end < 0 {
+			end = len(rest)
+		}
+		detail = detail[:i] + "access_token=***" + detail[i+len("access_token=")+end:]
+	}
+	detail = strings.ReplaceAll(detail, "\n", " ")
+	if len(detail) > 200 {
+		detail = detail[:200]
+	}
+	http.Error(w, "获取用户信息失败: "+detail, http.StatusInternalServerError)
+}
 
 // 为 WebAuth 流程构建 SSO OAuth 跳转 URL
 // 生成子会话（ssoState）关联回当前 WebAuth 会话，回调到 /web-auth/sso-callback
@@ -80,9 +98,8 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 	if ssoType == "oidc" {
 		cfg, err := s.svc.OidcConfig(ssoInfo.Group)
 		if err != nil {
-			base.Error("获取 OIDC 配置失败:", err)
 			s.sessions.Delete(ssoState)
-			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			ssoError(w, "获取 OIDC 配置失败", err)
 			return
 		}
 		redirectURI := fmt.Sprintf("%s/web-auth/sso-callback?web_state=%s&sso_state=%s",
@@ -97,22 +114,21 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 		}
 		username, err = oidcExchangeUser(r.Context(), &cfg.OIDCConfig, redirectURI, code, verifier, nonce)
 		if err != nil {
-			base.Error("WebAuth OIDC 认证失败:", err)
 			s.sessions.Delete(ssoState)
-			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			ssoError(w, "WebAuth OIDC 认证失败", err)
 			return
 		}
 	} else {
 		cb, err := s.sso.resolveCallback(ssoType, ssoInfo.Group)
 		if err != nil {
 			s.sessions.Delete(ssoState)
-			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			ssoError(w, "WebAuth SSO 回调配置解析失败 ssoType="+ssoType+" group="+ssoInfo.Group, err)
 			return
 		}
 		username, nickname, err = cb.getUser(code)
 		if err != nil {
 			s.sessions.Delete(ssoState)
-			http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+			ssoError(w, "WebAuth SSO 获取用户信息失败 ssoType="+ssoType+" group="+ssoInfo.Group, err)
 			return
 		}
 		if err := ssoAuthorize(cb, username); err != nil {
@@ -124,7 +140,8 @@ func (s *WebAuthService) SSOCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if username == "" {
 		s.sessions.Delete(ssoState)
-		http.Error(w, "获取用户信息失败", http.StatusInternalServerError)
+		base.Error("WebAuth SSO 回调未返回用户标识: ssoType=", ssoType, " group=", ssoInfo.Group)
+		http.Error(w, "获取用户信息失败: 第三方未返回用户标识", http.StatusInternalServerError)
 		return
 	}
 
