@@ -20,7 +20,7 @@ func (p *PortalService) SSOLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	redirect := r.URL.Query().Get("redirect")
 
-	if _, ok := webVpnHostPrefix(r.Host); ok {
+	if prefix, _ := webVpnHostPrefix(r.Host); prefix != "" {
 		main := portalMainDomain(r)
 		if main == "" {
 			http.Error(w, "未配置 WebVPN 第三方登录专用门户域名，请先在系统设置中填写 webvpn_sso_domain", http.StatusBadRequest)

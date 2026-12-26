@@ -320,3 +320,7 @@ WebVPN 会清洗伪造的 `X-Real-IP` / `X-Forwarded-For` 头，以**真实 TCP 
 **门户已登录，访问 WebVPN 子站点却被反复要求登录 / 重定向到登录页？**
 
 多半是 **WebVPN 与门户不在同一主域**，导致 `webvpn_session` 与 `portal_session` 的 Cookie 共享域无法交叉识别，「自动兑换」失败。确认「系统设置 → WebVPN 域名」与门户主域属于同一父域（如 WebVPN `wv.example.com`、门户 `vpn.example.com`，父域均为 `example.com`）。两者父域不一致时必须调整。
+
+**WebVPN 域名能直接填门户访问域名吗？**
+
+能。例如门户 `vpn.example.com`、WebVPN 域名也填 `vpn.example.com`，应用通过 `<应用名>.vpn.example.com` 访问，需为 `*.vpn.example.com` 配置泛域名证书与 DNS 泛解析。这与「必须同主域」的要求一致，不必另起独立子域，但不要填注册域裸域（如 `example.com`）。

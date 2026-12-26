@@ -277,8 +277,8 @@ func (p *PortalService) issueLoginResponse(w http.ResponseWriter, r *http.Reques
 		return portalAuthError("登录失败")
 	}
 	var webVPNGrant string
-	_, fromWebVpn := webVpnHostPrefix(r.Host)
-	if !fromWebVpn {
+	prefix, _ := webVpnHostPrefix(r.Host)
+	if prefix == "" {
 		http.SetCookie(w, &http.Cookie{
 			Name:     portalCookieName,
 			Value:    token,

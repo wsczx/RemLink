@@ -1111,6 +1111,13 @@ func TestWebVpnPortalSSOSubdomainRedirect(t *testing.T) {
 	rec2 := httptest.NewRecorder()
 	testPortal.SSOLogin(rec2, req2)
 	ast.Equal(http.StatusBadRequest, rec2.Code, "未配置 webvpn_sso_domain 时子域三方登录应返回 400")
+
+	req3 := httptest.NewRequest(http.MethodGet, "/portal/api/sso?type=wxwork", nil)
+	req3.Host = "wv.example.com"
+	rec3 := httptest.NewRecorder()
+	testPortal.SSOLogin(rec3, req3)
+	ast.Equal(http.StatusFound, rec3.Code, "根域三方登录不应要求 webvpn_sso_domain")
+	ast.Contains(rec3.Header().Get("Location"), "/+CSCOE+/saml/sp/login")
 }
 
 // Host 大小写不敏感，大写 Host 仍识别为 WebVPN 子域
@@ -1191,6 +1198,28 @@ func TestPortalLoginOnWebVpnSubdomainSkipsPortalCookie(t *testing.T) {
 		}
 	}
 	ast.True(hasPortal2, "父域登录应正常写 portal_session")
+}
+
+// WebVpnDomain 与门户域名相同时，根域登录仍写 portal_session
+func TestPortalLoginOnWebVpnRootDomainWritesPortalCookie(t *testing.T) {
+	_, teardown := setupWebVpnTest(t)
+	defer teardown()
+	ast := assert.New(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/portal/api/login", nil)
+	req.Host = "wv.example.com:1200"
+	req.Header.Set("X-Forwarded-Proto", "https")
+
+	rec := httptest.NewRecorder()
+	testPortal.issueLoginResponse(rec, req, &dbdata.User{Username: "alice"}, "test")
+
+	var hasPortal bool
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == portalCookieName {
+			hasPortal = true
+		}
+	}
+	ast.True(hasPortal, "WebVpnDomain 与门户域名相同时仍应写 portal_session")
 }
 
 // 兑换出的会话按目标应用鉴权，不通吃所有应用
