@@ -11,14 +11,28 @@ import (
 	"github.com/wsczx/remlink/dbdata"
 )
 
-// 签发门户 JWT 并登记，便于改密/停用/删号时批量吊销
+// 专属客户端令牌须长于 CSTP 重协商间隔，协商时会重签
+const (
+	portalTokenTTL       = 3 * time.Hour
+	clientPortalTokenTTL = 26 * time.Hour
+)
+
 func (s *Service) IssuePortalToken(user *dbdata.User) (string, error) {
+	return s.issuePortalToken(user, portalTokenTTL)
+}
+
+func (s *Service) IssueClientPortalToken(user *dbdata.User) (string, error) {
+	return s.issuePortalToken(user, clientPortalTokenTTL)
+}
+
+// 签发门户 JWT 并登记，便于改密/停用/删号时批量吊销
+func (s *Service) issuePortalToken(user *dbdata.User, ttl time.Duration) (string, error) {
 	token, err := s.tokenManager.Issue(map[string]any{
 		"portal_user_id": user.Id,
 		"portal_user":    user.Username,
 		"portal_type":    user.Type,
 		"portal_groups":  user.Groups,
-	}, time.Now().Unix()+3600*3)
+	}, time.Now().Add(ttl).Unix())
 	if err != nil {
 		return "", err
 	}

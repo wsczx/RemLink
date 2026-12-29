@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wsczx/remlink/auth"
@@ -239,6 +240,30 @@ func TestIssuePortalToken(t *testing.T) {
 	n, err := testTokens.RevokeSubject("token-user")
 	ast.NoError(err)
 	ast.GreaterOrEqual(n, 1)
+}
+
+func TestIssueClientPortalTokenOutlivesRekey(t *testing.T) {
+	setupServiceTest(t)
+	ast := assert.New(t)
+	u := &dbdata.User{Id: 8, Username: "client-token-user", Type: "local", Groups: []string{"g1"}}
+
+	clientToken, err := testSvc.IssueClientPortalToken(u)
+	ast.NoError(err)
+	data, err := testTokens.Get(clientToken)
+	ast.NoError(err)
+	ast.Equal("client-token-user", data["portal_user"])
+	exp, ok := data["exp"].(float64)
+	ast.True(ok)
+	ast.Greater(int64(exp)-time.Now().Unix(), int64(24*time.Hour/time.Second),
+		"专属客户端令牌须长于 CSTP 重协商间隔")
+
+	portalToken, err := testSvc.IssuePortalToken(u)
+	ast.NoError(err)
+	data, err = testTokens.Get(portalToken)
+	ast.NoError(err)
+	exp, ok = data["exp"].(float64)
+	ast.True(ok)
+	ast.LessOrEqual(int64(exp)-time.Now().Unix(), int64(portalTokenTTL/time.Second))
 }
 
 func TestPreparePortalLogin(t *testing.T) {

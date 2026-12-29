@@ -164,7 +164,7 @@ func (a *App) Start(ctx context.Context) error {
 		if before := tokens.RevokeBefore(username); time.Now().Unix() <= before {
 			time.Sleep(time.Until(time.Unix(before+1, 0)))
 		}
-		return serviceSvc.IssuePortalToken(user)
+		return serviceSvc.IssueClientPortalToken(user)
 	})
 
 	services := handler.Services{
