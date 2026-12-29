@@ -42,7 +42,7 @@ func portalMainDomain(r *http.Request) string {
 }
 
 func (p *PortalService) Me(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}

@@ -58,7 +58,7 @@ func (p *PortalService) Verify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PortalService) Logout(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}

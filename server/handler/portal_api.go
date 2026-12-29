@@ -22,8 +22,20 @@ func (p *PortalService) sessionUser(r *http.Request) (*dbdata.User, bool) {
 	return p.svc.CurrentPortalUser(cookie.Value)
 }
 
+// 用户门户关闭时，RemLink客户端凭有效门户会话仍可访问数据接口
+func (p *PortalService) portalEnabled(r *http.Request) bool {
+	if base.GetCfg().EnableUserPortal {
+		return true
+	}
+	if !utils.IsRemLink(r.UserAgent()) {
+		return false
+	}
+	_, ok := p.sessionUser(r)
+	return ok
+}
+
 func (p *PortalService) MyGroups(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -36,7 +48,7 @@ func (p *PortalService) MyGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PortalService) OTPStatus(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -58,7 +70,7 @@ func (p *PortalService) OTPStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -103,7 +115,7 @@ func (p *PortalService) RegenerateOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *PortalService) RevealOTP(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -156,7 +168,7 @@ func generateOTPQR(email, secret string) (string, error) {
 
 // 返回当前用户的所有客户端证书（不含私钥）
 func (p *PortalService) CertList(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -215,7 +227,7 @@ func (p *PortalService) CertList(w http.ResponseWriter, r *http.Request) {
 
 // 下载当前用户的 P12 客户端证书（POST，密码在请求体中）
 func (p *PortalService) DownloadCert(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -278,7 +290,7 @@ func (p *PortalService) DownloadCert(w http.ResponseWriter, r *http.Request) {
 
 // 返回当前用户的在线设备列表
 func (p *PortalService) Devices(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -327,7 +339,7 @@ func (p *PortalService) Devices(w http.ResponseWriter, r *http.Request) {
 
 // 踢下线指定设备
 func (p *PortalService) DeviceOffline(w http.ResponseWriter, r *http.Request) {
-	if !base.GetCfg().EnableUserPortal {
+	if !p.portalEnabled(r) {
 		http.NotFound(w, r)
 		return
 	}

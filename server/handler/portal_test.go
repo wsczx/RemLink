@@ -620,3 +620,52 @@ func TestPortalLogin_OTP(t *testing.T) {
 	authData := verifyResp["data"].(map[string]any)
 	ast.Equal("pass", authData["status"])
 }
+
+func TestPortalDevices_RemLinkClientBypassesPortalSwitch(t *testing.T) {
+	setupHandlerFixtures(t)
+	base.UpdateCfg(func(c *base.ServerConfig) {
+		c.EnableUserPortal = false
+		c.JwtSecret = "test-jwt-secret-for-portal-32b"
+	})
+	_, token := createPortalPasswordUser(t, "testuser", "testpass123")
+	ast := assert.New(t)
+
+	call := func(t *testing.T, ua, cookie string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/portal/api/devices", nil)
+		req.Header.Set("User-Agent", ua)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: portalCookieName, Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		testPortal.Devices(w, req)
+		return w
+	}
+
+	cases := []struct {
+		name   string
+		ua     string
+		cookie string
+		want   int
+	}{
+		{"其他客户端有会话仍受限", "Mozilla/5.0", token, http.StatusNotFound},
+		{"专属客户端无会话仍受限", utils.UARemLinkClient + " Windows_amd64 0.1.2", "", http.StatusNotFound},
+		{"专属客户端有效会话放行", utils.UARemLinkClient + " Windows_amd64 0.1.2", token, http.StatusOK},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := call(t, c.ua, c.cookie)
+			ast.Equal(c.want, w.Code)
+			if c.want == http.StatusOK {
+				var resp map[string]any
+				ast.Nil(json.NewDecoder(w.Body).Decode(&resp))
+				ast.Equal(float64(0), resp["code"])
+			}
+		})
+	}
+
+	base.UpdateCfg(func(c *base.ServerConfig) { c.EnableUserPortal = true })
+	t.Run("门户开启时其他客户端正常", func(t *testing.T) {
+		ast.Equal(http.StatusOK, call(t, "Mozilla/5.0", token).Code)
+	})
+}
