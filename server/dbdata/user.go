@@ -326,7 +326,7 @@ func (st *Users) Delete(id int) error {
 }
 
 func (st *Users) DeleteUsers(ids []int) (int64, error) {
-	return st.engine().DeleteWhere(&User{}, "id IN (?)", ids)
+	return st.DeleteIn("id", ids)
 }
 
 // 更新密码并清除强制改密标记

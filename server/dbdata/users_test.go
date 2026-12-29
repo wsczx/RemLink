@@ -333,3 +333,28 @@ func TestParseUserAgent(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteUsers(t *testing.T) {
+	ast := assert.New(t)
+	preIpData(t)
+	defer closeIpdata()
+
+	var ids []int
+	for _, name := range []string{"bd-u0", "bd-u1", "bd-u2", "bd-u3"} {
+		u := User{Type: "local", Username: name, Groups: []string{"default"}, Status: 1}
+		ast.NoError(testDB(t).Users.Insert(&u))
+		ids = append(ids, u.Id)
+	}
+
+	affected, err := testDB(t).Users.DeleteUsers(ids[:2])
+	ast.NoError(err)
+	ast.Equal(int64(2), affected)
+
+	rest, err := testDB(t).Users.ByIDs(ids)
+	ast.NoError(err)
+	got := make([]string, 0, len(rest))
+	for _, u := range rest {
+		got = append(got, u.Username)
+	}
+	ast.ElementsMatch([]string{"bd-u2", "bd-u3"}, got)
+}

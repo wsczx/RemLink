@@ -208,6 +208,11 @@ func (t *table[T]) FindIn(field string, values any, cols ...string) ([]T, error)
 	return vs, err
 }
 
+// 按字段批量删除
+func (t *table[T]) DeleteIn(field string, values any) (int64, error) {
+	return t.sql().In(field, values).Delete(new(T))
+}
+
 const PageSize = 10
 
 func (s *Engine) QuoteIdent(name string) string { return s.engine.Quote(name) }
