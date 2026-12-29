@@ -5,7 +5,7 @@
 [![Gitee](https://img.shields.io/badge/Gitee-RemLink-C71D23?logo=gitee)](https://gitee.com/wsczx/remlink)
 [![Docker pulls](https://img.shields.io/docker/pulls/wsczx/remlink.svg)](https://hub.docker.com/r/wsczx/remlink)
 
-RemLink 是一个企业级远程办公软件，支持多人同时在线，兼容 AnyConnect(推荐) / OpenConnect 客户端。
+RemLink 是一个企业级远程办公软件，支持多人同时在线，提供专属桌面客户端（推荐），并兼容 AnyConnect / OpenConnect 客户端。
 
 > **声明**：RemLink 基于 [AnyLink](https://github.com/bjdgyc/anylink) 深度重构，在原项目基础上进行了认证架构重写、前端重构、安全加固与大量功能增强。感谢原作者 [bjdgyc](https://github.com/bjdgyc) 的开源贡献。
 
@@ -17,7 +17,7 @@ RemLink 是一个企业级远程办公软件，支持多人同时在线，兼容
 
 ## 简介
 
-RemLink 基于 [ietf-openconnect](https://tools.ietf.org/html/draft-mavrogiannopoulos-openconnect-02) 协议开发，借鉴 [ocserv](http://ocserv.gitlab.io/www/index.html) 思路，同时兼容 AnyConnect 客户端（推荐）。使用 TLS/DTLS 进行数据加密，支持 RSA 或 ECC 证书（自签证书 / Let's Encrypt / TrustAsia）。
+RemLink 基于 [ietf-openconnect](https://tools.ietf.org/html/draft-mavrogiannopoulos-openconnect-02) 协议开发，借鉴 [ocserv](http://ocserv.gitlab.io/www/index.html) 思路，兼容 AnyConnect / OpenConnect 客户端，并另有 [RemLink 专属客户端](https://github.com/wsczx/RemLink-client) 提供完整适配。使用 TLS/DTLS 进行数据加密，支持 RSA 或 ECC 证书（自签证书 / Let's Encrypt / TrustAsia）。
 
 ## 端口说明
 
@@ -43,6 +43,7 @@ RemLink 基于 [ietf-openconnect](https://tools.ietf.org/html/draft-mavrogiannop
 
 - IP 分配（IP、MAC 映射持久化）
 - TLS-TCP 通道 / DTLS-UDP 通道
+- RemLink 专属桌面客户端（WebAuth 认证、门户自助、策略可视化）
 - 兼容 AnyConnect / OpenConnect 客户端
 - tun 设备 NAT 模式 / tap、macvtap、ipvtap 设备桥接模式
 - 支持 proxy protocol v1 & v2
@@ -194,9 +195,10 @@ sudo systemctl enable --now remlink
 3. 进入「系统设置 > 安全设置」修改管理员密码
 4. 在「软件配置」中设置 `link_mode`（tun/tap/macvtap/ipvtap）和网络参数
 5. 在「证书设置」中配置 TLS 证书（测试可用自签证书，生产建议申请正式证书）
-6. AnyConnect 客户端连接 `<域名>:443`
+6. 使用 [RemLink 专属客户端](https://github.com/wsczx/RemLink-client) 或 AnyConnect 客户端连接 `<域名>:443`
 
-> 测试环境使用自签证书时，需在客户端取消勾选「阻止不受信任的服务器」。
+> 专属客户端需服务端 v0.20.3 及以上，服务器地址填 `<域名或IP>:443`，首次连接自动信任服务端证书指纹。
+> 测试环境使用自签证书时，AnyConnect 客户端需取消勾选「阻止不受信任的服务器」。
 
 ## 管理命令
 
@@ -345,11 +347,23 @@ RemLink 0.18.0 起内置 Web 代理：把内网 Web 应用（OA、Wiki、内部�
 
 ## 客户端
 
+### RemLink 专属客户端（推荐）
+
+[RemLink-Client](https://github.com/wsczx/RemLink-client) 是 RemLink 服务端的专属桌面客户端，需配合 **v0.20.3 及以上**服务端使用。从 [Releases](https://github.com/wsczx/RemLink-client/releases) 下载对应平台安装包，支持 Windows (amd64 / arm64)、macOS (Intel / Apple Silicon 通用包) 与 Linux (amd64 / arm64)。
+
+- 连接：在概览页填写服务器地址 `<域名或IP>:443`，首次连接记住服务端证书指纹；一律走 WebAuth 认证，不受服务端 WebAuth 开关限制。
+- 自助：连接后自动获得门户会话，策略、设备、证书、账户、公告等能力直接在客户端内完成，无需另开浏览器。
+- 安装：Windows 双击 exe 自动请求管理员权限；macOS 解压后运行 `RemLink.app`；Linux 解压后执行 `./install.sh`。
+
+> 详细使用与常见问题见 [客户端文档](https://github.com/wsczx/RemLink-client#readme)。
+
+### 其他兼容客户端
+
 | 客户端                                                   | 平台                                    |
 | -------------------------------------------------------- | --------------------------------------- |
 | [AnyConnect Secure Client](https://www.cisco.com/)        | Windows / macOS / Linux / Android / iOS |
 | [OpenConnect](https://gitlab.com/openconnect/openconnect) | Windows / macOS / Linux                 |
-| [三方客户端下载（推荐）](https://cisco.yydy.link/)        | 全平台                                  |
+| [三方客户端下载](https://cisco.yydy.link/)                | 全平台                                  |
 
 ## 镜像加速
 
