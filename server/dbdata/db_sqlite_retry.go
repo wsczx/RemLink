@@ -12,10 +12,9 @@ import (
 	sqlite "modernc.org/sqlite"
 )
 
-// SQLite 瞬时写锁竞争的重试次数与退避步长。busy_timeout 已让驱动在拿不到写锁时
-// 等待最多 5 秒，这里只在仍超时（极端并发）时做应用层退避兜底
+// busy_timeout 已等待写锁，这里只做短退避兜底
 const (
-	sqliteRetryAttempts = 4
+	sqliteRetryAttempts = 2
 	sqliteRetryBaseWait = 20 * time.Millisecond
 )
 
@@ -169,5 +168,7 @@ func newRetrySqliteDB(dsn string) (*sql.DB, error) {
 		d:   &retrySqliteDriver{d: &sqlite.Driver{}},
 		dsn: dsn,
 	}
-	return sql.OpenDB(connector), nil
+	sqlDB := sql.OpenDB(connector)
+	sqlDB.SetMaxOpenConns(1)
+	return sqlDB, nil
 }

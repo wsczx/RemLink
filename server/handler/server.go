@@ -211,19 +211,11 @@ func initRoute(services Services) http.Handler {
 		baseDir := filepath.Clean(base.GetCfg().FilesPath)
 		name := filepath.Join(baseDir, strings.TrimPrefix(r.URL.Path, "/files/"))
 		if !strings.HasPrefix(name, baseDir+string(os.PathSeparator)) {
-			if r.Method == http.MethodGet {
-				services.Admin.ServeIndex(w, r)
-			} else {
-				notFound(w, r)
-			}
+			services.Admin.ServeNotFound(w, r)
 			return
 		}
 		if fi, err := os.Stat(name); err != nil || fi.IsDir() {
-			if r.Method == http.MethodGet {
-				services.Admin.ServeIndex(w, r)
-			} else {
-				notFound(w, r)
-			}
+			services.Admin.ServeNotFound(w, r)
 			return
 		}
 		http.StripPrefix("/files/",
@@ -235,13 +227,7 @@ func initRoute(services Services) http.Handler {
 		io.WriteString(w, "ok")
 	}).Methods(http.MethodGet)
 	r.PathPrefix("/portal/").HandlerFunc(services.Portal.Home)
-	r.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			services.Admin.ServeIndex(w, r)
-			return
-		}
-		notFound(w, r)
-	})
+	r.NotFoundHandler = services.Admin.NotFound()
 	return r
 }
 

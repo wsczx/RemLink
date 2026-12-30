@@ -3,8 +3,8 @@ package admin
 
 import (
 	"crypto/tls"
-	"embed"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -23,10 +23,10 @@ import (
 	"github.com/wsczx/remlink/session"
 )
 
-var UiData embed.FS
+var UiData fs.FS
 
 // 注入前端静态资源，启动时由 App 调用
-func SetUIData(fs embed.FS) { UiData = fs }
+func SetUIData(data fs.FS) { UiData = data }
 
 type Api struct {
 	DB             *dbdata.DB

@@ -53,11 +53,13 @@ const router = new VueRouter({
 
 // 路由守卫
 router.beforeEach(async (to, from, next) => {
-    // 未知 pathname 展示 404 页面（门户 /portal 走 routes 内已注册路由，正常放行）
-    const pn = window.location.pathname
-    const validPn = pn === '/' || pn === '/ui' || pn === '/ui/' || pn === '/login' || pn.startsWith('/web-auth')
-    if (!validPn && to.path !== '/404') {
-        next('/404')
+    // 服务端判定未知路径时展示 404 页面
+    if (window.__NOT_FOUND__) {
+        if (to.path !== '/404') {
+            next('/404')
+            return
+        }
+        next()
         return
     }
 

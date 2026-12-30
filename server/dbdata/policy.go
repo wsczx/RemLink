@@ -560,7 +560,11 @@ func (st *Policies) AddSettlement(sessionToken, period, username string, cursor,
 		if err := sess.Begin(); err != nil {
 			lastErr = err
 			sess.Close()
-			break
+			if !isSettlementRetryable(err) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond * time.Duration(attempt+1))
+			continue
 		}
 		var exists TrafficSettlement
 		quotedCursor := st.engine().QuoteIdent("cursor")
@@ -594,17 +598,26 @@ func (st *Policies) AddSettlement(sessionToken, period, username string, cursor,
 			return nil
 		}
 		lastErr = err
-		if strings.Contains(err.Error(), "database is locked") || strings.Contains(err.Error(), "database is busy") {
-			time.Sleep(20 * time.Millisecond * time.Duration(attempt+1))
-			continue
+		if !isSettlementRetryable(err) {
+			break
 		}
-		break
+		time.Sleep(20 * time.Millisecond * time.Duration(attempt+1))
 	}
 	if lastErr == nil {
 		return nil
 	}
 	base.Error("更新用户流量失败:", username, lastErr)
 	return lastErr
+}
+
+func isSettlementRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database is busy") ||
+		strings.Contains(msg, "within a transaction")
 }
 
 func (st *Policies) ClearSettlements(before time.Time) (int64, error) {
