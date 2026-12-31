@@ -5,7 +5,7 @@
 [![Gitee](https://img.shields.io/badge/Gitee-RemLink-C71D23?logo=gitee)](https://gitee.com/wsczx/remlink)
 [![Docker pulls](https://img.shields.io/docker/pulls/wsczx/remlink.svg)](https://hub.docker.com/r/wsczx/remlink)
 
-RemLink 是一个企业级远程办公软件，支持多人同时在线，提供专属桌面客户端（推荐），并兼容 AnyConnect / OpenConnect 客户端。
+RemLink 是一个企业级远程办公软件，支持多人同时在线，提供[专属客户端](https://github.com/wsczx/RemLink-client)（推荐），并兼容 AnyConnect / OpenConnect 客户端。
 
 > **声明**：RemLink 基于 [AnyLink](https://github.com/bjdgyc/anylink) 深度重构，在原项目基础上进行了认证架构重写、前端重构、安全加固与大量功能增强。感谢原作者 [bjdgyc](https://github.com/bjdgyc) 的开源贡献。
 
