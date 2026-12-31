@@ -22,6 +22,10 @@ local:
 local-noupx:
 	bash scripts/build_local.sh noupx
 
+## 本地交叉编译 arm64 二进制（UPX 压缩）
+local-arm64:
+	bash scripts/build_local.sh "" arm64
+
 ## 编译并运行（需先 make web）
 run: local-noupx
 	cd server && sudo ./remlink
@@ -63,6 +67,7 @@ help:
 	@echo "  make docker     构建 Docker 镜像"
 	@echo "  make local      本地编译二进制（musl + UPX）"
 	@echo "  make local-noupx 本地编译二进制（不压缩）"
+	@echo "  make local-arm64 本地交叉编译 arm64 二进制"
 	@echo "  make go         快速编译 Go 后端（需先 make web）"
 	@echo "  make run        编译并运行"
 	@echo "  make test       完整测试（vet + 竞态检测 + 覆盖率）"

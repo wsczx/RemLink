@@ -13,10 +13,9 @@ go mod download
 
 ldflags="-s -w -X main.appVer=$appVer -X main.commitId=$commitId -X main.buildDate=$(date -Iseconds)"
 
-export CGO_ENABLED=0
+export CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH:-amd64}"
 go build -v -o remlink -trimpath -ldflags "$ldflags"
 
 upx --best remlink
 
 ls -lh /server/
-/server/remlink -v
