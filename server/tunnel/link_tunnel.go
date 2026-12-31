@@ -111,17 +111,26 @@ func (t *Tunnel) OpenCSTP(w http.ResponseWriter, r *http.Request) {
 	go LinkCSTP(conn, bufRW, params.cSess)
 }
 
+// 401 附带原因供客户端展示
+func tunnelUnauthorized(w http.ResponseWriter, reason string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte(reason))
+}
+
 // 校验门户会话并建立数据面连接，失败时已写错误响应
 func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelParams, bool) {
 	cookie, err := r.Cookie("webvpn")
 	if err != nil || cookie.Value == "" {
-		w.WriteHeader(http.StatusUnauthorized)
+		base.Warn("LinkTunnel: 缺少 webvpn cookie，来源=", r.RemoteAddr, " UA=", r.UserAgent())
+		tunnelUnauthorized(w, "缺少会话令牌")
 		return nil, false
 	}
 
 	sess := t.sessions.SToken2Sess(cookie.Value)
 	if sess == nil {
-		w.WriteHeader(http.StatusUnauthorized)
+		base.Warn("LinkTunnel: webvpn 会话令牌无效，来源=", r.RemoteAddr, " UA=", r.UserAgent())
+		tunnelUnauthorized(w, "会话令牌无效或已过期")
 		return nil, false
 	}
 
@@ -129,7 +138,7 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 	if sess.IsExpired() {
 		base.Info("用户已过期，拒绝重建隧道:", sess.Username)
 		t.sessions.CloseSess(sess.Token, session.UserLogoutExpire)
-		w.WriteHeader(http.StatusUnauthorized)
+		tunnelUnauthorized(w, "用户已过期")
 		return nil, false
 	}
 
@@ -143,7 +152,7 @@ func (t *Tunnel) openSession(w http.ResponseWriter, r *http.Request) (*tunnelPar
 	cSess := sess.NewConn()
 	if cSess == nil {
 		base.Warn("LinkTunnel: NewConn returned nil")
-		w.WriteHeader(http.StatusUnauthorized)
+		tunnelUnauthorized(w, "同时在线设备数已达上限，请先断开其他设备")
 		return nil, false
 	}
 
