@@ -309,22 +309,30 @@ func getServerAddr(r *http.Request) string {
 
 // 判断是否为移动设备
 func isMobileDevice(r *http.Request) bool {
-	userAgent := r.Header.Get("User-Agent")
-	if userAgent == "" {
+	return isMobileUA(r.Header.Get("User-Agent"))
+}
+
+func isMobileUA(ua string) bool {
+	ua = strings.ToLower(ua)
+	if ua == "" {
 		return false
 	}
-	mobileKeywords := []string{"Mobile", "Android", "iPhone", "iPad", "iPod"}
-	for _, keyword := range mobileKeywords {
-		if strings.Contains(userAgent, keyword) {
+	for _, keyword := range []string{"mobile", "android", "iphone", "ipad", "ipod"} {
+		if strings.Contains(ua, keyword) {
 			return true
 		}
 	}
 	return false
 }
 
+// 仅 RemLink 专属手机端允许 SSO 深链回调，其他手机端维持原限制
+func allowMobileSSO(r *http.Request) bool {
+	return base.GetCfg().AllowMobileSSO || utils.IsRemLink(r.Header.Get("User-Agent"))
+}
+
 // 手机端强制使用内置浏览器（外部浏览器的 localhost:29786 回调在手机上不可用）
 func samlBrowserMode(r *http.Request, ssoType, groupName string, authSvc *auth.Service) string {
-	if isMobileDevice(r) {
+	if isMobileDevice(r) && !allowMobileSSO(r) {
 		return "internal"
 	}
 	return authSvc.SSOBrowserMode(ssoType, groupName)

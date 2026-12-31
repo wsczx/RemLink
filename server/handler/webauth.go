@@ -48,7 +48,7 @@ func NewWebAuthService(services Services) *WebAuthService {
 // AnyConnect 弹出系统浏览器打开认证页面 sso-v2-login URL 指向 WebAuth 认证地址
 func (s *WebAuthService) handle(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog) {
 
-	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) {
+	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !allowMobileSSO(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -148,9 +148,9 @@ func (s *WebAuthService) Pending(w http.ResponseWriter, r *http.Request) (*AuthS
 }
 
 // 返回 SAML XML 中 sso-v2-browser-mode 的值
-// 手机端强制使用内置浏览器（外部浏览器的 localhost:29786 回调在手机上不可用）
+// 手机端强制使用内置浏览器（RemLink 专属客户端走深链回调，除外）
 func (s *WebAuthService) BrowserMode(r *http.Request) string {
-	if isMobileDevice(r) {
+	if isMobileDevice(r) && !allowMobileSSO(r) {
 		return "internal"
 	}
 	mode := base.GetCfg().WebAuthBrowserMode

@@ -16,6 +16,7 @@ type WXWorkConfig struct {
 	CorpID             string `json:"corp_id"`
 	AgentID            string `json:"agent_id"`
 	Secret             string `json:"secret"`
+	Sch                string `json:"sch"`
 	UseDefaultBrowser  bool   `json:"use_default_browser"`
 	AllowedDepartments string `json:"allowed_departments"`
 	AllowedUserIDs     string `json:"allowed_userids"` // 允许的用户 ID，逗号分隔；与允许的部门任一命中即通过

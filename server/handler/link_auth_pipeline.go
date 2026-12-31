@@ -192,7 +192,7 @@ func (s *LinkAuthService) handleChallengeResult(w http.ResponseWriter, r *http.R
 	switch view.Type {
 	case auth.ChallengeSSO:
 		// 手机端无法完成企微/飞书扫码，默认拒绝；开启 allow_mobile_sso 后放行
-		if isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+		if isMobileDevice(r) && !allowMobileSSO(r) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

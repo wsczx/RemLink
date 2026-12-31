@@ -156,6 +156,8 @@ func initRoute(services Services) http.Handler {
 	r.HandleFunc("/web-auth/sms/resend", services.WebAuth.ResendSMS).Methods(http.MethodPost)
 	r.HandleFunc("/web-auth/continue", services.WebAuth.Continue).Methods(http.MethodPost)
 	r.HandleFunc("/web-auth/sso-callback", services.WebAuth.SSOCallback).Methods(http.MethodGet)
+	r.HandleFunc("/web-auth/sso/android-code", services.WebAuth.WXWorkCodeCallback).Methods(http.MethodPost)
+	r.HandleFunc("/web-auth/sso/return", services.WebAuth.SSOReturnPage).Methods(http.MethodGet)
 	r.HandleFunc("/web-auth/complete", services.WebAuth.Complete).Methods(http.MethodGet)
 	r.HandleFunc("/web-auth/change_password", services.WebAuth.ChangePassword).Methods(http.MethodPost)
 	r.HandleFunc("/+CSCOE+/web-auth/sp/login", services.WebAuth.SPLogin).Methods(http.MethodGet)

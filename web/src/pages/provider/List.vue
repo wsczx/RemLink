@@ -634,10 +634,13 @@
           <template v-if="ruleForm.type === 'wxwork'">
             <div class="section-title">
               <i class="el-icon-mobile-phone"></i> 企业微信应用参数
-              <span class="section-warn"><i class="el-icon-warning"></i> 仅支持 PC 端 AnyConnect 客户端</span>
+              <span class="section-warn"><i class="el-icon-warning"></i> PC 扫码 / RemLink 手机原生授权</span>
             </div>
             <div class="form-tip form-tip-info">
               企业微信后台「企业微信登录 - 可信域名/回调」需填写：<code>{{ wxworkCallback }}</code>
+            </div>
+            <div class="form-tip form-tip-info">
+              手机端拉起企微 App：在企业微信管理后台「企业微信授权登录」填写 Android 包名 <code>com.remlink.client</code> 与 APK 签名 MD5，生成 Schema 后填入下方「应用 Schema」。
             </div>
             <el-row :gutter="16">
               <el-col :span="12">
@@ -653,6 +656,15 @@
             </el-row>
             <el-form-item label="应用Secret">
               <el-input type="password" v-model="configForm.secret" placeholder="应用密钥" show-password></el-input>
+            </el-form-item>
+            <el-form-item label="应用 Schema">
+              <template slot="label">
+                应用 Schema
+                <el-tooltip content="企业微信管理后台配置 Android 包名与签名后生成的跳转标识（如 wwauth...），用于手机端拉起企微授权；留空则手机端回退浏览器扫码" placement="top">
+                  <i class="el-icon-question help-icon"></i>
+                </el-tooltip>
+              </template>
+              <el-input v-model="configForm.sch" placeholder="wwauth...（Android 授权登录 Schema，可留空）"></el-input>
             </el-form-item>
             <el-row :gutter="16">
               <el-col :span="16">
@@ -806,7 +818,7 @@ const configDefaults = {
     sync_user_status: false, enable_otp: false, sync_users: false
   },
   radius: { addr: "", secret: "", nasip: "" },
-  wxwork: { corp_id: "", agent_id: "", secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false, verify_file_name: "", verify_file_content: "" },
+  wxwork: { corp_id: "", agent_id: "", secret: "", sch: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false, verify_file_name: "", verify_file_content: "" },
   feishu: { app_id: "", app_secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false },
   dingtalk: { client_id: "", client_secret: "", use_default_browser: false, allowed_departments: "", allowed_userids: "", blocked_userids: "", sync_users: false },
   oidc: { issuer_url: "", client_id: "", client_secret: "", scopes: "openid profile email", username_claim: "sub", groups_claim: "", allowed_groups: "", blocked_users: "", use_pkce: true, redirect_url: "" },

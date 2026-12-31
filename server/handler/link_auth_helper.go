@@ -36,7 +36,8 @@ func parseLinkAuthRequest(w http.ResponseWriter, r *http.Request) (*ClientReques
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
+		base.Error("LinkAuth 请求体读取失败:", err)
+		http.Error(w, "认证请求读取失败", http.StatusBadRequest)
 		return nil, "", false
 	}
 	// Body 已读到 EOF，后续流程只使用解析结果，此处即可关闭
@@ -47,8 +48,8 @@ func parseLinkAuthRequest(w http.ResponseWriter, r *http.Request) (*ClientReques
 		UserAgent:  userAgent,
 	}
 	if err := xml.Unmarshal(body, cr); err != nil {
-		base.Error(err)
-		w.WriteHeader(http.StatusBadRequest)
+		base.Error("LinkAuth 请求解析失败:", err)
+		http.Error(w, "认证请求解析失败: "+err.Error(), http.StatusBadRequest)
 		return nil, "", false
 	}
 	if base.GetLogLevel() == base.LogLevelTrace {
@@ -81,25 +82,27 @@ func (s *LinkAuthService) checkLocked(w http.ResponseWriter, r *http.Request, cr
 	}
 	ua.Status = dbdata.UserAuthFail
 	ua.IsLockedFail = true
+	var msg string
 	if cr.Auth.Username == "" {
 		if s.locks.InBlackList(r.RemoteAddr) {
-			ua.Info = "IP在黑名单中，拒绝访问"
+			msg = "IP在黑名单中，拒绝访问"
 		} else {
-			ua.Info = "IP已被锁定，请稍后重试"
+			msg = "IP已被锁定，请稍后重试"
 		}
 	} else {
-		ua.Info = "账号已被锁定，请稍后重试"
+		msg = "账号已被锁定，请稍后重试"
 	}
+	ua.Info = msg
 	s.audit.Record(*ua, cr.UserAgent)
-	w.WriteHeader(http.StatusBadRequest)
+	http.Error(w, msg, http.StatusBadRequest)
 	return true
 }
 
 // 拒绝原生客户端无法完成的认证方式：
 // 手机端 SSO 组（扫码无法在内置浏览器完成）与 SMS 认证
 func (s *LinkAuthService) checkUnsupported(w http.ResponseWriter, r *http.Request, cr *ClientRequest, ua *dbdata.UserActLog) bool {
-	// allow_mobile_sso 开启时放行移动端 SSO 组
-	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+	// 开启 allow_mobile_sso 或 RemLink 专属手机端放行 SSO 组
+	if cr.GroupSelect != "" && s.authSvc.SSOType(cr.GroupSelect) != "" && isMobileDevice(r) && !allowMobileSSO(r) {
 		w.WriteHeader(http.StatusForbidden)
 		return true
 	}

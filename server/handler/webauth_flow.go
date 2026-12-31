@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"github.com/wsczx/remlink/base"
 	"github.com/wsczx/remlink/dbdata"
 	"github.com/wsczx/remlink/pkg/utils"
+	"github.com/wsczx/remlink/service"
 	"github.com/wsczx/remlink/webvpn"
 )
 
@@ -53,7 +55,7 @@ func (s *WebAuthService) Challenge(w http.ResponseWriter, r *http.Request,
 
 	if challenge.Type == auth.ChallengeSSO {
 
-		if isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+		if isMobileDevice(r) && !allowMobileSSO(r) {
 			s.WriteError(w, "手机端不支持SSO扫码认证，请使用其他认证方式")
 			return
 		}
@@ -71,15 +73,10 @@ func (s *WebAuthService) Challenge(w http.ResponseWriter, r *http.Request,
 	s.WriteJSON(w, http.StatusOK, view.ToWebAuthJSON())
 }
 
-// 保存认证完成标记并签发门户会话
-func (s *WebAuthService) OnPass(w http.ResponseWriter, r *http.Request,
-	state string, pending *AuthSession, result *auth.PipelineResult) {
+// 认证通过后落定 WebAuth 状态并签发门户会话，OnPass 与移动端深链分支共用
+func (s *WebAuthService) finishWebAuthLogin(state string, pending *AuthSession,
+	result *auth.PipelineResult, r *http.Request) (*service.WebAuthLogin, error) {
 
-	if pending == nil || pending.Ctx == nil {
-		base.Error("WebAuth 认证会话状态异常：缺少 Context, state:", state)
-		s.WriteError(w, "认证会话状态异常")
-		return
-	}
 	username := pending.Ctx.Conn.Username
 	groupName := pending.Ctx.Conn.GroupName
 	if pending.UserActLog != nil {
@@ -95,14 +92,30 @@ func (s *WebAuthService) OnPass(w http.ResponseWriter, r *http.Request,
 
 	if !pending.finishWebAuth(s.authSvc, &auth.WebAuthIdentity{Username: username, Nickname: pending.Ctx.Conn.Nickname}) {
 		base.Error("WebAuth 认证会话状态异常（挑战上下文缺失），state:", state[:min(16, len(state))])
-		s.WriteError(w, "认证会话状态异常")
-		return
+		return nil, errors.New("认证会话状态异常")
 	}
 	s.sessions.Save(state, pending)
 
 	login, err := s.svc.LoginByWebAuth(username, groupName, webvpn.ClientIP(r))
 	if err != nil {
 		base.Error("WebAuth 登录编排失败:", err)
+		return nil, errors.New("认证会话状态异常")
+	}
+	return login, nil
+}
+
+// 保存认证完成标记并签发门户会话
+func (s *WebAuthService) OnPass(w http.ResponseWriter, r *http.Request,
+	state string, pending *AuthSession, result *auth.PipelineResult) {
+
+	if pending == nil || pending.Ctx == nil {
+		base.Error("WebAuth 认证会话状态异常：缺少 Context, state:", state)
+		s.WriteError(w, "认证会话状态异常")
+		return
+	}
+
+	login, err := s.finishWebAuthLogin(state, pending, result, r)
+	if err != nil {
 		s.WriteError(w, "认证会话状态异常")
 		return
 	}

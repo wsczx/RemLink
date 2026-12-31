@@ -131,7 +131,7 @@ func (s *WebAuthService) SelectGroup(w http.ResponseWriter, r *http.Request) {
 
 	if auth.Registry.IsSSOType(firstStepType) {
 
-		if isMobileDevice(r) && !base.GetCfg().AllowMobileSSO {
+		if isMobileDevice(r) && !allowMobileSSO(r) {
 			s.WriteError(w, "手机端不支持企微/飞书扫码认证，请选择其他组或联系管理员")
 			return
 		}

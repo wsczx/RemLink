@@ -110,10 +110,20 @@ func (h *SSOHandler) ACLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// WebAuth认证成功后直接跳转到门户
 	isWebAuth := false
+	remLinkMobile := false
 	if sess, err := h.authSessions.Get(token); err == nil && sess != nil {
-		if sess.Ctx != nil && sess.Ctx.State() == auth.StateWebAuthDone {
-			isWebAuth = true
+		if sess.Ctx != nil {
+			if sess.Ctx.State() == auth.StateWebAuthDone {
+				isWebAuth = true
+			}
+			if isMobileDevice(r) && utils.IsRemLink(sess.Ctx.Conn.UserAgent) {
+				remLinkMobile = true
+			}
 		}
+	}
+	if remLinkMobile {
+		http.Redirect(w, r, fmt.Sprintf("remlink://sso?token=%s", url.QueryEscape(token)), http.StatusFound)
+		return
 	}
 
 	returnURL := r.URL.Query().Get("return")

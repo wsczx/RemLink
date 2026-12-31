@@ -77,7 +77,8 @@ func (s *LinkAuthService) Handle(w http.ResponseWriter, r *http.Request) {
 		if cr.Auth.SsoToken != "" || cr.Type == "init" {
 			base.Trace("允许 SSO 认证请求通过，访问IP", r.RemoteAddr)
 		} else if !utils.IsOpenConnect(userAgent) && !utils.IsToConnect(userAgent) {
-			w.WriteHeader(http.StatusBadRequest)
+			base.Warn("认证请求缺少组选择与凭据 type=", cr.Type, " ua=", userAgent)
+			http.Error(w, "认证请求缺少组选择或认证凭据", http.StatusBadRequest)
 			return
 		}
 	}
@@ -250,7 +251,7 @@ func (s *LinkAuthService) handleSSOToken(w http.ResponseWriter, r *http.Request,
 	// 拒绝把 OTP-pending 等认证管道会话的 id 当作 SSO token 重放冒用
 	if !samlSession.canRedeemSSO() {
 		base.Error("SSO token 指向非 SSO 会话，已拒绝: kind=", samlSession.Ctx.State())
-		w.WriteHeader(http.StatusUnauthorized)
+		http.Error(w, "认证尚未完成：请先在飞书/钉钉/企微完成授权后再返回客户端", http.StatusUnauthorized)
 		return
 	}
 
